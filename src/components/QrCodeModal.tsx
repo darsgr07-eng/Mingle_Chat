@@ -1,0 +1,509 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import QRCode from 'qrcode';
+import jsQR from 'jsqr';
+import {
+  Camera,
+  CheckCircle2,
+  Download,
+  ImageUp,
+  QrCode,
+  RefreshCw,
+  ScanLine,
+  X,
+} from 'lucide-react';
+import { Avatar } from './Avatar';
+
+export interface MingleQrPayload {
+  v: number;
+  app: 'mingle';
+  uid: string;
+  email: string;
+  displayName: string;
+  token: string;
+  issuedAt: number;
+}
+
+export function encodeMingleQrUrl(payload: MingleQrPayload): string {
+  const json = JSON.stringify(payload);
+  const bytes = new TextEncoder().encode(json);
+  let bin = '';
+  bytes.forEach((b) => {
+    bin += String.fromCharCode(b);
+  });
+  const b64 = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const origin =
+    typeof window !== 'undefined' ? window.location.origin : 'https://mingle.app';
+  return `${origin}/?mingleQr=${encodeURIComponent(b64)}`;
+}
+
+export function parseMingleQrPayload(raw: string): MingleQrPayload | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const tryDecodeB64 = (b64url: string): MingleQrPayload | null => {
+    try {
+      const b64 = b64url.replace(/-/g, '+').replace(/_/g, '/');
+      const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+      const bin = atob(b64 + pad);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const text = new TextDecoder().decode(bytes);
+      const obj = JSON.parse(text) as Partial<MingleQrPayload>;
+      if (obj.app === 'mingle' && typeof obj.email === 'string' && obj.email.includes('@')) {
+        return {
+          v: obj.v || 1,
+          app: 'mingle',
+          uid: obj.uid || '',
+          email: obj.email,
+          displayName: obj.displayName || 'Mingle User',
+          token: obj.token || '',
+          issuedAt: obj.issuedAt || Date.now(),
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  try {
+    if (trimmed.includes('mingleQr=')) {
+      const url = new URL(trimmed.startsWith('http') ? trimmed : `https://mingle.app/?${trimmed.split('?')[1] || trimmed}`);
+      const param = url.searchParams.get('mingleQr');
+      if (param) return tryDecodeB64(param);
+    }
+  } catch {
+    // Try other formats
+  }
+
+  if (trimmed.startsWith('{')) {
+    try {
+      const obj = JSON.parse(trimmed) as Partial<MingleQrPayload>;
+      if (obj.app === 'mingle' && typeof obj.email === 'string') {
+        return {
+          v: obj.v || 1,
+          app: 'mingle',
+          uid: obj.uid || '',
+          email: obj.email,
+          displayName: obj.displayName || 'Mingle User',
+          token: obj.token || '',
+          issuedAt: obj.issuedAt || Date.now(),
+        };
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return tryDecodeB64(trimmed);
+}
+
+interface QrCodeModalProps {
+  mode: 'settings' | 'login';
+  initialTab?: 'qr' | 'scan';
+  account?: {
+    uid: string;
+    email: string;
+    displayName: string;
+    photoURL: string;
+  };
+  onQrLogin: (payload: MingleQrPayload) => Promise<void> | void;
+  onClose: () => void;
+}
+
+export const QrCodeModal: React.FC<QrCodeModalProps> = ({
+  mode,
+  initialTab = mode === 'login' ? 'scan' : 'qr',
+  account,
+  onQrLogin,
+  onClose,
+}) => {
+  const [tab, setTab] = useState<'qr' | 'scan'>(mode === 'login' ? 'scan' : initialTab);
+  const [qrTokenSeed, setQrTokenSeed] = useState(() =>
+    Math.random().toString(36).slice(2, 10)
+  );
+  const [qrDataUrl, setQrDataUrl] = useState('');
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [cameraActive, setCameraActive] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [scannedResult, setScannedResult] = useState<MingleQrPayload | null>(null);
+  const [loggingIn, setLoggingIn] = useState(false);
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Generate QR code image when in "qr" tab
+  useEffect(() => {
+    if (!account || tab !== 'qr') return;
+    const payload: MingleQrPayload = {
+      v: 1,
+      app: 'mingle',
+      uid: account.uid,
+      email: account.email,
+      displayName: account.displayName,
+      token: qrTokenSeed,
+      issuedAt: Date.now(),
+    };
+    const qrString = encodeMingleQrUrl(payload);
+    QRCode.toDataURL(qrString, {
+      width: 320,
+      margin: 2,
+      color: {
+        dark: '#111B21',
+        light: '#FFFFFF',
+      },
+    })
+      .then((url) => setQrDataUrl(url))
+      .catch(() => setQrDataUrl(''));
+  }, [account, qrTokenSeed, tab]);
+
+  const stopCamera = useCallback(() => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setCameraActive(false);
+  }, []);
+
+  const handleDecodedString = useCallback(
+    async (raw: string) => {
+      const parsed = parseMingleQrPayload(raw);
+      if (!parsed) {
+        setScanError('Not a valid Mingle login QR code. Please scan a Mingle QR code.');
+        return;
+      }
+      setScanError(null);
+      setScannedResult(parsed);
+      stopCamera();
+      if (mode === 'login') {
+        setLoggingIn(true);
+        try {
+          await onQrLogin(parsed);
+        } finally {
+          setLoggingIn(false);
+        }
+      }
+    },
+    [mode, onQrLogin, stopCamera]
+  );
+
+  // Start camera scanner when on "scan" tab
+  useEffect(() => {
+    if (tab !== 'scan' || scannedResult) {
+      stopCamera();
+      return;
+    }
+
+    let cancelled = false;
+    setCameraError(null);
+    setScanError(null);
+
+    const startCamera = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraError('Camera not available in this browser. Upload a QR image below.');
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false,
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+        const video = videoRef.current;
+        if (!video) return;
+        video.srcObject = stream;
+        await video.play();
+        setCameraActive(true);
+
+        const scanFrame = () => {
+          if (cancelled || !videoRef.current || !canvasRef.current) return;
+          const v = videoRef.current;
+          const c = canvasRef.current;
+          if (v.readyState === v.HAVE_ENOUGH_DATA && v.videoWidth > 0) {
+            c.width = v.videoWidth;
+            c.height = v.videoHeight;
+            const ctx = c.getContext('2d', { willReadFrequently: true });
+            if (ctx) {
+              ctx.drawImage(v, 0, 0, c.width, c.height);
+              const imgData = ctx.getImageData(0, 0, c.width, c.height);
+              const code = jsQR(imgData.data, imgData.width, imgData.height);
+              if (code?.data) {
+                void handleDecodedString(code.data);
+                return;
+              }
+            }
+          }
+          rafRef.current = requestAnimationFrame(scanFrame);
+        };
+
+        rafRef.current = requestAnimationFrame(scanFrame);
+      } catch {
+        if (!cancelled) {
+          setCameraError(
+            'Camera permission declined or unavailable. You can scan a QR code image from your device.'
+          );
+        }
+      }
+    };
+
+    void startCamera();
+
+    return () => {
+      cancelled = true;
+      stopCamera();
+    };
+  }, [tab, scannedResult, handleDecodedString, stopCamera]);
+
+  const handleUploadQrImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setScanError(null);
+
+    try {
+      const bitmap = await createImageBitmap(file);
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(bitmap, 0, 0);
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(imgData.data, imgData.width, imgData.height);
+      if (!code?.data) {
+        setScanError('Could not detect a QR code in that image. Try a clearer QR image.');
+        return;
+      }
+      await handleDecodedString(code.data);
+    } catch {
+      setScanError('Unable to read that image file.');
+    }
+  };
+
+  const handleDownloadQr = () => {
+    if (!qrDataUrl) return;
+    const a = document.createElement('a');
+    a.href = qrDataUrl;
+    a.download = 'mingle-login-qr.png';
+    a.click();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
+      <div className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl border border-black/10 dark:border-white/10 max-h-[92dvh] flex flex-col">
+        {/* Header */}
+        <header className="px-4 py-3 flex items-center justify-between border-b border-black/10 dark:border-white/10 shrink-0">
+          <h2 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+            {mode === 'login' ? 'Scan QR Code to Log In' : 'QR Code'}
+          </h2>
+          <button
+            type="button"
+            onClick={() => {
+              stopCamera();
+              onClose();
+            }}
+            className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center rounded-full text-[#667781] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            aria-label="Close QR screen"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </header>
+
+        {/* Two Tabs: QR Code & Scan QR Code (shown in Settings) */}
+        {mode === 'settings' && (
+          <div className="grid grid-cols-2 border-b border-black/10 dark:border-white/10 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setScannedResult(null);
+                setScanError(null);
+                setTab('qr');
+              }}
+              className={`py-3 text-sm font-semibold flex items-center justify-center gap-2 border-b-2 transition-colors cursor-pointer ${
+                tab === 'qr'
+                  ? 'border-[#00A884] text-[#008069] dark:text-[#00A884]'
+                  : 'border-transparent text-[#667781] dark:text-[#8696A0]'
+              }`}
+            >
+              <QrCode className="w-4 h-4" />
+              <span>QR Code</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setScannedResult(null);
+                setScanError(null);
+                setTab('scan');
+              }}
+              className={`py-3 text-sm font-semibold flex items-center justify-center gap-2 border-b-2 transition-colors cursor-pointer ${
+                tab === 'scan'
+                  ? 'border-[#00A884] text-[#008069] dark:text-[#00A884]'
+                  : 'border-transparent text-[#667781] dark:text-[#8696A0]'
+              }`}
+            >
+              <ScanLine className="w-4 h-4" />
+              <span>Scan QR Code</span>
+            </button>
+          </div>
+        )}
+
+        {/* Body */}
+        <div className="p-5 overflow-y-auto flex-1 pb-safe">
+          {tab === 'qr' && account && (
+            <div className="flex flex-col items-center text-center space-y-4">
+              <div className="flex flex-col items-center gap-1.5">
+                <Avatar src={account.photoURL} name={account.displayName} size="lg" />
+                <div className="text-base font-bold text-[#111B21] dark:text-[#E9EDEF]">
+                  {account.displayName}
+                </div>
+                <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                  Mingle QR Code
+                </div>
+              </div>
+
+              <div className="p-4 rounded-3xl bg-white shadow-sm border border-black/10">
+                {qrDataUrl ? (
+                  <img
+                    src={qrDataUrl}
+                    alt="Mingle QR Code"
+                    className="w-56 h-56 sm:w-60 sm:h-60 object-contain"
+                  />
+                ) : (
+                  <div className="w-56 h-56 flex items-center justify-center text-xs text-[#667781]">
+                    Generating QR code...
+                  </div>
+                )}
+              </div>
+
+              <p className="text-xs text-[#667781] dark:text-[#8696A0] max-w-xs leading-relaxed">
+                Scan this QR code on another phone or tablet using Scan QR Code to log into your Mingle account.
+              </p>
+
+              <div className="flex items-center gap-2.5 w-full">
+                <button
+                  type="button"
+                  onClick={handleDownloadQr}
+                  disabled={!qrDataUrl}
+                  className="flex-1 min-h-[44px] py-2.5 px-4 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Save QR</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setQrTokenSeed(Math.random().toString(36).slice(2, 10))
+                  }
+                  className="min-h-[44px] py-2.5 px-4 rounded-full bg-[#F0F2F5] dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-sm font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  <span>Reset</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {tab === 'scan' && (
+            <div className="flex flex-col items-center space-y-4">
+              {scannedResult ? (
+                <div className="w-full p-5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] text-center space-y-3">
+                  <CheckCircle2 className="w-10 h-10 text-[#00A884] mx-auto" />
+                  <div>
+                    <div className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                      {scannedResult.displayName}
+                    </div>
+                    <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                      {scannedResult.email}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={loggingIn}
+                    onClick={async () => {
+                      setLoggingIn(true);
+                      try {
+                        await onQrLogin(scannedResult);
+                      } finally {
+                        setLoggingIn(false);
+                      }
+                    }}
+                    className="w-full min-h-[46px] py-2.5 px-5 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-60 text-white font-semibold text-sm cursor-pointer"
+                  >
+                    {loggingIn ? 'Signing in...' : 'Log in with this QR Code'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScannedResult(null)}
+                    className="text-xs text-[#008069] dark:text-[#00A884] font-medium hover:underline cursor-pointer"
+                  >
+                    Scan another QR code
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="relative w-full max-w-[280px] aspect-square rounded-3xl overflow-hidden bg-[#0B141A] flex items-center justify-center border border-black/10 dark:border-white/10">
+                    <video
+                      ref={videoRef}
+                      playsInline
+                      muted
+                      className={`w-full h-full object-cover ${cameraActive ? 'block' : 'hidden'}`}
+                    />
+                    <canvas ref={canvasRef} className="hidden" />
+                    {cameraActive ? (
+                      <div className="absolute inset-8 rounded-2xl border-2 border-[#25D366] pointer-events-none shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
+                    ) : (
+                      <div className="p-5 text-center space-y-2">
+                        <Camera className="w-9 h-9 text-white/60 mx-auto" />
+                        <p className="text-xs text-white/80 leading-relaxed">
+                          {cameraError || 'Starting camera to scan QR code...'}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  {scanError && (
+                    <div className="w-full p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400 text-center">
+                      {scanError}
+                    </div>
+                  )}
+
+                  <p className="text-xs text-[#667781] dark:text-[#8696A0] text-center">
+                    Point your camera at a Mingle QR code, or pick a saved QR code image from your device to log in.
+                  </p>
+
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleUploadQrImage}
+                    className="hidden"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="w-full min-h-[46px] py-2.5 px-4 rounded-full bg-[#F0F2F5] dark:bg-[#2A3942] hover:bg-[#E4E7EA] dark:hover:bg-[#32434D] text-[#111B21] dark:text-[#E9EDEF] text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <ImageUp className="w-4 h-4 text-[#00A884]" />
+                    <span>Scan QR Image from Device</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

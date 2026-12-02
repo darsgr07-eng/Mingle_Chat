@@ -1,0 +1,6 @@
+{
+  "name": "WhatsApp Messenger",
+  "description": "Mobile-first messaging, voice and video calling, status updates, and privacy settings powered by real-time sync.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

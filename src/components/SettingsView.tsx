@@ -1,0 +1,859 @@
+import React, { useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Bell,
+  Camera,
+  Check,
+  ChevronRight,
+  Database,
+  Download,
+  HelpCircle,
+  KeyRound,
+  Laptop,
+  Lock,
+  LogOut,
+  MessageSquare,
+  Moon,
+  QrCode,
+  ScanLine,
+  Shield,
+  Star,
+  Sun,
+  Volume2,
+} from 'lucide-react';
+import { Avatar } from './Avatar';
+import { QrCodeModal, type MingleQrPayload } from './QrCodeModal';
+import type { PreferredLanguage } from '../lib/sound';
+import {
+  ABOUT_PRESETS,
+  compressImageToDataUrl,
+  formatBubbleTime,
+  WALLPAPERS,
+} from '../lib/seedData';
+import type {
+  ChatMessage,
+  FontSizeOption,
+  PrivacyVisibility,
+  UserAccount,
+} from '../types/whatsapp';
+
+export type SettingsSection =
+  | 'main'
+  | 'profile'
+  | 'account'
+  | 'privacy'
+  | 'chats'
+  | 'notifications'
+  | 'storage'
+  | 'devices'
+  | 'starred'
+  | 'help';
+
+interface SettingsViewProps {
+  account: UserAccount;
+  starredMessages: { chatTitle: string; message: ChatMessage }[];
+  totalMessagesCount: number;
+  callsCount: number;
+  autoSpeak: boolean;
+  onToggleAutoSpeak: () => void;
+  preferredLanguage: PreferredLanguage;
+  onChangeLanguage: (lang: PreferredLanguage) => void;
+  initialSection?: SettingsSection;
+  onClose: () => void;
+  onUpdateAccount: (updates: Partial<UserAccount>) => Promise<void>;
+  onOpenChat: (chatId: string) => void;
+  onQrLogin: (payload: MingleQrPayload) => Promise<void>;
+  onLogout: () => Promise<void>;
+}
+
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  account,
+  starredMessages,
+  totalMessagesCount,
+  callsCount,
+  autoSpeak,
+  onToggleAutoSpeak,
+  preferredLanguage,
+  onChangeLanguage,
+  initialSection = 'main',
+  onClose,
+  onUpdateAccount,
+  onOpenChat,
+  onQrLogin,
+  onLogout,
+}) => {
+  const [section, setSection] = useState<SettingsSection>(initialSection);
+  const [nameInput, setNameInput] = useState(account.displayName);
+  const [aboutInput, setAboutInput] = useState(account.about);
+  const [phoneInput, setPhoneInput] = useState(account.phone);
+  const [savedNotice, setSavedNotice] = useState('');
+  const [qrTab, setQrTab] = useState<'qr' | 'scan' | null>(null);
+
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+
+  const flashSaved = (msg: string) => {
+    setSavedNotice(msg);
+    window.setTimeout(() => setSavedNotice(''), 2000);
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nameInput.trim()) return;
+    await onUpdateAccount({
+      displayName: nameInput.trim().slice(0, 80),
+      about: aboutInput.trim().slice(0, 140) || 'Available',
+      phone: phoneInput.trim().slice(0, 30),
+    });
+    flashSaved('Profile updated');
+  };
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 320, 0.72);
+      await onUpdateAccount({ photoURL: dataUrl });
+      flashSaved('Photo updated');
+    } catch {
+      // Ignore invalid image
+    }
+  };
+
+  const handleExportAccountInfo = () => {
+    const payload = {
+      uid: account.uid,
+      displayName: account.displayName,
+      email: account.email,
+      phone: account.phone,
+      about: account.about,
+      messagesCount: totalMessagesCount,
+      callsCount,
+      exportedAt: new Date().toISOString(),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'mingle-account-info.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    flashSaved('Account report downloaded');
+  };
+
+  const sectionTitle: Record<SettingsSection, string> = {
+    main: 'Settings',
+    profile: 'Profile',
+    account: 'Account',
+    privacy: 'Privacy',
+    chats: 'Chats',
+    notifications: 'Voice & Notifications',
+    storage: 'Storage and data',
+    devices: 'Linked devices',
+    starred: 'Starred messages',
+    help: 'Help',
+  };
+
+  const approxKb = Math.max(12, totalMessagesCount * 2 + callsCount * 1);
+
+  return (
+    <div className="flex flex-col h-full bg-white dark:bg-[#111B21]">
+      <header className="h-14 px-3 flex items-center justify-between bg-[#008069] md:bg-[#F0F2F5] dark:bg-[#202C33] text-white md:text-[#111B21] md:dark:text-[#E9EDEF] border-b border-black/10 dark:border-white/10 shrink-0">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => (section === 'main' ? onClose() : setSection('main'))}
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+            aria-label="Back"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <h1 className="text-lg font-semibold">{sectionTitle[section]}</h1>
+        </div>
+        {savedNotice && (
+          <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#25D366]/20 text-white md:text-[#008069] md:dark:text-[#25D366]">
+            {savedNotice}
+          </span>
+        )}
+      </header>
+
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleAvatarUpload}
+        className="hidden"
+      />
+
+      <div className="flex-1 overflow-y-auto pb-24 md:pb-16">
+        {section === 'main' && (
+          <div>
+            <div className="px-4 py-4 flex items-center justify-between border-b border-black/5 dark:border-white/5">
+              <button
+                type="button"
+                onClick={() => setSection('profile')}
+                className="flex items-center gap-4 flex-1 min-w-0 text-left cursor-pointer"
+              >
+                <Avatar src={account.photoURL} name={account.displayName} size="lg" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                    {account.displayName}
+                  </div>
+                  <div className="text-xs text-[#667781] dark:text-[#8696A0] truncate mt-0.5">
+                    {account.about}
+                  </div>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setQrTab('qr')}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-[#00A884] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                aria-label="Open QR Code and Scan QR Code"
+              >
+                <QrCode className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
+              {(
+                [
+                  {
+                    id: 'account',
+                    icon: KeyRound,
+                    title: 'Account',
+                    sub: 'Security notifications, account info',
+                  },
+                  {
+                    id: 'privacy',
+                    icon: Lock,
+                    title: 'Privacy',
+                    sub: 'Read receipts, visibility preferences',
+                  },
+                  {
+                    id: 'chats',
+                    icon: MessageSquare,
+                    title: 'Chats',
+                    sub: 'Theme, wallpapers, enter is send, font size',
+                  },
+                  {
+                    id: 'notifications',
+                    icon: Bell,
+                    title: 'Voice & Notifications',
+                    sub: 'Auto-speak answers, message & call tones',
+                  },
+                  {
+                    id: 'storage',
+                    icon: Database,
+                    title: 'Storage and data',
+                    sub: 'Usage stats, media auto-download',
+                  },
+                  {
+                    id: 'devices',
+                    icon: Laptop,
+                    title: 'Linked devices',
+                    sub: 'Manage browser & mobile sessions',
+                  },
+                  {
+                    id: 'starred',
+                    icon: Star,
+                    title: 'Starred messages',
+                    sub: `${starredMessages.length} starred items`,
+                  },
+                  {
+                    id: 'help',
+                    icon: HelpCircle,
+                    title: 'Help',
+                    sub: 'About Mingle Assistant',
+                  },
+                ] as const
+              ).map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSection(item.id)}
+                    className="w-full px-4 py-3.5 flex items-center gap-4 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] text-left cursor-pointer"
+                  >
+                    <Icon className="w-5 h-5 text-[#667781] dark:text-[#8696A0] shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[15px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                        {item.title}
+                      </div>
+                      <div className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
+                        {item.sub}
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-[#8696A0] shrink-0" />
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={onLogout}
+                className="w-full px-4 py-4 flex items-center gap-4 hover:bg-red-500/5 text-red-600 dark:text-red-400 text-left cursor-pointer"
+              >
+                <LogOut className="w-5 h-5 shrink-0" />
+                <div>
+                  <div className="text-[15px] font-medium">Log out</div>
+                  <div className="text-xs opacity-75">
+                    Sign out from {account.email}
+                  </div>
+                </div>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {section === 'profile' && (
+          <form onSubmit={handleSaveProfile} className="p-5 space-y-6 max-w-lg mx-auto">
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                className="relative group cursor-pointer"
+              >
+                <Avatar src={account.photoURL} name={account.displayName} size="xl" />
+                <span className="absolute bottom-0 right-0 w-9 h-9 rounded-full bg-[#00A884] text-white flex items-center justify-center shadow-md">
+                  <Camera className="w-4 h-4" />
+                </span>
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
+                  Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={80}
+                  value={nameInput}
+                  onChange={(e) => setNameInput(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
+                  About
+                </label>
+                <input
+                  type="text"
+                  maxLength={140}
+                  value={aboutInput}
+                  onChange={(e) => setAboutInput(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                />
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {ABOUT_PRESETS.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setAboutInput(p)}
+                      className="px-2.5 py-1 rounded-lg text-xs bg-[#F0F2F5] dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white cursor-pointer"
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
+                  Phone
+                </label>
+                <input
+                  type="tel"
+                  maxLength={30}
+                  value={phoneInput}
+                  onChange={(e) => setPhoneInput(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-3 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white font-semibold text-sm cursor-pointer"
+            >
+              Save Profile
+            </button>
+          </form>
+        )}
+
+        {section === 'account' && (
+          <div className="p-4 space-y-4 max-w-lg mx-auto">
+            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-1">
+              <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+                Signed-in Email
+              </div>
+              <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                {account.email}
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-start gap-3">
+              <Shield className="w-5 h-5 text-[#00A884] shrink-0 mt-0.5" />
+              <div>
+                <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                  Security notifications active
+                </div>
+                <p className="text-xs text-[#667781] dark:text-[#8696A0] mt-0.5">
+                  Your Mingle account is protected by verified Google authentication and private Firestore rules.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleExportAccountInfo}
+              className="w-full px-4 py-3.5 rounded-2xl border border-black/10 dark:border-white/10 flex items-center justify-between hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] cursor-pointer"
+            >
+              <div className="flex items-center gap-3">
+                <Download className="w-5 h-5 text-[#00A884]" />
+                <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                  Request account info (JSON)
+                </span>
+              </div>
+              <ChevronRight className="w-4 h-4 text-[#8696A0]" />
+            </button>
+          </div>
+        )}
+
+        {section === 'privacy' && (
+          <div className="p-4 space-y-5 max-w-lg mx-auto">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
+                <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                  Last seen & online
+                </span>
+                <select
+                  value={account.lastSeenVisibility}
+                  onChange={(e) =>
+                    onUpdateAccount({
+                      lastSeenVisibility: e.target.value as PrivacyVisibility,
+                    })
+                  }
+                  className="text-xs font-medium bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
+                >
+                  <option value="everyone">Everyone</option>
+                  <option value="contacts">Assistant only</option>
+                  <option value="nobody">Nobody</option>
+                </select>
+              </div>
+
+              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
+                <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                  Profile photo
+                </span>
+                <select
+                  value={account.profilePhotoVisibility}
+                  onChange={(e) =>
+                    onUpdateAccount({
+                      profilePhotoVisibility: e.target.value as PrivacyVisibility,
+                    })
+                  }
+                  className="text-xs font-medium bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
+                >
+                  <option value="everyone">Everyone</option>
+                  <option value="contacts">Assistant only</option>
+                  <option value="nobody">Nobody</option>
+                </select>
+              </div>
+
+              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
+                <div>
+                  <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                    Read receipts
+                  </div>
+                  <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                    Show blue ticks when messages are read
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateAccount({ readReceipts: !account.readReceipts })
+                  }
+                  className={`w-12 h-7 rounded-full transition-colors p-1 cursor-pointer ${
+                    account.readReceipts ? 'bg-[#00A884]' : 'bg-[#8696A0]/40'
+                  }`}
+                  aria-label="Toggle read receipts"
+                >
+                  <div
+                    className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                      account.readReceipts ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {section === 'chats' && (
+          <div className="p-4 space-y-5 max-w-lg mx-auto">
+            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-3">
+              <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+                Theme
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => onUpdateAccount({ theme: 'light' })}
+                  className={`py-2.5 px-3 rounded-xl border text-sm font-medium flex items-center justify-center gap-2 cursor-pointer ${
+                    account.theme === 'light'
+                      ? 'border-[#00A884] bg-[#00A884]/10 text-[#008069]'
+                      : 'border-black/10 dark:border-white/10 text-[#54656F] dark:text-[#AEBAC1]'
+                  }`}
+                >
+                  <Sun className="w-4 h-4" />
+                  <span>Light</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onUpdateAccount({ theme: 'dark' })}
+                  className={`py-2.5 px-3 rounded-xl border text-sm font-medium flex items-center justify-center gap-2 cursor-pointer ${
+                    account.theme === 'dark'
+                      ? 'border-[#00A884] bg-[#00A884]/15 text-[#00A884]'
+                      : 'border-black/10 dark:border-white/10 text-[#54656F] dark:text-[#AEBAC1]'
+                  }`}
+                >
+                  <Moon className="w-4 h-4" />
+                  <span>Dark</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-3">
+              <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+                Chat Wallpaper
+              </div>
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                {WALLPAPERS.map((wp) => {
+                  const selected = account.wallpaper === wp.id;
+                  return (
+                    <button
+                      key={wp.id}
+                      type="button"
+                      onClick={() => onUpdateAccount({ wallpaper: wp.id })}
+                      className={`p-2 rounded-xl border text-center space-y-1.5 cursor-pointer ${
+                        selected
+                          ? 'border-[#00A884] ring-2 ring-[#00A884]/30'
+                          : 'border-black/10 dark:border-white/10'
+                      }`}
+                    >
+                      <div
+                        style={{
+                          backgroundColor:
+                            account.theme === 'dark' ? wp.darkBg : wp.lightBg,
+                        }}
+                        className="w-full h-10 rounded-lg border border-black/10 flex items-center justify-center"
+                      >
+                        {selected && <Check className="w-4 h-4 text-[#00A884]" />}
+                      </div>
+                      <span className="block text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF] truncate">
+                        {wp.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                    Enter is send
+                  </div>
+                  <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                    Pressing Enter key sends your question
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateAccount({ enterToSend: !account.enterToSend })
+                  }
+                  className={`w-12 h-7 rounded-full transition-colors p-1 cursor-pointer ${
+                    account.enterToSend ? 'bg-[#00A884]' : 'bg-[#8696A0]/40'
+                  }`}
+                >
+                  <div
+                    className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                      account.enterToSend ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between pt-3 border-t border-black/5 dark:border-white/10">
+                <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                  Font size
+                </span>
+                <select
+                  value={account.fontSize}
+                  onChange={(e) =>
+                    onUpdateAccount({ fontSize: e.target.value as FontSizeOption })
+                  }
+                  className="text-xs font-medium bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
+                >
+                  <option value="small">Small</option>
+                  <option value="medium">Medium</option>
+                  <option value="large">Large</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {section === 'notifications' && (
+          <div className="p-4 max-w-lg mx-auto space-y-4">
+            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2.5">
+              <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+                Comfortable Language (Urdu · Hindi · English)
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { id: 'auto', label: 'Auto (All)' },
+                    { id: 'urdu', label: 'اردو / Urdu' },
+                    { id: 'hindi', label: 'हिन्दी / Hindi' },
+                    { id: 'english', label: 'English' },
+                  ] as const
+                ).map((lang) => (
+                  <button
+                    key={lang.id}
+                    type="button"
+                    onClick={() => {
+                      onChangeLanguage(lang.id);
+                      flashSaved(`Language: ${lang.label}`);
+                    }}
+                    className={`min-h-[44px] py-2 px-3 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
+                      preferredLanguage === lang.id
+                        ? 'border-[#00A884] bg-[#00A884]/15 text-[#008069] dark:text-[#00A884]'
+                        : 'border-black/10 dark:border-white/10 text-[#54656F] dark:text-[#AEBAC1]'
+                    }`}
+                  >
+                    {lang.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
+              <div className="flex items-start gap-3">
+                <Volume2 className="w-5 h-5 text-[#00A884] shrink-0 mt-0.5" />
+                <div>
+                  <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                    Auto-speak Assistant answers
+                  </div>
+                  <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                    Automatically read Mingle Assistant replies aloud
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onToggleAutoSpeak}
+                className={`w-12 h-7 rounded-full transition-colors p-1 cursor-pointer shrink-0 ${
+                  autoSpeak ? 'bg-[#00A884]' : 'bg-[#8696A0]/40'
+                }`}
+              >
+                <div
+                  className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                    autoSpeak ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
+              <div>
+                <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                  Conversation & Call tones
+                </div>
+                <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                  Play sound for outgoing/incoming messages and calls
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateAccount({
+                    notificationsEnabled: !account.notificationsEnabled,
+                  })
+                }
+                className={`w-12 h-7 rounded-full transition-colors p-1 cursor-pointer shrink-0 ${
+                  account.notificationsEnabled ? 'bg-[#00A884]' : 'bg-[#8696A0]/40'
+                }`}
+              >
+                <div
+                  className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                    account.notificationsEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {section === 'storage' && (
+          <div className="p-4 max-w-lg mx-auto space-y-4">
+            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2">
+              <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+                Storage Usage
+              </div>
+              <div className="text-2xl font-bold text-[#111B21] dark:text-[#E9EDEF] tabular-nums">
+                {approxKb} KB
+              </div>
+              <p className="text-xs text-[#667781] dark:text-[#8696A0] tabular-nums">
+                {totalMessagesCount} messages · {callsCount} calls synced
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
+              <div>
+                <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                  Media auto-download
+                </div>
+                <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                  Automatically load shared photos in chats
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateAccount({
+                    mediaAutoDownload: !account.mediaAutoDownload,
+                  })
+                }
+                className={`w-12 h-7 rounded-full transition-colors p-1 cursor-pointer ${
+                  account.mediaAutoDownload ? 'bg-[#00A884]' : 'bg-[#8696A0]/40'
+                }`}
+              >
+                <div
+                  className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                    account.mediaAutoDownload ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {section === 'devices' && (
+          <div className="p-4 max-w-lg mx-auto space-y-4">
+            <div className="p-5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] text-center space-y-3">
+              <Laptop className="w-12 h-12 text-[#00A884] mx-auto" />
+              <div className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                Use Mingle on Phone & Tablet
+              </div>
+              <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                Show your QR code or scan another device QR code to sign into Mingle across phones, tablets, and desktops.
+              </p>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setQrTab('qr')}
+                  className="flex-1 min-h-[44px] py-2 px-3 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <QrCode className="w-4 h-4" />
+                  <span>QR Code</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQrTab('scan')}
+                  className="flex-1 min-h-[44px] py-2 px-3 rounded-full bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer border border-black/10 dark:border-white/10"
+                >
+                  <ScanLine className="w-4 h-4 text-[#00A884]" />
+                  <span>Scan QR Code</span>
+                </button>
+              </div>
+            </div>
+            <div className="p-4 rounded-2xl border border-black/10 dark:border-white/10 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <Laptop className="w-5 h-5 text-[#00A884]" />
+                <div>
+                  <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                    Current Device Session
+                  </div>
+                  <div className="text-xs text-[#00A884]">Active now</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {section === 'starred' && (
+          <div className="p-4 max-w-lg mx-auto space-y-2.5">
+            {starredMessages.length === 0 ? (
+              <div className="py-16 text-center space-y-2">
+                <Star className="w-10 h-10 text-[#8696A0] mx-auto" />
+                <p className="text-sm text-[#667781] dark:text-[#8696A0]">
+                  Tap any message and choose Star to save important answers here.
+                </p>
+              </div>
+            ) : (
+              starredMessages.map(({ chatTitle, message }) => (
+                <button
+                  key={message.messageId}
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenChat(message.chatId);
+                  }}
+                  className="w-full p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-[#E8ECEF] dark:hover:bg-[#2A3942] text-left space-y-1 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-[#008069] dark:text-[#00A884]">
+                      {message.senderName} · {chatTitle}
+                    </span>
+                    <span className="text-[#667781] dark:text-[#8696A0] tabular-nums">
+                      {formatBubbleTime(message.createdAtMs)}
+                    </span>
+                  </div>
+                  <p className="text-sm text-[#111B21] dark:text-[#E9EDEF] line-clamp-2">
+                    {message.text}
+                  </p>
+                </button>
+              ))
+            )}
+          </div>
+        )}
+
+        {section === 'help' && (
+          <div className="p-4 max-w-lg mx-auto space-y-3">
+            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-1.5">
+              <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                Mingle Assistant
+              </div>
+              <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                Ask any question by text, photo, voice note, or live voice/video call. Mingle answers every question and speaks responses aloud.
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {qrTab !== null && (
+        <QrCodeModal
+          mode="settings"
+          initialTab={qrTab}
+          account={account}
+          onQrLogin={async (payload) => {
+            setQrTab(null);
+            await onQrLogin(payload);
+          }}
+          onClose={() => setQrTab(null)}
+        />
+      )}
+    </div>
+  );
+};

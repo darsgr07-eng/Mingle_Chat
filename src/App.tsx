@@ -1,0 +1,1279 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User as FirebaseUser,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  CircleDot,
+  Lock,
+  MessageCircle,
+  Moon,
+  Phone,
+  Settings,
+  Star,
+  Sun,
+} from 'lucide-react';
+import {
+  auth,
+  db,
+  generateId,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+  sanitizeEmailLookupKey,
+} from './lib/firebase';
+import {
+  playReceivePop,
+  playSendPop,
+  speakAssistantText,
+  type PreferredLanguage,
+} from './lib/sound';
+import {
+  ensureMingleAssistantWorkspace,
+  MINGLE_ASSISTANT_ID,
+  MINGLE_ASSISTANT_NAME,
+  seedInitialWorkspace,
+} from './lib/seedData';
+import type {
+  CallLog,
+  CallType,
+  ChatMessage,
+  ChatThread,
+  ContactEntry,
+  DisappearingMode,
+  StatusUpdate,
+  UserAccount,
+} from './types/whatsapp';
+import { LoginScreen, OnboardingProfileScreen } from './components/LoginScreen';
+import { ChatListPane } from './components/ChatListPane';
+import { ChatRoom } from './components/ChatRoom';
+import { CallScreen } from './components/CallScreen';
+import { UpdatesTab } from './components/UpdatesTab';
+import { CallsTab } from './components/CallsTab';
+import { SettingsView, type SettingsSection } from './components/SettingsView';
+import { ChatInfoModal, ImageLightbox } from './components/Modals';
+import { Avatar } from './components/Avatar';
+import {
+  parseMingleQrPayload,
+  type MingleQrPayload,
+} from './components/QrCodeModal';
+
+type MingleTab = 'chats' | 'updates' | 'calls' | 'settings';
+
+export default function App() {
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [account, setAccount] = useState<UserAccount | null>(null);
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+
+  const [activeTab, setActiveTab] = useState<MingleTab>('chats');
+  const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  const [openStatusComposer, setOpenStatusComposer] = useState(false);
+  const [autoSpeak, setAutoSpeak] = useState(true);
+  const [preferredLanguage, setPreferredLanguage] = useState<PreferredLanguage>(() => {
+    try {
+      const saved = localStorage.getItem('mingle_lang');
+      if (saved === 'urdu' || saved === 'hindi' || saved === 'english' || saved === 'auto') {
+        return saved;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return 'auto';
+  });
+  const [pendingQrLogin, setPendingQrLogin] = useState<MingleQrPayload | null>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const raw = params.get('mingleQr');
+      if (raw) return parseMingleQrPayload(raw);
+    } catch {
+      // Ignore invalid URL param
+    }
+    return null;
+  });
+
+  const [chats, setChats] = useState<ChatThread[]>([]);
+  const [messagesByChat, setMessagesByChat] = useState<Record<string, ChatMessage[]>>({});
+  const [calls, setCalls] = useState<CallLog[]>([]);
+  const [statuses, setStatuses] = useState<StatusUpdate[]>([]);
+  const [typingChatIds, setTypingChatIds] = useState<Record<string, boolean>>({});
+
+  const [showChatInfo, setShowChatInfo] = useState(false);
+  const [lightbox, setLightbox] = useState<{ url: string; caption?: string } | null>(null);
+
+  const callConnectTimerRef = useRef<number | null>(null);
+  const ensuredWorkspaceRef = useRef(false);
+
+  const handleChangeLanguage = useCallback((lang: PreferredLanguage) => {
+    setPreferredLanguage(lang);
+    try {
+      localStorage.setItem('mingle_lang', lang);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  // Clean mingleQr param from address bar once captured
+  useEffect(() => {
+    if (pendingQrLogin && window.location.search.includes('mingleQr=')) {
+      const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+      window.history.replaceState({}, document.title, cleanUrl);
+    }
+  }, [pendingQrLogin]);
+
+  // Sync Tailwind dark mode on <html>
+  useEffect(() => {
+    const isDark = account?.theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+  }, [account?.theme]);
+
+  // Listen to Firebase Auth
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setFirebaseUser(user);
+      ensuredWorkspaceRef.current = false;
+      if (!user) {
+        setAccount(null);
+        setChats([]);
+        setMessagesByChat({});
+        setCalls([]);
+        setStatuses([]);
+        setActiveChatId(null);
+        setSettingsSection(null);
+        setAuthReady(true);
+        return;
+      }
+
+      const userRef = doc(db, 'users', user.uid);
+      try {
+        const snap = await getDoc(userRef);
+        if (!snap.exists()) {
+          const initial: UserAccount = {
+            uid: user.uid,
+            email: user.email || `${user.uid}@mingle.local`,
+            displayName: user.displayName || 'Mingle User',
+            phone: '+91 98765 43210',
+            about: 'Hey there! I am using Mingle.',
+            photoURL: user.photoURL || '',
+            theme: 'light',
+            wallpaper: 'default',
+            readReceipts: true,
+            lastSeenVisibility: 'everyone',
+            profilePhotoVisibility: 'everyone',
+            enterToSend: true,
+            notificationsEnabled: true,
+            mediaAutoDownload: true,
+            fontSize: 'medium',
+            onboarded: false,
+          };
+          await setDoc(userRef, {
+            ...initial,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+
+          if (user.email) {
+            const lookupKey = sanitizeEmailLookupKey(user.email);
+            await setDoc(doc(db, 'userLookup', lookupKey), {
+              uid: user.uid,
+              displayName: initial.displayName,
+              about: initial.about,
+              photoURL: initial.photoURL,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
+      }
+      setAuthReady(true);
+    });
+    return unsub;
+  }, []);
+
+  // Listen to own user account document
+  useEffect(() => {
+    if (!firebaseUser) return;
+    const path = `users/${firebaseUser.uid}`;
+    const unsub = onSnapshot(
+      doc(db, 'users', firebaseUser.uid),
+      (snap) => {
+        if (snap.exists()) {
+          setAccount(snap.data() as UserAccount);
+        }
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, path)
+    );
+    return unsub;
+  }, [firebaseUser]);
+
+  // Listen to chats, calls, statuses once onboarded + ensure single Mingle Assistant chat
+  useEffect(() => {
+    if (!firebaseUser || !account?.onboarded) return;
+    const uid = firebaseUser.uid;
+
+    if (!ensuredWorkspaceRef.current) {
+      ensuredWorkspaceRef.current = true;
+      (async () => {
+        try {
+          const [chatsSnap, contactsSnap] = await Promise.all([
+            getDocs(query(collection(db, 'chats'), where('participantIds', 'array-contains', uid))),
+            getDocs(query(collection(db, 'users', uid, 'contacts'), where('ownerId', '==', uid))),
+          ]);
+          const existingChats = chatsSnap.docs.map((d) => d.data() as ChatThread);
+          const existingContacts = contactsSnap.docs.map((d) => d.data() as ContactEntry);
+          const assistantChatId = await ensureMingleAssistantWorkspace(
+            uid,
+            account.displayName,
+            existingChats,
+            existingContacts
+          );
+          setActiveChatId((prev) => prev || assistantChatId);
+        } catch {
+          // Listener below will still sync
+        }
+      })();
+    }
+
+    const unsubChats = onSnapshot(
+      query(collection(db, 'chats'), where('participantIds', 'array-contains', uid)),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => d.data() as ChatThread)
+          .filter((c) => c.participantIds.includes(MINGLE_ASSISTANT_ID));
+        setChats(list);
+        if (list.length > 0) {
+          setActiveChatId((prev) =>
+            prev && list.some((c) => c.chatId === prev) ? prev : list[0].chatId
+          );
+        }
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'chats')
+    );
+
+    const unsubCalls = onSnapshot(
+      query(collection(db, 'calls'), where('participantIds', 'array-contains', uid)),
+      (snap) => {
+        setCalls(snap.docs.map((d) => d.data() as CallLog));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'calls')
+    );
+
+    const unsubStatuses = onSnapshot(
+      query(collection(db, 'statuses'), where('visibleToIds', 'array-contains', uid)),
+      (snap) => {
+        setStatuses(snap.docs.map((d) => d.data() as StatusUpdate));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'statuses')
+    );
+
+    return () => {
+      unsubChats();
+      unsubCalls();
+      unsubStatuses();
+    };
+  }, [firebaseUser, account?.onboarded, account?.displayName]);
+
+  // Listen to messages for user's Mingle Assistant chat
+  const chatIdsKey = useMemo(
+    () => chats.map((c) => c.chatId).sort().join(','),
+    [chats]
+  );
+
+  useEffect(() => {
+    if (!firebaseUser || !account?.onboarded || !chatIdsKey) return;
+    const uid = firebaseUser.uid;
+    const ids = chatIdsKey.split(',').filter(Boolean);
+
+    const unsubs = ids.map((cid) =>
+      onSnapshot(
+        query(
+          collection(db, 'chats', cid, 'messages'),
+          where('participantIds', 'array-contains', uid)
+        ),
+        (snap) => {
+          const list = snap.docs
+            .map((d) => d.data() as ChatMessage)
+            .sort((a, b) => a.createdAtMs - b.createdAtMs);
+          setMessagesByChat((prev) => ({ ...prev, [cid]: list }));
+        },
+        (err) =>
+          handleFirestoreError(err, OperationType.LIST, `chats/${cid}/messages`)
+      )
+    );
+
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [firebaseUser, account?.onboarded, chatIdsKey]);
+
+  const handleGoogleLogin = async () => {
+    setLoginLoading(true);
+    setLoginError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+      setPendingQrLogin(null);
+    } catch (err) {
+      setLoginError(
+        err instanceof Error ? err.message : 'Unable to sign in with Google.'
+      );
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleQrLogin = async (payload: MingleQrPayload) => {
+    setLoginLoading(true);
+    setLoginError(null);
+    try {
+      if (firebaseUser && firebaseUser.email === payload.email) {
+        setPendingQrLogin(null);
+        setSettingsSection(null);
+        setActiveTab('chats');
+        return;
+      }
+      const qrProvider = new GoogleAuthProvider();
+      qrProvider.setCustomParameters({
+        login_hint: payload.email,
+        prompt: 'select_account',
+      });
+      await signInWithPopup(auth, qrProvider);
+      setPendingQrLogin(null);
+      setSettingsSection(null);
+      setActiveTab('chats');
+    } catch (err) {
+      setLoginError(
+        err instanceof Error ? err.message : 'Unable to complete QR login.'
+      );
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleCompleteOnboarding = async (updates: {
+    displayName: string;
+    phone: string;
+    about: string;
+    photoURL: string;
+  }) => {
+    if (!firebaseUser || !account) return;
+    const uid = firebaseUser.uid;
+
+    try {
+      await updateDoc(doc(db, 'users', uid), {
+        ...updates,
+        onboarded: true,
+        updatedAt: serverTimestamp(),
+      });
+
+      if (account.email) {
+        const lookupKey = sanitizeEmailLookupKey(account.email);
+        await updateDoc(doc(db, 'userLookup', lookupKey), {
+          displayName: updates.displayName,
+          about: updates.about,
+          photoURL: updates.photoURL,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const existingChats = await getDocs(
+        query(collection(db, 'chats'), where('participantIds', 'array-contains', uid))
+      );
+      if (existingChats.empty) {
+        const cid = await seedInitialWorkspace(uid, updates.displayName);
+        setActiveChatId(cid);
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+    }
+  };
+
+  const handleUpdateAccount = async (updates: Partial<UserAccount>) => {
+    if (!account) return;
+    try {
+      await updateDoc(doc(db, 'users', account.uid), {
+        ...updates,
+        updatedAt: serverTimestamp(),
+      });
+      if (
+        account.email &&
+        (updates.displayName !== undefined ||
+          updates.about !== undefined ||
+          updates.photoURL !== undefined)
+      ) {
+        const lookupKey = sanitizeEmailLookupKey(account.email);
+        await updateDoc(doc(db, 'userLookup', lookupKey), {
+          displayName: updates.displayName ?? account.displayName,
+          about: updates.about ?? account.about,
+          photoURL: updates.photoURL ?? account.photoURL,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${account.uid}`);
+    }
+  };
+
+  const activeChat = useMemo(
+    () => chats.find((c) => c.chatId === activeChatId) || chats[0] || null,
+    [chats, activeChatId]
+  );
+
+  const activeMessages = activeChat ? messagesByChat[activeChat.chatId] || [] : [];
+
+  const handleSelectChat = useCallback(
+    async (chatId: string) => {
+      setActiveChatId(chatId);
+      setSettingsSection(null);
+      if (!account) return;
+
+      const targetChat = chats.find((c) => c.chatId === chatId);
+      if (targetChat && targetChat.unreadCount > 0) {
+        try {
+          await updateDoc(doc(db, 'chats', chatId), {
+            unreadCount: 0,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `chats/${chatId}`);
+        }
+      }
+    },
+    [account, chats]
+  );
+
+  const handleSendMessage = async (
+    targetChat: ChatThread,
+    payload: {
+      type: ChatMessage['type'];
+      text: string;
+      mediaUrl?: string;
+      audioDurationSec?: number;
+      replyTo?: ChatMessage | null;
+    }
+  ) => {
+    if (!account) return;
+    const msgId = generateId('msg');
+    const now = Date.now();
+    const isAudioQuestion = payload.type === 'audio' && Boolean(payload.mediaUrl);
+    const storedMediaUrl =
+      payload.type === 'audio' && (payload.mediaUrl || '').length > 180000
+        ? ''
+        : payload.mediaUrl || '';
+
+    const msgDoc: ChatMessage = {
+      messageId: msgId,
+      chatId: targetChat.chatId,
+      senderId: account.uid,
+      senderName: account.displayName,
+      participantIds: targetChat.participantIds,
+      type: payload.type,
+      text: payload.text.slice(0, 4000),
+      mediaUrl: storedMediaUrl,
+      audioDurationSec: payload.audioDurationSec || 0,
+      replyToId: payload.replyTo?.messageId || '',
+      replyToSender:
+        payload.replyTo?.senderId === account.uid
+          ? 'You'
+          : payload.replyTo?.senderName || '',
+      replyToText: (payload.replyTo?.text || payload.replyTo?.type || '').slice(0, 200),
+      reactionEmoji: '',
+      starredBy: [],
+      deletedFor: [],
+      isDeletedForEveryone: false,
+      status: account.readReceipts ? 'read' : 'delivered',
+      createdAtMs: now,
+    };
+
+    const preview =
+      payload.type === 'image'
+        ? `📷 ${payload.text || 'Photo'}`
+        : payload.type === 'audio'
+          ? `🎤 Voice question (${payload.audioDurationSec || 1}s)`
+          : payload.type === 'document'
+            ? `📄 ${payload.text}`
+            : payload.type === 'location'
+              ? '📍 Live location'
+              : payload.text;
+
+    try {
+      await setDoc(doc(db, 'chats', targetChat.chatId, 'messages', msgId), {
+        ...msgDoc,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await updateDoc(doc(db, 'chats', targetChat.chatId), {
+        lastMessageText: preview.slice(0, 500),
+        lastMessageSenderId: account.uid,
+        lastMessageStatus: account.readReceipts ? 'read' : 'delivered',
+        lastMessageAtMs: now,
+        updatedAt: serverTimestamp(),
+      });
+      playSendPop(account.notificationsEnabled);
+    } catch (err) {
+      handleFirestoreError(
+        err,
+        OperationType.WRITE,
+        `chats/${targetChat.chatId}/messages/${msgId}`
+      );
+    }
+
+    // Call real Gemini Assistant backend endpoint
+    setTypingChatIds((prev) => ({ ...prev, [targetChat.chatId]: true }));
+    try {
+      const history = (messagesByChat[targetChat.chatId] || [])
+        .filter((m) => !m.isDeletedForEveryone && m.text)
+        .slice(-10)
+        .map((m) => ({
+          role: (m.senderId === account.uid ? 'user' : 'assistant') as 'user' | 'assistant',
+          text: m.text,
+        }));
+
+      const res = await fetch('/api/assistant/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: payload.replyTo?.text
+            ? `(Replying to "${payload.replyTo.text}") ${payload.text}`
+            : payload.text,
+          history,
+          imageDataUrl: payload.type === 'image' ? payload.mediaUrl : undefined,
+          audioDataUrl: isAudioQuestion ? payload.mediaUrl : undefined,
+          userName: account.displayName,
+          preferredLanguage,
+        }),
+      });
+
+      const data = (await res.json()) as {
+        reply?: string;
+        transcript?: string;
+        error?: string;
+      };
+
+      const replyText = res.ok
+        ? data.reply || 'Here is my answer!'
+        : `Assistant error: ${data.error || 'Unable to generate answer right now.'}`;
+
+      const finalReply =
+        data.transcript && isAudioQuestion
+          ? `Heard: "${data.transcript}"\n\n${replyText}`
+          : replyText;
+
+      const replyId = generateId('msg');
+      const replyNow = Date.now();
+      await setDoc(doc(db, 'chats', targetChat.chatId, 'messages', replyId), {
+        messageId: replyId,
+        chatId: targetChat.chatId,
+        senderId: MINGLE_ASSISTANT_ID,
+        senderName: MINGLE_ASSISTANT_NAME,
+        participantIds: targetChat.participantIds,
+        type: 'text',
+        text: finalReply.slice(0, 4000),
+        mediaUrl: '',
+        audioDurationSec: 0,
+        replyToId: '',
+        replyToSender: '',
+        replyToText: '',
+        reactionEmoji: '',
+        starredBy: [],
+        deletedFor: [],
+        isDeletedForEveryone: false,
+        status: 'read',
+        createdAtMs: replyNow,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      await updateDoc(doc(db, 'chats', targetChat.chatId), {
+        lastMessageText: replyText.slice(0, 500),
+        lastMessageSenderId: MINGLE_ASSISTANT_ID,
+        lastMessageStatus: 'read',
+        lastMessageAtMs: replyNow,
+        updatedAt: serverTimestamp(),
+      });
+
+      playReceivePop(account.notificationsEnabled);
+
+      if (res.ok && (autoSpeak || isAudioQuestion)) {
+        speakAssistantText(replyText, undefined, preferredLanguage);
+      }
+    } catch {
+      const errReplyId = generateId('msg');
+      const errNow = Date.now();
+      await setDoc(doc(db, 'chats', targetChat.chatId, 'messages', errReplyId), {
+        messageId: errReplyId,
+        chatId: targetChat.chatId,
+        senderId: MINGLE_ASSISTANT_ID,
+        senderName: MINGLE_ASSISTANT_NAME,
+        participantIds: targetChat.participantIds,
+        type: 'text',
+        text: 'Sorry, I had trouble connecting to the Mingle Assistant server. Please try again.',
+        mediaUrl: '',
+        audioDurationSec: 0,
+        replyToId: '',
+        replyToSender: '',
+        replyToText: '',
+        reactionEmoji: '',
+        starredBy: [],
+        deletedFor: [],
+        isDeletedForEveryone: false,
+        status: 'read',
+        createdAtMs: errNow,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } finally {
+      setTypingChatIds((prev) => ({ ...prev, [targetChat.chatId]: false }));
+    }
+  };
+
+  const handleToggleChatArrayField = async (
+    chat: ChatThread,
+    field: 'pinnedBy' | 'archivedBy' | 'mutedBy'
+  ) => {
+    if (!account) return;
+    const current = chat[field];
+    const next = current.includes(account.uid)
+      ? current.filter((id) => id !== account.uid)
+      : [...current, account.uid];
+    try {
+      await updateDoc(doc(db, 'chats', chat.chatId), {
+        [field]: next,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `chats/${chat.chatId}`);
+    }
+  };
+
+  const handleClearChat = async (chat: ChatThread) => {
+    if (!account) return;
+    const msgs = messagesByChat[chat.chatId] || [];
+    try {
+      const batch = writeBatch(db);
+      msgs.forEach((m) => {
+        if (!m.deletedFor.includes(account.uid)) {
+          batch.update(doc(db, 'chats', chat.chatId, 'messages', m.messageId), {
+            deletedFor: [...m.deletedFor, account.uid],
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
+      batch.update(doc(db, 'chats', chat.chatId), {
+        lastMessageText: 'Conversation cleared',
+        lastMessageSenderId: account.uid,
+        lastMessageStatus: 'read',
+        unreadCount: 0,
+        lastMessageAtMs: Date.now(),
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `chats/${chat.chatId}`);
+    }
+  };
+
+  const handleCallAssistant = async (callType: CallType) => {
+    if (!account) return;
+    const callId = generateId('call');
+    const now = Date.now();
+    const callDoc: CallLog = {
+      callId,
+      callerId: account.uid,
+      callerName: account.displayName,
+      callerAvatar: account.photoURL,
+      calleeId: MINGLE_ASSISTANT_ID,
+      calleeName: MINGLE_ASSISTANT_NAME,
+      calleeAvatar: '',
+      participantIds: [account.uid, MINGLE_ASSISTANT_ID],
+      callType,
+      status: 'ringing',
+      durationSec: 0,
+      createdAtMs: now,
+    };
+
+    try {
+      await setDoc(doc(db, 'calls', callId), {
+        ...callDoc,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      if (callConnectTimerRef.current) window.clearTimeout(callConnectTimerRef.current);
+      callConnectTimerRef.current = window.setTimeout(async () => {
+        try {
+          await updateDoc(doc(db, 'calls', callId), {
+            status: 'connected',
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Call may already have ended
+        }
+      }, 1400);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `calls/${callId}`);
+    }
+  };
+
+  const activeCall = useMemo(
+    () =>
+      calls.find((c) => c.status === 'ringing' || c.status === 'connected') ||
+      null,
+    [calls]
+  );
+
+  const totalUnreadChats = useMemo(
+    () =>
+      chats.filter(
+        (c) => !c.archivedBy.includes(account?.uid || '') && c.unreadCount > 0
+      ).length,
+    [chats, account?.uid]
+  );
+
+  const statusAuthorSet = useMemo(() => {
+    const s = new Set<string>();
+    statuses.forEach((st) => s.add(st.authorDisplayId));
+    return s;
+  }, [statuses]);
+
+  const starredMessages = useMemo(() => {
+    if (!account) return [];
+    const out: { chatTitle: string; message: ChatMessage }[] = [];
+    chats.forEach((ch) => {
+      const msgs = messagesByChat[ch.chatId] || [];
+      msgs.forEach((m) => {
+        if (m.starredBy.includes(account.uid) && !m.isDeletedForEveryone) {
+          out.push({ chatTitle: ch.title, message: m });
+        }
+      });
+    });
+    return out.sort((a, b) => b.message.createdAtMs - a.message.createdAtMs);
+  }, [account, chats, messagesByChat]);
+
+  const totalMessagesCount = useMemo(
+    () =>
+      Object.values(messagesByChat).reduce((sum, list) => sum + list.length, 0),
+    [messagesByChat]
+  );
+
+  if (!authReady) {
+    return (
+      <div className="min-h-[100dvh] bg-[#F0F2F5] dark:bg-[#111B21] flex flex-col items-center justify-center gap-3">
+        <div className="w-14 h-14 rounded-2xl bg-[#25D366] text-white flex items-center justify-center shadow-md">
+          <MessageCircle className="w-8 h-8" />
+        </div>
+        <p className="text-sm font-medium text-[#667781] dark:text-[#8696A0]">
+          Loading Mingle...
+        </p>
+      </div>
+    );
+  }
+
+  if (!firebaseUser || !account) {
+    return (
+      <LoginScreen
+        onGoogleLogin={handleGoogleLogin}
+        onQrLogin={handleQrLogin}
+        pendingQrLogin={pendingQrLogin}
+        loading={loginLoading}
+        error={loginError}
+      />
+    );
+  }
+
+  if (!account.onboarded) {
+    return (
+      <OnboardingProfileScreen
+        account={account}
+        onSaveProfile={handleCompleteOnboarding}
+      />
+    );
+  }
+
+  const showMobileChat = activeTab === 'chats' && Boolean(activeChatId);
+
+  return (
+    <div className="h-[100dvh] w-screen overflow-hidden bg-[#F0F2F5] dark:bg-[#0B141A] flex">
+      {/* Tablet & Desktop Left Navigation Rail */}
+      <aside className="hidden md:flex flex-col items-center justify-between w-[60px] lg:w-[68px] py-3 bg-[#F0F2F5] dark:bg-[#202C33] border-r border-black/10 dark:border-white/10 shrink-0">
+        <div className="flex flex-col items-center gap-2">
+          {(
+            [
+              { id: 'chats', label: 'Chats', icon: MessageCircle, badge: totalUnreadChats },
+              { id: 'updates', label: 'Updates', icon: CircleDot, badge: 0 },
+              { id: 'calls', label: 'Calls', icon: Phone, badge: 0 },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = settingsSection === null && activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setSettingsSection(null);
+                  setActiveTab(item.id);
+                }}
+                title={item.label}
+                aria-label={item.label}
+                className={`relative w-11 h-11 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#D9FDD3] dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'
+                    : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                {item.badge > 0 && (
+                  <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#25D366] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-col items-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              handleUpdateAccount({
+                theme: account.theme === 'dark' ? 'light' : 'dark',
+              })
+            }
+            title="Toggle theme"
+            aria-label="Toggle theme"
+            className="w-11 h-11 rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+          >
+            {account.theme === 'dark' ? (
+              <Sun className="w-5 h-5" />
+            ) : (
+              <Moon className="w-5 h-5" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSettingsSection('starred')}
+            title="Starred messages"
+            aria-label="Starred messages"
+            className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer ${
+              settingsSection === 'starred'
+                ? 'bg-[#D9FDD3] dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'
+                : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10'
+            }`}
+          >
+            <Star className="w-5 h-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSettingsSection('main')}
+            title="Settings"
+            aria-label="Settings"
+            className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer ${
+              settingsSection !== null && settingsSection !== 'starred'
+                ? 'bg-[#D9FDD3] dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'
+                : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10'
+            }`}
+          >
+            <Settings className="w-5 h-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSettingsSection('profile')}
+            title="Profile"
+            aria-label="Profile"
+            className="mt-1 rounded-full cursor-pointer"
+          >
+            <Avatar src={account.photoURL} name={account.displayName} size="xs" />
+          </button>
+        </div>
+      </aside>
+
+      {/* Left/Middle List Column */}
+      <section
+        className={`w-full md:w-[300px] lg:w-[370px] xl:w-[410px] min-w-0 h-full border-r border-black/10 dark:border-white/10 shrink-0 flex-col bg-white dark:bg-[#111B21] ${
+          showMobileChat ? 'hidden md:flex' : 'flex'
+        }`}
+      >
+        {settingsSection !== null || activeTab === 'settings' ? (
+          <SettingsView
+            account={account}
+            starredMessages={starredMessages}
+            totalMessagesCount={totalMessagesCount}
+            callsCount={calls.length}
+            autoSpeak={autoSpeak}
+            onToggleAutoSpeak={() => setAutoSpeak((v) => !v)}
+            preferredLanguage={preferredLanguage}
+            onChangeLanguage={handleChangeLanguage}
+            initialSection={settingsSection || 'main'}
+            onClose={() => {
+              setSettingsSection(null);
+              if (activeTab === 'settings') setActiveTab('chats');
+            }}
+            onUpdateAccount={handleUpdateAccount}
+            onOpenChat={(cid) => {
+              setActiveTab('chats');
+              handleSelectChat(cid);
+            }}
+            onQrLogin={handleQrLogin}
+            onLogout={async () => {
+              await signOut(auth);
+            }}
+          />
+        ) : activeTab === 'chats' ? (
+          <ChatListPane
+            currentUid={account.uid}
+            chats={chats}
+            activeChatId={activeChat?.chatId || null}
+            typingChatIds={typingChatIds}
+            statusAuthorSet={statusAuthorSet}
+            onSelectChat={handleSelectChat}
+            onOpenSettings={() => setSettingsSection('main')}
+            onOpenStarred={() => setSettingsSection('starred')}
+            onOpenLinkedDevices={() => setSettingsSection('devices')}
+            onQuickCameraStatus={() => {
+              setActiveTab('updates');
+              setOpenStatusComposer(true);
+            }}
+            onTogglePin={(chat) => handleToggleChatArrayField(chat, 'pinnedBy')}
+            onToggleArchive={(chat) => handleToggleChatArrayField(chat, 'archivedBy')}
+            onToggleMute={(chat) => handleToggleChatArrayField(chat, 'mutedBy')}
+          />
+        ) : activeTab === 'updates' ? (
+          <UpdatesTab
+            currentUser={account}
+            statuses={statuses}
+            openComposerTrigger={openStatusComposer}
+            onCloseComposerTrigger={() => setOpenStatusComposer(false)}
+            onCreateStatus={async ({ type, text, bgColor, mediaUrl }) => {
+              const statusId = generateId('st');
+              const now = Date.now();
+              try {
+                await setDoc(doc(db, 'statuses', statusId), {
+                  statusId,
+                  ownerId: account.uid,
+                  authorDisplayId: account.uid,
+                  authorName: account.displayName,
+                  authorAvatar: account.photoURL,
+                  visibleToIds: [account.uid],
+                  type,
+                  text: text.slice(0, 400),
+                  bgColor,
+                  mediaUrl,
+                  viewerIds: [],
+                  createdAtMs: now,
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                });
+              } catch (err) {
+                handleFirestoreError(err, OperationType.CREATE, `statuses/${statusId}`);
+              }
+            }}
+            onMarkStatusViewed={async (status) => {
+              if (status.viewerIds.includes(account.uid)) return;
+              try {
+                await updateDoc(doc(db, 'statuses', status.statusId), {
+                  viewerIds: [...status.viewerIds, account.uid].slice(0, 50),
+                  updatedAt: serverTimestamp(),
+                });
+              } catch {
+                // Ignore
+              }
+            }}
+            onDeleteStatus={async (status) => {
+              try {
+                await deleteDoc(doc(db, 'statuses', status.statusId));
+              } catch (err) {
+                handleFirestoreError(
+                  err,
+                  OperationType.DELETE,
+                  `statuses/${status.statusId}`
+                );
+              }
+            }}
+          />
+        ) : (
+          <CallsTab
+            currentUid={account.uid}
+            calls={calls}
+            onCallAssistant={handleCallAssistant}
+            onClearCalls={async () => {
+              const batch = writeBatch(db);
+              calls.forEach((c) => batch.delete(doc(db, 'calls', c.callId)));
+              await batch.commit();
+            }}
+          />
+        )}
+
+        {/* Mobile Bottom Tab Bar */}
+        {!showMobileChat && settingsSection === null && (
+          <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 min-h-[64px] pb-safe bg-white/95 dark:bg-[#111B21]/95 backdrop-blur-md border-t border-black/10 dark:border-white/10 grid grid-cols-4 items-center">
+            {(
+              [
+                { id: 'chats', label: 'Chats', icon: MessageCircle, badge: totalUnreadChats },
+                { id: 'updates', label: 'Updates', icon: CircleDot, badge: 0 },
+                { id: 'calls', label: 'Calls', icon: Phone, badge: 0 },
+                { id: 'settings', label: 'Settings', icon: Settings, badge: 0 },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    if (tab.id === 'chats') {
+                      setActiveChatId(null);
+                    }
+                    setActiveTab(tab.id);
+                  }}
+                  className="flex flex-col items-center justify-center py-2 gap-1 cursor-pointer"
+                >
+                  <div
+                    className={`relative px-4 py-1 rounded-full transition-colors ${
+                      active
+                        ? 'bg-[#D9FDD3] dark:bg-[#00A884]/25 text-[#008069] dark:text-[#25D366]'
+                        : 'text-[#54656F] dark:text-[#AEBAC1]'
+                    }`}
+                  >
+                    <Icon className="w-5 h-5" />
+                    {tab.badge > 0 && (
+                      <span className="absolute -top-0.5 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#25D366] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                        {tab.badge}
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={`text-[11px] font-medium ${
+                      active
+                        ? 'text-[#111B21] dark:text-[#E9EDEF] font-semibold'
+                        : 'text-[#54656F] dark:text-[#8696A0]'
+                    }`}
+                  >
+                    {tab.label}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+        )}
+      </section>
+
+      {/* Right Main Conversation Area */}
+      <main
+        className={`flex-1 min-w-0 h-full flex-col bg-[#EFEAE2] dark:bg-[#0B141A] ${
+          showMobileChat ? 'flex' : 'hidden md:flex'
+        }`}
+      >
+        {activeChat ? (
+          <ChatRoom
+            currentUser={account}
+            chat={activeChat}
+            messages={activeMessages}
+            isTyping={Boolean(typingChatIds[activeChat.chatId])}
+            autoSpeak={autoSpeak}
+            preferredLanguage={preferredLanguage}
+            onChangeLanguage={handleChangeLanguage}
+            onToggleAutoSpeak={() => setAutoSpeak((v) => !v)}
+            onBack={() => setActiveChatId(null)}
+            onSendMessage={(payload) => handleSendMessage(activeChat, payload)}
+            onStartCall={(callType) => handleCallAssistant(callType)}
+            onToggleStar={async (msg) => {
+              const next = msg.starredBy.includes(account.uid)
+                ? msg.starredBy.filter((id) => id !== account.uid)
+                : [...msg.starredBy, account.uid];
+              await updateDoc(
+                doc(db, 'chats', msg.chatId, 'messages', msg.messageId),
+                {
+                  starredBy: next,
+                  updatedAt: serverTimestamp(),
+                }
+              );
+            }}
+            onReactMessage={async (msg, emoji) => {
+              await updateDoc(
+                doc(db, 'chats', msg.chatId, 'messages', msg.messageId),
+                {
+                  reactionEmoji: emoji,
+                  updatedAt: serverTimestamp(),
+                }
+              );
+            }}
+            onDeleteMessage={async (msg, forEveryone) => {
+              const msgRef = doc(db, 'chats', msg.chatId, 'messages', msg.messageId);
+              if (forEveryone && msg.senderId === account.uid) {
+                await updateDoc(msgRef, {
+                  isDeletedForEveryone: true,
+                  text: '',
+                  mediaUrl: '',
+                  updatedAt: serverTimestamp(),
+                });
+              } else {
+                await updateDoc(msgRef, {
+                  deletedFor: Array.from(new Set([...msg.deletedFor, account.uid])),
+                  updatedAt: serverTimestamp(),
+                });
+              }
+            }}
+            onOpenChatInfo={() => setShowChatInfo(true)}
+            onToggleMute={() => handleToggleChatArrayField(activeChat, 'mutedBy')}
+            onSetDisappearing={async (mode: DisappearingMode) => {
+              await updateDoc(doc(db, 'chats', activeChat.chatId), {
+                disappearingMode: mode,
+                updatedAt: serverTimestamp(),
+              });
+            }}
+            onClearChat={() => handleClearChat(activeChat)}
+            onViewImage={(url, caption) => setLightbox({ url, caption })}
+          />
+        ) : (
+          <div className="h-full flex flex-col items-center justify-center p-8 text-center bg-[#F0F2F5] dark:bg-[#222E35]">
+            <div className="w-20 h-20 rounded-3xl bg-[#00A884]/15 text-[#008069] dark:text-[#00A884] flex items-center justify-center mb-5">
+              <MessageCircle className="w-10 h-10" />
+            </div>
+            <h2 className="text-2xl font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+              Mingle Assistant
+            </h2>
+            <p className="text-sm text-[#667781] dark:text-[#8696A0] max-w-md mt-2 leading-relaxed">
+              Ask any question by typing, sharing a photo, recording a voice note, or starting a live voice or video call.
+            </p>
+            <div className="mt-8 inline-flex items-center gap-1.5 text-xs text-[#667781] dark:text-[#8696A0]">
+              <Lock className="w-3.5 h-3.5" />
+              <span>Private Mingle Assistant</span>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {showChatInfo && activeChat && (
+        <ChatInfoModal
+          chat={activeChat}
+          onClose={() => setShowChatInfo(false)}
+          onStartCall={(callType) => handleCallAssistant(callType)}
+          onClearChat={() => handleClearChat(activeChat)}
+        />
+      )}
+
+      {lightbox && (
+        <ImageLightbox
+          url={lightbox.url}
+          caption={lightbox.caption}
+          onClose={() => setLightbox(null)}
+        />
+      )}
+
+      {activeCall && (
+        <CallScreen
+          call={activeCall}
+          currentUid={account.uid}
+          userName={account.displayName}
+          notificationsEnabled={account.notificationsEnabled}
+          preferredLanguage={preferredLanguage}
+          onAccept={async () => {
+            await updateDoc(doc(db, 'calls', activeCall.callId), {
+              status: 'connected',
+              updatedAt: serverTimestamp(),
+            });
+          }}
+          onDecline={async () => {
+            if (callConnectTimerRef.current) window.clearTimeout(callConnectTimerRef.current);
+            await updateDoc(doc(db, 'calls', activeCall.callId), {
+              status: 'declined',
+              durationSec: 0,
+              updatedAt: serverTimestamp(),
+            });
+          }}
+          onEnd={async (durationSec) => {
+            if (callConnectTimerRef.current) window.clearTimeout(callConnectTimerRef.current);
+            await updateDoc(doc(db, 'calls', activeCall.callId), {
+              status: activeCall.status === 'connected' ? 'ended' : 'missed',
+              durationSec,
+              updatedAt: serverTimestamp(),
+            });
+          }}
+          onSaveVoiceQa={async (question, answer) => {
+            if (!activeChat) return;
+            const now = Date.now();
+            const qId = generateId('msg');
+            const aId = generateId('msg');
+            await setDoc(doc(db, 'chats', activeChat.chatId, 'messages', qId), {
+              messageId: qId,
+              chatId: activeChat.chatId,
+              senderId: account.uid,
+              senderName: account.displayName,
+              participantIds: activeChat.participantIds,
+              type: 'text',
+              text: question.slice(0, 4000),
+              mediaUrl: '',
+              audioDurationSec: 0,
+              replyToId: '',
+              replyToSender: '',
+              replyToText: '',
+              reactionEmoji: '',
+              starredBy: [],
+              deletedFor: [],
+              isDeletedForEveryone: false,
+              status: 'read',
+              createdAtMs: now,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            await setDoc(doc(db, 'chats', activeChat.chatId, 'messages', aId), {
+              messageId: aId,
+              chatId: activeChat.chatId,
+              senderId: MINGLE_ASSISTANT_ID,
+              senderName: MINGLE_ASSISTANT_NAME,
+              participantIds: activeChat.participantIds,
+              type: 'text',
+              text: answer.slice(0, 4000),
+              mediaUrl: '',
+              audioDurationSec: 0,
+              replyToId: '',
+              replyToSender: '',
+              replyToText: '',
+              reactionEmoji: '',
+              starredBy: [],
+              deletedFor: [],
+              isDeletedForEveryone: false,
+              status: 'read',
+              createdAtMs: now + 1,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            await updateDoc(doc(db, 'chats', activeChat.chatId), {
+              lastMessageText: answer.slice(0, 500),
+              lastMessageSenderId: MINGLE_ASSISTANT_ID,
+              lastMessageStatus: 'read',
+              lastMessageAtMs: now + 1,
+              updatedAt: serverTimestamp(),
+            });
+          }}
+        />
+      )}
+    </div>
+  );
+}

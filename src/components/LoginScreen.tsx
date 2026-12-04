@@ -16,6 +16,7 @@ import type { UserAccount } from '../types/whatsapp';
 
 interface LoginScreenProps {
   onGoogleLogin: () => Promise<void>;
+  onFacebookLogin: () => Promise<void>;
   onQrLogin: (payload: MingleQrPayload) => Promise<void>;
   pendingQrLogin?: MingleQrPayload | null;
   loading: boolean;
@@ -24,6 +25,7 @@ interface LoginScreenProps {
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
   onGoogleLogin,
+  onFacebookLogin,
   onQrLogin,
   pendingQrLogin,
   loading,
@@ -34,7 +36,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   return (
     <div className="min-h-[100dvh] bg-[#F0F2F5] dark:bg-[#111B21] flex flex-col items-center justify-center p-4 sm:p-8">
       <div className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-3xl shadow-sm border border-black/5 dark:border-white/10 overflow-hidden">
-        <div className="bg-[#008069] dark:bg-[#202C33] px-6 pt-10 pb-8 text-center border-b border-black/5 dark:border-white/10">
+        <div className="bg-[#008069] dark:bg-[#202C33] px-6 pt-8 pb-7 text-center border-b border-black/5 dark:border-white/10">
           <div className="w-16 h-16 rounded-2xl bg-[#25D366] text-white flex items-center justify-center mx-auto mb-4 shadow-md">
             <MessageCircle className="w-9 h-9 fill-white/20" />
           </div>
@@ -46,7 +48,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </p>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-6 space-y-4">
           {pendingQrLogin && (
             <div className="p-3.5 rounded-2xl bg-[#00A884]/10 border border-[#00A884]/30 text-xs text-[#008069] dark:text-[#00A884] space-y-1">
               <div className="font-semibold">
@@ -58,7 +60,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
           )}
 
-          <div className="space-y-3 text-sm text-[#54656F] dark:text-[#AEBAC1]">
+          <div className="space-y-2.5 text-sm text-[#54656F] dark:text-[#AEBAC1]">
             <div className="flex items-start gap-3">
               <Sparkles className="w-4 h-4 text-[#00A884] shrink-0 mt-0.5" />
               <p>
@@ -74,18 +76,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <div className="flex items-start gap-3">
               <ShieldCheck className="w-4 h-4 text-[#00A884] shrink-0 mt-0.5" />
               <p>
-                Log in instantly with Google or by scanning your Mingle QR Code.
+                Sign in with Google, Facebook, or QR Code.
               </p>
             </div>
           </div>
 
           {error && (
-            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
+            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400 leading-relaxed">
               {error}
             </div>
           )}
 
-          <div className="space-y-2.5">
+          <div className="space-y-2.5 pt-1">
             <button
               type="button"
               onClick={() =>
@@ -104,11 +106,23 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <span>
                     {pendingQrLogin
                       ? `Continue as ${pendingQrLogin.displayName}`
-                      : 'Agree & Continue with Google'}
+                      : 'Continue with Google'}
                   </span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onFacebookLogin}
+              disabled={loading}
+              className="w-full min-h-[48px] py-3 px-5 rounded-full bg-[#1877F2] hover:bg-[#166FE5] active:scale-[0.99] disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-sm"
+            >
+              <svg className="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M22.675 0H1.325C.593 0 0 .593 0 1.325v21.351C0 23.407.593 24 1.325 24H12.82v-9.294H9.692v-3.622h3.128V8.413c0-3.1 1.893-4.788 4.659-4.788 1.325 0 2.463.099 2.795.143v3.24l-1.918.001c-1.504 0-1.795.715-1.795 1.763v2.313h3.587l-.467 3.622h-3.12V24h6.116c.73 0 1.323-.593 1.323-1.325V1.325C24 .593 23.407 0 22.675 0z" />
+              </svg>
+              <span>Continue with Facebook</span>
             </button>
 
             <button
@@ -121,10 +135,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <span>Scan QR Code to Log In</span>
             </button>
           </div>
-
-          <p className="text-[11px] text-center text-[#667781] dark:text-[#8696A0] leading-relaxed">
-            Tap “Agree & Continue” or scan a Mingle QR code from Settings to log in.
-          </p>
         </div>
       </div>
 

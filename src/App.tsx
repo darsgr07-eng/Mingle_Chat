@@ -33,12 +33,14 @@ import {
 import {
   auth,
   db,
+  facebookProvider,
   generateId,
   googleProvider,
   handleFirestoreError,
   OperationType,
   sanitizeEmailLookupKey,
 } from './lib/firebase';
+import firebaseConfig from '../firebase-applet-config.json';
 import {
   playReceivePop,
   playSendPop,
@@ -170,7 +172,7 @@ export default function App() {
           const initial: UserAccount = {
             uid: user.uid,
             email: user.email || `${user.uid}@mingle.local`,
-            displayName: user.displayName || 'Mingle User',
+            displayName: user.displayName || user.email?.split('@')[0] || 'Mingle User',
             phone: '+91 98765 43210',
             about: 'Hey there! I am using Mingle.',
             photoURL: user.photoURL || '',
@@ -337,6 +339,32 @@ export default function App() {
       setLoginError(
         err instanceof Error ? err.message : 'Unable to sign in with Google.'
       );
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleFacebookLogin = async () => {
+    setLoginLoading(true);
+    setLoginError(null);
+    try {
+      await signInWithPopup(auth, facebookProvider);
+      setPendingQrLogin(null);
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
+        setLoginError(
+          `Facebook Login is not enabled in Firebase Console yet. Enable Facebook under Authentication → Sign-in method for project ${firebaseConfig.projectId} using redirect URI https://${firebaseConfig.authDomain}/__/auth/handler.`
+        );
+      } else if (code === 'auth/account-exists-with-different-credential') {
+        setLoginError(
+          'An account already exists with this email using another sign-in method (such as Google). Please sign in with that method.'
+        );
+      } else {
+        setLoginError(
+          err instanceof Error ? err.message : 'Unable to sign in with Facebook.'
+        );
+      }
     } finally {
       setLoginLoading(false);
     }
@@ -793,6 +821,7 @@ export default function App() {
     return (
       <LoginScreen
         onGoogleLogin={handleGoogleLogin}
+        onFacebookLogin={handleFacebookLogin}
         onQrLogin={handleQrLogin}
         pendingQrLogin={pendingQrLogin}
         loading={loginLoading}

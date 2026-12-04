@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
@@ -20,6 +20,7 @@ import {
   Shield,
   Star,
   Sun,
+  User,
   Volume2,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
@@ -92,6 +93,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [phoneInput, setPhoneInput] = useState(account.phone);
   const [savedNotice, setSavedNotice] = useState('');
   const [qrTab, setQrTab] = useState<'qr' | 'scan' | null>(null);
+
+  useEffect(() => {
+    setSection(initialSection);
+  }, [initialSection]);
+
+  useEffect(() => {
+    setNameInput(account.displayName);
+    setAboutInput(account.about);
+    setPhoneInput(account.phone);
+  }, [account.displayName, account.about, account.phone]);
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -223,6 +234,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
               {(
                 [
+                  {
+                    id: 'profile',
+                    icon: User,
+                    title: 'Profile',
+                    sub: 'Edit photo, name, about & phone number',
+                  },
                   {
                     id: 'account',
                     icon: KeyRound,

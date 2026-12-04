@@ -42,8 +42,10 @@ import {
   WALLPAPERS,
 } from '../lib/seedData';
 import {
+  ASSISTANT_VOICES,
   speakAssistantText,
   stopActiveSpeech,
+  type AssistantVoiceId,
   type PreferredLanguage,
 } from '../lib/sound';
 import type {
@@ -62,6 +64,8 @@ interface ChatRoomProps {
   autoSpeak: boolean;
   preferredLanguage: PreferredLanguage;
   onChangeLanguage: (lang: PreferredLanguage) => void;
+  assistantVoice: AssistantVoiceId;
+  onChangeVoice: (voice: AssistantVoiceId) => void;
   onToggleAutoSpeak: () => void;
   onBack: () => void;
   onSendMessage: (payload: {
@@ -90,6 +94,8 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   autoSpeak,
   preferredLanguage,
   onChangeLanguage,
+  assistantVoice,
+  onChangeVoice,
   onToggleAutoSpeak,
   onBack,
   onSendMessage,
@@ -123,6 +129,12 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   const audioElemRef = useRef<HTMLAudioElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      stopActiveSpeech();
+    };
+  }, []);
 
   const visibleMessages = useMemo(() => {
     const filtered = messages.filter(
@@ -348,7 +360,8 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
       () => {
         setSpeakingMsgId((cur) => (cur === msg.messageId ? null : cur));
       },
-      preferredLanguage
+      preferredLanguage,
+      assistantVoice
     );
   };
 
@@ -512,29 +525,47 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         </div>
       </header>
 
-      {/* Comfortable Language Bar (Urdu · Hindi · English) */}
-      <div className="px-3 py-1.5 bg-[#F0F2F5] dark:bg-[#202C33] border-b border-black/5 dark:border-white/5 flex items-center gap-1.5 overflow-x-auto shrink-0 z-10">
-        {(
-          [
-            { id: 'auto', label: 'Auto' },
-            { id: 'urdu', label: 'اردو / Urdu' },
-            { id: 'hindi', label: 'हिन्दी / Hindi' },
-            { id: 'english', label: 'English' },
-          ] as const
-        ).map((lang) => (
-          <button
-            key={lang.id}
-            type="button"
-            onClick={() => onChangeLanguage(lang.id)}
-            className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-              preferredLanguage === lang.id
-                ? 'bg-[#00A884] text-white'
-                : 'bg-white dark:bg-[#2A3942] text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white'
-            }`}
+      {/* Comfortable Language & Voice Bar (Urdu · Hindi · English) */}
+      <div className="px-3 py-1.5 bg-[#F0F2F5] dark:bg-[#202C33] border-b border-black/5 dark:border-white/5 flex items-center justify-between gap-2 overflow-x-auto shrink-0 z-10">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {(
+            [
+              { id: 'auto', label: 'Auto' },
+              { id: 'urdu', label: 'اردو / Urdu' },
+              { id: 'hindi', label: 'हिन्दी / Hindi' },
+              { id: 'english', label: 'English' },
+            ] as const
+          ).map((lang) => (
+            <button
+              key={lang.id}
+              type="button"
+              onClick={() => onChangeLanguage(lang.id)}
+              className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                preferredLanguage === lang.id
+                  ? 'bg-[#00A884] text-white'
+                  : 'bg-white dark:bg-[#2A3942] text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white'
+              }`}
+            >
+              {lang.label}
+            </button>
+          ))}
+        </div>
+
+        <label className="flex items-center gap-1.5 shrink-0 text-xs text-[#54656F] dark:text-[#AEBAC1]">
+          <Volume2 className="w-3.5 h-3.5 text-[#00A884] shrink-0" />
+          <select
+            aria-label="Assistant voice type"
+            value={assistantVoice}
+            onChange={(e) => onChangeVoice(e.target.value as AssistantVoiceId)}
+            className="bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-xs font-medium rounded-full px-2.5 py-1 border border-black/10 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-[#00A884] cursor-pointer"
           >
-            {lang.label}
-          </button>
-        ))}
+            {ASSISTANT_VOICES.map((voice) => (
+              <option key={voice.id} value={voice.id}>
+                {voice.label}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
 
       {/* Search Bar inside Chat */}

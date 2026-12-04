@@ -17,6 +17,69 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
 const CHAT_MODELS = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
+const TTS_MODELS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'] as const;
+
+type AssistantVoiceId =
+  | 'hindi_male'
+  | 'hindi_female'
+  | 'urdu_male'
+  | 'urdu_female'
+  | 'english_male'
+  | 'english_female';
+
+const VOICE_PROFILES: Record<
+  AssistantVoiceId,
+  { voiceName: string; style: string }
+> = {
+  hindi_male: {
+    voiceName: 'Puck',
+    style:
+      'Warm, natural, friendly Indian male voice speaking Hindi and Hinglish clearly and smoothly',
+  },
+  hindi_female: {
+    voiceName: 'Kore',
+    style:
+      'Warm, polite, natural Indian female voice speaking Hindi and Hinglish clearly and smoothly',
+  },
+  urdu_male: {
+    voiceName: 'Charon',
+    style:
+      'Calm, respectful, articulate male voice speaking Urdu and Roman Urdu clearly with natural pronunciation',
+  },
+  urdu_female: {
+    voiceName: 'Zephyr',
+    style:
+      'Warm, graceful, polite female voice speaking Urdu and Roman Urdu clearly with natural pronunciation',
+  },
+  english_male: {
+    voiceName: 'Fenrir',
+    style: 'Clear, confident, friendly male voice speaking natural English',
+  },
+  english_female: {
+    voiceName: 'Kore',
+    style: 'Clear, bright, friendly female voice speaking natural English',
+  },
+};
+
+function wrapPcmAsWav(pcmBase64: string, sampleRate = 24000): string {
+  const pcm = Buffer.from(pcmBase64, 'base64');
+  const header = Buffer.alloc(44);
+  const byteRate = sampleRate * 2;
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]).toString('base64');
+}
 
 // Module-scope shared clients (ai for v1 text/multimodal, ttsAi for v1beta speechConfig/speechMetadata)
 let cachedAi: GoogleGenAI | null = null;
@@ -71,13 +134,14 @@ function parseDataUrl(
 
 function extractErrorDetails(err: unknown): { status: number; message: string } {
   const rawMsg = err instanceof Error ? err.message : String(err || 'Assistant request failed.');
-  let status = 500;
+  const errObj = err as { status?: number; code?: number } | null;
+  let status = typeof errObj?.status === 'number' ? errObj.status : typeof errObj?.code === 'number' ? errObj.code : 500;
   let friendly = rawMsg;
 
   try {
     const parsed = JSON.parse(rawMsg) as { error?: { code?: number; message?: string; status?: string } };
     if (parsed?.error) {
-      status = Number(parsed.error.code) || 500;
+      status = Number(parsed.error.code) || status;
       friendly = parsed.error.message || rawMsg;
     }
   } catch {
@@ -144,7 +208,11 @@ async function generateWithModelFallback<T>(
   throw lastError;
 }
 
-function buildSystemPrompt(preferredLanguage?: string, userName?: string): string {
+function buildSystemPrompt(
+  preferredLanguage?: string,
+  userName?: string,
+  voiceType?: string
+): string {
   const langRule =
     preferredLanguage === 'urdu'
       ? '- Always reply warmly in comfortable, natural Urdu (matching Roman Urdu if the user wrote in Roman Urdu, or clear Urdu script اُردو if they wrote/spoke in Urdu).'
@@ -154,10 +222,18 @@ function buildSystemPrompt(preferredLanguage?: string, userName?: string): strin
           ? '- Always reply in clear, warm, natural English.'
           : '- Automatically match the user’s language and script comfortably: English, Urdu (اُردو or Roman Urdu), or Hindi (हिन्दी or Hinglish). If the user mixes Urdu/Hindi/English (like Roman Urdu or Hinglish), reply naturally in the same friendly style.';
 
+  const genderHint =
+    voiceType && voiceType.endsWith('_male')
+      ? '- When speaking in Hindi or Urdu, speak in a friendly male persona (use natural masculine first-person verb forms like "sakta hoon", "batata hoon").'
+      : voiceType && voiceType.endsWith('_female')
+        ? '- When speaking in Hindi or Urdu, speak in a friendly female persona (use natural feminine first-person verb forms like "sakti hoon", "batati hoon").'
+        : '';
+
   const nameHint = userName ? `- The user's name is ${userName}.` : '';
 
   return `You are MingleWaveChat Assistant, a smart, friendly, reliable voice-and-chat AI assistant inside the MingleWaveChat mobile & tablet app.
 ${nameHint}
+${genderHint}
 - Give clear, accurate, helpful, and direct answers to every question without unnecessary filler.
 ${langRule}
 - Format responses cleanly for chat bubbles (short paragraphs or neat bullet points when listing steps) and keep them easy to read and pleasant when spoken aloud.`;
@@ -250,6 +326,7 @@ async function startServer() {
         audioDataUrl?: string;
         userName?: string;
         preferredLanguage?: 'auto' | 'urdu' | 'hindi' | 'english';
+        voiceType?: string;
       };
 
       const { ai } = getAiClients();
@@ -269,7 +346,8 @@ async function startServer() {
 
       const systemInstruction = buildSystemPrompt(
         body.preferredLanguage,
-        body.userName
+        body.userName,
+        body.voiceType
       );
 
       if (parsedAudio) {
@@ -392,48 +470,90 @@ async function startServer() {
         });
       }
 
-      const body = req.body as { text?: string };
+      const body = req.body as { text?: string; voiceType?: string };
       const cleanText = stripMarkdownForSpeech(body.text || '').slice(0, 900);
       if (!cleanText) {
         return res.status(400).json({ error: 'Text is required for speech.' });
       }
 
+      const voiceKey: AssistantVoiceId =
+        body.voiceType && body.voiceType in VOICE_PROFILES
+          ? (body.voiceType as AssistantVoiceId)
+          : 'hindi_female';
+      const voiceProfile = VOICE_PROFILES[voiceKey];
+
       const { ttsAi } = getAiClients();
-      const response = await withRetry(() =>
-        ttsAi.models.generateContent({
-          model: 'gemini-3.8-flash-lite-tts',
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: cleanText,
-                  speechMetadata: {
-                    style: 'Warm, friendly, clear conversational assistant speaking Urdu, Hindi, or English naturally',
+      let lastTtsError: unknown;
+      let audioBase64 = '';
+      let audioMime = 'audio/wav';
+
+      for (let i = 0; i < TTS_MODELS.length; i++) {
+        const ttsModel = TTS_MODELS[i];
+        try {
+          const response = await withRetry(
+            () =>
+              ttsAi.models.generateContent({
+                model: ttsModel,
+                contents: [
+                  {
+                    role: 'user',
+                    parts: [
+                      {
+                        text: cleanText,
+                        speechMetadata: {
+                          style: voiceProfile.style,
+                        },
+                      },
+                    ],
+                  },
+                ],
+                config: {
+                  responseModalities: ['AUDIO'],
+                  speechConfig: {
+                    voiceConfig: {
+                      prebuiltVoiceConfig: { voiceName: voiceProfile.voiceName },
+                    },
                   },
                 },
-              ],
-            },
-          ],
-          config: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: 'Kore' },
-              },
-            },
-          },
-        })
-      );
+              }),
+            1
+          );
 
-      const audioBase64 =
-        response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+          const inline = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+          if (inline?.data) {
+            const rawMime = (inline.mimeType || 'audio/wav').toLowerCase();
+            if (rawMime.includes('l16') || rawMime.includes('pcm')) {
+              audioBase64 = wrapPcmAsWav(inline.data, 24000);
+              audioMime = 'audio/wav';
+            } else {
+              audioBase64 = inline.data;
+              audioMime = inline.mimeType || 'audio/wav';
+            }
+            break;
+          }
+        } catch (err) {
+          lastTtsError = err;
+          const { status } = extractErrorDetails(err);
+          const canFallback =
+            i < TTS_MODELS.length - 1 &&
+            (status === 429 || status === 503 || status >= 500 || status === 404);
+          if (!canFallback) {
+            throw err;
+          }
+          console.warn(`TTS model ${ttsModel} unavailable (${status}), falling back to ${TTS_MODELS[i + 1]}`);
+        }
+      }
 
       if (!audioBase64) {
+        if (lastTtsError) throw lastTtsError;
         return res.status(500).json({ error: 'Speech generation returned empty audio.' });
       }
 
-      return res.json({ audioBase64, mimeType: 'audio/wav' });
+      return res.json({
+        audioBase64,
+        mimeType: audioMime,
+        voiceType: voiceKey,
+      });
     } catch (err) {
       const { status, message } = extractErrorDetails(err);
       console.error('TTS error:', message);

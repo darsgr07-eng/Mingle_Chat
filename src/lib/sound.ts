@@ -3,8 +3,91 @@ import { getApiUrl } from './api';
 
 let audioCtx: AudioContext | null = null;
 let currentSpeechAudio: HTMLAudioElement | null = null;
+let currentSpeechObjectUrl: string | null = null;
+let currentFetchController: AbortController | null = null;
+let speechToken = 0;
 
 export type PreferredLanguage = 'auto' | 'urdu' | 'hindi' | 'english';
+
+export type AssistantVoiceId =
+  | 'hindi_male'
+  | 'hindi_female'
+  | 'urdu_male'
+  | 'urdu_female'
+  | 'english_male'
+  | 'english_female';
+
+export interface AssistantVoiceOption {
+  id: AssistantVoiceId;
+  label: string;
+  shortLabel: string;
+  language: Exclude<PreferredLanguage, 'auto'>;
+  gender: 'male' | 'female';
+  sampleText: string;
+}
+
+export const ASSISTANT_VOICES: AssistantVoiceOption[] = [
+  {
+    id: 'hindi_male',
+    label: 'Hindi Male',
+    shortLabel: 'Hindi (M)',
+    language: 'hindi',
+    gender: 'male',
+    sampleText: 'नमस्ते! मैं MingleWaveChat Assistant हूँ। आप मुझसे कोई भी सवाल पूछ सकते हैं।',
+  },
+  {
+    id: 'hindi_female',
+    label: 'Hindi Female',
+    shortLabel: 'Hindi (F)',
+    language: 'hindi',
+    gender: 'female',
+    sampleText: 'नमस्ते! मैं MingleWaveChat Assistant हूँ। बताइए आज मैं आपकी क्या मदद कर सकती हूँ?',
+  },
+  {
+    id: 'urdu_male',
+    label: 'Urdu Male',
+    shortLabel: 'Urdu (M)',
+    language: 'urdu',
+    gender: 'male',
+    sampleText: 'السلام علیکم! میں MingleWaveChat Assistant ہوں۔ آپ مجھ سے کوئی بھی سوال پوچھ سکتے ہیں۔',
+  },
+  {
+    id: 'urdu_female',
+    label: 'Urdu Female',
+    shortLabel: 'Urdu (F)',
+    language: 'urdu',
+    gender: 'female',
+    sampleText: 'السلام علیکم! میں MingleWaveChat Assistant ہوں۔ بتائیے آج میں آپ کی کیا مدد کر سکتی ہوں؟',
+  },
+  {
+    id: 'english_male',
+    label: 'English Male',
+    shortLabel: 'English (M)',
+    language: 'english',
+    gender: 'male',
+    sampleText: 'Hello! I am MingleWaveChat Assistant. Ask me anything anytime.',
+  },
+  {
+    id: 'english_female',
+    label: 'English Female',
+    shortLabel: 'English (F)',
+    language: 'english',
+    gender: 'female',
+    sampleText: 'Hello! I am MingleWaveChat Assistant. How can I help you today?',
+  },
+];
+
+export function isAssistantVoiceId(val: unknown): val is AssistantVoiceId {
+  return ASSISTANT_VOICES.some((v) => v.id === val);
+}
+
+export function getAssistantVoiceOption(
+  voiceType: AssistantVoiceId = 'hindi_female'
+): AssistantVoiceOption {
+  return (
+    ASSISTANT_VOICES.find((v) => v.id === voiceType) || ASSISTANT_VOICES[1]
+  );
+}
 
 function getCtx(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -21,20 +104,98 @@ function getCtx(): AudioContext | null {
   return audioCtx;
 }
 
-function detectSpeechLang(text: string, preferred: PreferredLanguage = 'auto'): string {
+function detectSpeechLang(
+  text: string,
+  preferred: PreferredLanguage = 'auto',
+  voiceType: AssistantVoiceId = 'hindi_female'
+): string {
   if (/[\u0600-\u06FF]/.test(text)) return 'ur-PK';
   if (/[\u0900-\u097F]/.test(text)) return 'hi-IN';
   if (preferred === 'urdu') return 'ur-PK';
   if (preferred === 'hindi') return 'hi-IN';
   if (preferred === 'english') return 'en-US';
+  const voiceOpt = getAssistantVoiceOption(voiceType);
+  if (voiceOpt.language === 'urdu') return 'ur-PK';
+  if (voiceOpt.language === 'hindi') return 'hi-IN';
   return 'en-IN';
 }
 
+function base64ToBlobUrl(base64: string, mimeType: string): string {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: mimeType });
+  return URL.createObjectURL(blob);
+}
+
+function pickBrowserVoice(
+  voices: SpeechSynthesisVoice[],
+  targetLang: string,
+  gender: 'male' | 'female'
+): { voice: SpeechSynthesisVoice | undefined; matchedGender: boolean } {
+  const prefix = targetLang.split('-')[0].toLowerCase();
+  const maleRe = /\b(male|man|rishi|prabhat|madhur|hemant|daniel|alex|david|mark|arthur|aaron|guy|james|adam|oliver|george|thomas|asad|salman)\b/i;
+  const femaleRe = /\b(female|woman|lekha|swara|kalpana|heera|neerja|uzma|samantha|karen|victoria|zira|aria|jenny|ava|sara|tessa|moira|veena|priya)\b/i;
+  const genderRe = gender === 'male' ? maleRe : femaleRe;
+
+  const langMatches = voices.filter((v) =>
+    v.lang.toLowerCase().startsWith(prefix)
+  );
+  const altMatches =
+    prefix === 'ur' && langMatches.length === 0
+      ? voices.filter((v) => v.lang.toLowerCase().startsWith('hi'))
+      : [];
+  const pool =
+    langMatches.length > 0
+      ? langMatches
+      : altMatches.length > 0
+        ? altMatches
+        : voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
+
+  const gendered = pool.find((v) => genderRe.test(v.name));
+  if (gendered) {
+    return { voice: gendered, matchedGender: true };
+  }
+  return { voice: pool[0] || voices[0], matchedGender: false };
+}
+
+async function loadBrowserVoices(): Promise<SpeechSynthesisVoice[]> {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return [];
+  }
+  const immediate = window.speechSynthesis.getVoices();
+  if (immediate.length > 0) return immediate;
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.speechSynthesis.removeEventListener('voiceschanged', finish);
+      resolve(window.speechSynthesis.getVoices());
+    };
+    window.speechSynthesis.addEventListener('voiceschanged', finish);
+    window.setTimeout(finish, 180);
+  });
+}
+
 export function stopActiveSpeech(): void {
+  speechToken += 1;
+  if (currentFetchController) {
+    currentFetchController.abort();
+    currentFetchController = null;
+  }
   if (currentSpeechAudio) {
+    currentSpeechAudio.onended = null;
+    currentSpeechAudio.onerror = null;
     currentSpeechAudio.pause();
     currentSpeechAudio.src = '';
     currentSpeechAudio = null;
+  }
+  if (currentSpeechObjectUrl) {
+    URL.revokeObjectURL(currentSpeechObjectUrl);
+    currentSpeechObjectUrl = null;
   }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
@@ -44,61 +205,131 @@ export function stopActiveSpeech(): void {
 export async function speakAssistantText(
   text: string,
   onEnd?: () => void,
-  preferredLang: PreferredLanguage = 'auto'
-): Promise<void> {
+  preferredLang: PreferredLanguage = 'auto',
+  voiceType: AssistantVoiceId = 'hindi_female'
+): Promise<{ ok: boolean; source: 'gemini' | 'browser' | 'cancelled' | 'error'; error?: string }> {
   stopActiveSpeech();
-  const clean = text.trim();
+  const myToken = speechToken;
+  const clean = text.replace(/[*_`#>~]/g, '').trim();
   if (!clean) {
     onEnd?.();
-    return;
+    return { ok: false, source: 'error', error: 'Empty text' };
   }
+
+  let ended = false;
+  const finish = () => {
+    if (ended) return;
+    ended = true;
+    onEnd?.();
+  };
+
+  let ttsError = '';
+  const controller = new AbortController();
+  currentFetchController = controller;
 
   try {
     const res = await fetch(getApiUrl('/api/assistant/tts'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: clean }),
+      body: JSON.stringify({ text: clean, voiceType }),
+      signal: controller.signal,
     });
+    if (myToken !== speechToken) {
+      finish();
+      return { ok: false, source: 'cancelled' };
+    }
     if (res.ok) {
       const data = (await res.json()) as { audioBase64?: string; mimeType?: string };
+      if (myToken !== speechToken) {
+        finish();
+        return { ok: false, source: 'cancelled' };
+      }
       if (data.audioBase64) {
-        const audio = new Audio(
-          `data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`
+        const objUrl = base64ToBlobUrl(
+          data.audioBase64,
+          data.mimeType || 'audio/wav'
         );
+        currentSpeechObjectUrl = objUrl;
+        const audio = new Audio(objUrl);
         currentSpeechAudio = audio;
         audio.onended = () => {
-          if (currentSpeechAudio === audio) currentSpeechAudio = null;
-          onEnd?.();
+          if (currentSpeechAudio === audio) {
+            currentSpeechAudio = null;
+          }
+          if (currentSpeechObjectUrl === objUrl) {
+            URL.revokeObjectURL(objUrl);
+            currentSpeechObjectUrl = null;
+          }
+          finish();
         };
         audio.onerror = () => {
-          if (currentSpeechAudio === audio) currentSpeechAudio = null;
-          onEnd?.();
+          if (currentSpeechAudio === audio) {
+            currentSpeechAudio = null;
+          }
+          if (currentSpeechObjectUrl === objUrl) {
+            URL.revokeObjectURL(objUrl);
+            currentSpeechObjectUrl = null;
+          }
+          finish();
         };
         await audio.play();
-        return;
+        return { ok: true, source: 'gemini' };
       }
+    } else {
+      const errData = (await res.json().catch(() => ({}))) as { error?: string };
+      ttsError = errData.error || `TTS service error (${res.status})`;
     }
-  } catch {
-    // Fall back to browser speech synthesis if server TTS unavailable
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      finish();
+      return { ok: false, source: 'cancelled' };
+    }
+    ttsError = err instanceof Error ? err.message : 'TTS request failed';
+  } finally {
+    if (currentFetchController === controller) {
+      currentFetchController = null;
+    }
+  }
+
+  if (myToken !== speechToken) {
+    finish();
+    return { ok: false, source: 'cancelled' };
   }
 
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    const utter = new SpeechSynthesisUtterance(clean);
-    const targetLang = detectSpeechLang(clean, preferredLang);
-    utter.lang = targetLang;
-    const voices = window.speechSynthesis.getVoices();
-    const matchedVoice =
-      voices.find((v) => v.lang.toLowerCase().startsWith(targetLang.split('-')[0])) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith('en'));
-    if (matchedVoice) {
-      utter.voice = matchedVoice;
+    try {
+      const voices = await loadBrowserVoices();
+      if (myToken !== speechToken) {
+        finish();
+        return { ok: false, source: 'cancelled' };
+      }
+      const voiceOpt = getAssistantVoiceOption(voiceType);
+      const targetLang = detectSpeechLang(clean, preferredLang, voiceType);
+      const { voice, matchedGender } = pickBrowserVoice(
+        voices,
+        targetLang,
+        voiceOpt.gender
+      );
+      const utter = new SpeechSynthesisUtterance(clean);
+      utter.lang = targetLang;
+      if (voice) {
+        utter.voice = voice;
+      }
+      if (!matchedGender) {
+        utter.pitch = voiceOpt.gender === 'male' ? 0.88 : 1.12;
+      }
+      utter.onend = () => finish();
+      utter.onerror = () => finish();
+      window.speechSynthesis.speak(utter);
+      return { ok: true, source: 'browser', error: ttsError || undefined };
+    } catch {
+      finish();
+      return { ok: false, source: 'error', error: ttsError || 'Speech playback unavailable' };
     }
-    utter.onend = () => onEnd?.();
-    utter.onerror = () => onEnd?.();
-    window.speechSynthesis.speak(utter);
-  } else {
-    onEnd?.();
   }
+
+  finish();
+  return { ok: false, source: 'error', error: ttsError || 'Speech playback unavailable' };
 }
 
 export function playSendPop(enabled = true): void {

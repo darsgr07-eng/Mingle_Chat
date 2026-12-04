@@ -25,7 +25,14 @@ import {
 } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { QrCodeModal, type MingleQrPayload } from './QrCodeModal';
-import type { PreferredLanguage } from '../lib/sound';
+import {
+  ASSISTANT_VOICES,
+  getAssistantVoiceOption,
+  speakAssistantText,
+  stopActiveSpeech,
+  type AssistantVoiceId,
+  type PreferredLanguage,
+} from '../lib/sound';
 import {
   ABOUT_PRESETS,
   ASSETS,
@@ -61,6 +68,8 @@ interface SettingsViewProps {
   onToggleAutoSpeak: () => void;
   preferredLanguage: PreferredLanguage;
   onChangeLanguage: (lang: PreferredLanguage) => void;
+  assistantVoice: AssistantVoiceId;
+  onChangeVoice: (voice: AssistantVoiceId) => void;
   initialSection?: SettingsSection;
   onClose: () => void;
   onUpdateAccount: (updates: Partial<UserAccount>) => Promise<void>;
@@ -79,6 +88,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onToggleAutoSpeak,
   preferredLanguage,
   onChangeLanguage,
+  assistantVoice,
+  onChangeVoice,
   initialSection = 'main',
   onClose,
   onUpdateAccount,
@@ -92,6 +103,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [aboutInput, setAboutInput] = useState(account.about);
   const [phoneInput, setPhoneInput] = useState(account.phone);
   const [savedNotice, setSavedNotice] = useState('');
+  const [testingVoice, setTestingVoice] = useState(false);
   const [qrTab, setQrTab] = useState<'qr' | 'scan' | null>(null);
 
   useEffect(() => {
@@ -685,6 +697,65 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }`}
                   >
                     {lang.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+                    MingleWaveChat Assistant Voice Type
+                  </div>
+                  <div className="text-[11px] text-[#667781] dark:text-[#8696A0] mt-0.5">
+                    Choose Hindi, Urdu, or English Male / Female voice
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (testingVoice) {
+                      stopActiveSpeech();
+                      setTestingVoice(false);
+                      return;
+                    }
+                    const voiceOpt = getAssistantVoiceOption(assistantVoice);
+                    setTestingVoice(true);
+                    const result = await speakAssistantText(
+                      voiceOpt.sampleText,
+                      () => setTestingVoice(false),
+                      voiceOpt.language,
+                      assistantVoice
+                    );
+                    if (!result.ok && result.source === 'error') {
+                      setTestingVoice(false);
+                      flashSaved(result.error || 'Voice preview unavailable');
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>{testingVoice ? 'Stop' : 'Test Voice'}</span>
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {ASSISTANT_VOICES.map((voice) => (
+                  <button
+                    key={voice.id}
+                    type="button"
+                    onClick={() => {
+                      onChangeVoice(voice.id);
+                      flashSaved(`Voice: ${voice.label}`);
+                    }}
+                    className={`min-h-[44px] py-2 px-3 rounded-xl border text-xs font-semibold cursor-pointer transition-colors text-left flex items-center justify-between gap-2 ${
+                      assistantVoice === voice.id
+                        ? 'border-[#00A884] bg-[#00A884]/15 text-[#008069] dark:text-[#00A884]'
+                        : 'border-black/10 dark:border-white/10 text-[#54656F] dark:text-[#AEBAC1]'
+                    }`}
+                  >
+                    <span>{voice.label}</span>
+                    {assistantVoice === voice.id && <Check className="w-3.5 h-3.5 shrink-0" />}
                   </button>
                 ))}
               </div>

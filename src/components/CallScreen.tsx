@@ -17,10 +17,12 @@ import { Avatar } from './Avatar';
 import { getApiUrl } from '../lib/api';
 import { formatDuration } from '../lib/seedData';
 import {
+  ASSISTANT_VOICES,
   playCallEndTone,
   speakAssistantText,
   startRingtone,
   stopActiveSpeech,
+  type AssistantVoiceId,
   type PreferredLanguage,
 } from '../lib/sound';
 import type { CallLog } from '../types/whatsapp';
@@ -31,6 +33,8 @@ interface CallScreenProps {
   userName: string;
   notificationsEnabled: boolean;
   preferredLanguage: PreferredLanguage;
+  assistantVoice: AssistantVoiceId;
+  onChangeVoice: (voice: AssistantVoiceId) => void;
   onAccept: () => void;
   onDecline: () => void;
   onEnd: (durationSec: number) => void;
@@ -43,6 +47,8 @@ export const CallScreen: React.FC<CallScreenProps> = ({
   userName,
   notificationsEnabled,
   preferredLanguage,
+  assistantVoice,
+  onChangeVoice,
   onAccept,
   onDecline,
   onEnd,
@@ -83,28 +89,32 @@ export const CallScreen: React.FC<CallScreenProps> = ({
     return stopRing;
   }, [call.status, isOutgoing, notificationsEnabled]);
 
-  // Call duration timer + welcome spoken greeting when connected
+  // Call duration timer when connected
   useEffect(() => {
     if (call.status !== 'connected') return;
     const startedAt = Date.now();
     const id = window.setInterval(() => {
       setElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
     }, 1000);
+    return () => {
+      window.clearInterval(id);
+    };
+  }, [call.status]);
 
+  // Welcome spoken greeting when connected
+  useEffect(() => {
+    if (call.status !== 'connected') return;
     if (!greetedRef.current && speaker) {
       greetedRef.current = true;
       setSpeaking(true);
       speakAssistantText(
         `Hi ${userName.split(' ')[0] || 'there'}! I am MingleWaveChat Assistant. Ask me any question!`,
         () => setSpeaking(false),
-        preferredLanguage
+        preferredLanguage,
+        assistantVoice
       );
     }
-
-    return () => {
-      window.clearInterval(id);
-    };
-  }, [call.status, speaker, userName, preferredLanguage]);
+  }, [call.status, speaker, userName, preferredLanguage, assistantVoice]);
 
   useEffect(() => {
     return () => {
@@ -166,6 +176,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
           audioDataUrl: payload.audioDataUrl || '',
           userName,
           preferredLanguage,
+          voiceType: assistantVoice,
           history: [],
         }),
       });
@@ -189,7 +200,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
       }
       if (speaker) {
         setSpeaking(true);
-        speakAssistantText(aText, () => setSpeaking(false), preferredLanguage);
+        speakAssistantText(aText, () => setSpeaking(false), preferredLanguage, assistantVoice);
       }
     } catch {
       setLiveAnswer('Network error while asking MingleWaveChat Assistant.');
@@ -287,6 +298,23 @@ export const CallScreen: React.FC<CallScreenProps> = ({
                     : formatDuration(elapsedSec)
               : 'Call ended'}
         </p>
+        <div className="pt-1 flex justify-center">
+          <label className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-xs text-white/90">
+            <Volume2 className="w-3.5 h-3.5 text-[#25D366]" />
+            <select
+              aria-label="Call assistant voice type"
+              value={assistantVoice}
+              onChange={(e) => onChangeVoice(e.target.value as AssistantVoiceId)}
+              className="bg-transparent text-xs font-medium text-white focus:outline-none cursor-pointer"
+            >
+              {ASSISTANT_VOICES.map((voice) => (
+                <option key={voice.id} value={voice.id} className="bg-[#202C33] text-white">
+                  {voice.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
 
       {/* Center Interactive Area */}

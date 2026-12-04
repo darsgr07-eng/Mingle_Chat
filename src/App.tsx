@@ -43,9 +43,11 @@ import {
 import firebaseConfig from '../firebase-applet-config.json';
 import { getApiUrl } from './lib/api';
 import {
+  isAssistantVoiceId,
   playReceivePop,
   playSendPop,
   speakAssistantText,
+  type AssistantVoiceId,
   type PreferredLanguage,
 } from './lib/sound';
 import {
@@ -112,6 +114,17 @@ export default function App() {
     }
     return 'auto';
   });
+  const [assistantVoice, setAssistantVoice] = useState<AssistantVoiceId>(() => {
+    try {
+      const saved = localStorage.getItem('mingle_assistant_voice');
+      if (isAssistantVoiceId(saved)) {
+        return saved;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return 'hindi_female';
+  });
   const [pendingQrLogin, setPendingQrLogin] = useState<MingleQrPayload | null>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -139,6 +152,15 @@ export default function App() {
     setPreferredLanguage(lang);
     try {
       localStorage.setItem('mingle_lang', lang);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const handleChangeVoice = useCallback((voice: AssistantVoiceId) => {
+    setAssistantVoice(voice);
+    try {
+      localStorage.setItem('mingle_assistant_voice', voice);
     } catch {
       // Ignore storage errors
     }
@@ -627,6 +649,7 @@ export default function App() {
           audioDataUrl: isAudioQuestion ? payload.mediaUrl : undefined,
           userName: safeSenderName,
           preferredLanguage,
+          voiceType: assistantVoice,
         }),
       });
 
@@ -683,7 +706,7 @@ export default function App() {
       playReceivePop(account.notificationsEnabled);
 
       if (res.ok && (autoSpeak || isAudioQuestion)) {
-        speakAssistantText(replyText, undefined, preferredLanguage);
+        speakAssistantText(replyText, undefined, preferredLanguage, assistantVoice);
       }
     } catch (err) {
       const errMsg =
@@ -1036,6 +1059,8 @@ export default function App() {
             onToggleAutoSpeak={() => setAutoSpeak((v) => !v)}
             preferredLanguage={preferredLanguage}
             onChangeLanguage={handleChangeLanguage}
+            assistantVoice={assistantVoice}
+            onChangeVoice={handleChangeVoice}
             initialSection={settingsSection || 'main'}
             onClose={() => {
               setSettingsSection(null);
@@ -1207,6 +1232,8 @@ export default function App() {
             autoSpeak={autoSpeak}
             preferredLanguage={preferredLanguage}
             onChangeLanguage={handleChangeLanguage}
+            assistantVoice={assistantVoice}
+            onChangeVoice={handleChangeVoice}
             onToggleAutoSpeak={() => setAutoSpeak((v) => !v)}
             onBack={() => setActiveChatId(null)}
             onSendMessage={(payload) => handleSendMessage(activeChat, payload)}
@@ -1302,6 +1329,8 @@ export default function App() {
           userName={account.displayName}
           notificationsEnabled={account.notificationsEnabled}
           preferredLanguage={preferredLanguage}
+          assistantVoice={assistantVoice}
+          onChangeVoice={handleChangeVoice}
           onAccept={async () => {
             await updateDoc(doc(db, 'calls', activeCall.callId), {
               status: 'connected',

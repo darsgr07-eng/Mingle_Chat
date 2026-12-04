@@ -1,13 +1,33 @@
 import {
+  collection,
+  deleteDoc,
   doc,
+  getDocs,
+  query,
   serverTimestamp,
   setDoc,
+  where,
+  writeBatch,
 } from 'firebase/firestore';
 import { db, generateId, handleFirestoreError, OperationType } from './firebase';
-import type { ChatMessage, ChatThread, ContactEntry, StatusUpdate } from '../types/whatsapp';
+import type {
+  CallLog,
+  ChatMessage,
+  ChatThread,
+  ContactEntry,
+  StatusUpdate,
+} from '../types/whatsapp';
 
 export const MINGLE_ASSISTANT_ID = 'demo_mingle_assistant';
 export const MINGLE_ASSISTANT_NAME = 'MingleWaveChat Assistant';
+
+export function isFakeDemoId(id: string): boolean {
+  return Boolean(id) && id.startsWith('demo_') && id !== MINGLE_ASSISTANT_ID;
+}
+
+export function isFakeDemoChat(chat: ChatThread): boolean {
+  return chat.participantIds.some((pid) => isFakeDemoId(pid));
+}
 
 export const ASSETS = {
   wallpaperLight: `${import.meta.env.BASE_URL}src/assets/images/chat_wallpaper_light_1796045395844.jpg`,
@@ -213,10 +233,70 @@ export async function ensureMingleAssistantWorkspace(
   uid: string,
   userName: string,
   existingChats: ChatThread[],
-  _existingContacts: ContactEntry[]
+  existingContacts: ContactEntry[],
+  existingCalls: CallLog[] = [],
+  existingStatuses: StatusUpdate[] = []
 ): Promise<string> {
-  const existingAssistantChat = existingChats.find((ch) =>
-    ch.participantIds.includes(MINGLE_ASSISTANT_ID)
+  // 1. Delete legacy fake contacts stored in /users/{uid}/contacts
+  if (existingContacts.length > 0) {
+    await Promise.all(
+      existingContacts.map((c) =>
+        deleteDoc(doc(db, 'users', uid, 'contacts', c.contactId)).catch(() => undefined)
+      )
+    );
+  }
+
+  // 2. Delete legacy fake demo chats (anything with demo_* other than MingleWaveChat Assistant)
+  const fakeChats = existingChats.filter((ch) => isFakeDemoChat(ch));
+  for (const ch of fakeChats) {
+    try {
+      const msgSnap = await getDocs(
+        query(
+          collection(db, 'chats', ch.chatId, 'messages'),
+          where('participantIds', 'array-contains', uid)
+        )
+      );
+      if (!msgSnap.empty) {
+        const batch = writeBatch(db);
+        msgSnap.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit().catch(() => undefined);
+      }
+      if (ch.ownerId === uid) {
+        await deleteDoc(doc(db, 'chats', ch.chatId)).catch(() => undefined);
+      }
+    } catch {
+      // Ignore cleanup errors for non-owned legacy threads
+    }
+  }
+
+  // 3. Delete legacy fake demo call logs
+  const fakeCalls = existingCalls.filter(
+    (c) =>
+      (isFakeDemoId(c.callerId) || isFakeDemoId(c.calleeId)) &&
+      (c.callerId === uid || c.calleeId === uid)
+  );
+  if (fakeCalls.length > 0) {
+    await Promise.all(
+      fakeCalls.map((c) =>
+        deleteDoc(doc(db, 'calls', c.callId)).catch(() => undefined)
+      )
+    );
+  }
+
+  // 4. Delete legacy fake demo statuses
+  const fakeStatuses = existingStatuses.filter(
+    (s) => isFakeDemoId(s.authorDisplayId) && s.ownerId === uid
+  );
+  if (fakeStatuses.length > 0) {
+    await Promise.all(
+      fakeStatuses.map((s) =>
+        deleteDoc(doc(db, 'statuses', s.statusId)).catch(() => undefined)
+      )
+    );
+  }
+
+  const existingAssistantChat = existingChats.find(
+    (ch) => ch.participantIds.includes(MINGLE_ASSISTANT_ID) && !isFakeDemoChat(ch)
   );
   if (existingAssistantChat) {
     return existingAssistantChat.chatId;

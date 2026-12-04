@@ -56,6 +56,8 @@ import {
 import {
   ensureMingleAssistantWorkspace,
   getResolvedChatTitle,
+  isFakeDemoChat,
+  isFakeDemoId,
   MINGLE_ASSISTANT_ID,
   MINGLE_ASSISTANT_NAME,
   seedInitialWorkspace,
@@ -292,17 +294,23 @@ export default function App() {
       ensuredWorkspaceRef.current = true;
       (async () => {
         try {
-          const [chatsSnap, contactsSnap] = await Promise.all([
+          const [chatsSnap, contactsSnap, callsSnap, statusesSnap] = await Promise.all([
             getDocs(query(collection(db, 'chats'), where('participantIds', 'array-contains', uid))),
             getDocs(query(collection(db, 'users', uid, 'contacts'), where('ownerId', '==', uid))),
+            getDocs(query(collection(db, 'calls'), where('participantIds', 'array-contains', uid))),
+            getDocs(query(collection(db, 'statuses'), where('visibleToIds', 'array-contains', uid))),
           ]);
           const existingChats = chatsSnap.docs.map((d) => d.data() as ChatThread);
           const existingContacts = contactsSnap.docs.map((d) => d.data() as ContactEntry);
+          const existingCalls = callsSnap.docs.map((d) => d.data() as CallLog);
+          const existingStatuses = statusesSnap.docs.map((d) => d.data() as StatusUpdate);
           const assistantChatId = await ensureMingleAssistantWorkspace(
             uid,
             account.displayName,
             existingChats,
-            existingContacts
+            existingContacts,
+            existingCalls,
+            existingStatuses
           );
           setActiveChatId((prev) => prev || assistantChatId);
         } catch {
@@ -316,6 +324,7 @@ export default function App() {
       (snap) => {
         const list = snap.docs
           .map((d) => d.data() as ChatThread)
+          .filter((c) => !isFakeDemoChat(c))
           .map((c) =>
             c.participantIds.includes(MINGLE_ASSISTANT_ID)
               ? { ...c, title: MINGLE_ASSISTANT_NAME }
@@ -334,7 +343,10 @@ export default function App() {
     const unsubCalls = onSnapshot(
       query(collection(db, 'calls'), where('participantIds', 'array-contains', uid)),
       (snap) => {
-        setCalls(snap.docs.map((d) => d.data() as CallLog));
+        const list = snap.docs
+          .map((d) => d.data() as CallLog)
+          .filter((c) => !isFakeDemoId(c.callerId) && !isFakeDemoId(c.calleeId));
+        setCalls(list);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'calls')
     );
@@ -342,7 +354,10 @@ export default function App() {
     const unsubStatuses = onSnapshot(
       query(collection(db, 'statuses'), where('visibleToIds', 'array-contains', uid)),
       (snap) => {
-        setStatuses(snap.docs.map((d) => d.data() as StatusUpdate));
+        const list = snap.docs
+          .map((d) => d.data() as StatusUpdate)
+          .filter((s) => !isFakeDemoId(s.authorDisplayId));
+        setStatuses(list);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'statuses')
     );

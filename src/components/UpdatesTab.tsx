@@ -72,78 +72,6 @@ interface UpdatesTabProps {
   onCloseComposerTrigger?: () => void;
 }
 
-interface StarterChannelDef {
-  channel: Channel;
-  posts: ChannelPost[];
-}
-
-const STARTER_CHANNELS: StarterChannelDef[] = [
-  {
-    channel: {
-      channelId: 'starter_mingle_official',
-      ownerId: 'demo_mingle_assistant',
-      ownerName: 'MingleWaveChat Team',
-      name: 'MingleWaveChat Official',
-      description:
-        'Official product tips, Urdu/Hindi/English AI voice updates, and NexxoraMSD announcements.',
-      avatar: '',
-      followerCount: 12840,
-      lastPostText: '6 AI Assistant voices now live — Hindi, Urdu & English Male/Female!',
-      lastPostAtMs: Date.now() - 3600_000,
-    },
-    posts: [
-      {
-        postId: 'starter_post_1',
-        channelId: 'starter_mingle_official',
-        ownerId: 'demo_mingle_assistant',
-        authorName: 'MingleWaveChat Team',
-        type: 'text',
-        text: 'Welcome to MingleWaveChat Official! You can now create your own Channels, Communities, Groups, and Video Statuses.',
-        mediaUrl: '',
-        reactionCount: 412,
-        createdAtMs: Date.now() - 86_400_000,
-      },
-      {
-        postId: 'starter_post_2',
-        channelId: 'starter_mingle_official',
-        ownerId: 'demo_mingle_assistant',
-        authorName: 'MingleWaveChat Team',
-        type: 'text',
-        text: '6 AI Assistant voices now live — choose Hindi Male/Female, Urdu Male/Female, or English Male/Female from Settings or Chat bar!',
-        mediaUrl: '',
-        reactionCount: 289,
-        createdAtMs: Date.now() - 3600_000,
-      },
-    ],
-  },
-  {
-    channel: {
-      channelId: 'starter_daily_knowledge',
-      ownerId: 'demo_mingle_assistant',
-      ownerName: 'Daily Knowledge',
-      name: 'Daily Knowledge',
-      description: 'Bite-sized science, tech, and productivity tips curated daily.',
-      avatar: '',
-      followerCount: 6420,
-      lastPostText: 'Tip: Long-press or tap any message in chat to react, reply, or star it.',
-      lastPostAtMs: Date.now() - 7200_000,
-    },
-    posts: [
-      {
-        postId: 'starter_post_3',
-        channelId: 'starter_daily_knowledge',
-        ownerId: 'demo_mingle_assistant',
-        authorName: 'Daily Knowledge',
-        type: 'text',
-        text: 'Tip: Long-press or tap any message in chat to react, reply, or star it. You can also report bugs anytime from Settings -> Report a bug.',
-        mediaUrl: '',
-        reactionCount: 145,
-        createdAtMs: Date.now() - 7200_000,
-      },
-    ],
-  },
-];
-
 export const UpdatesTab: React.FC<UpdatesTabProps> = ({
   currentUser,
   statuses,
@@ -177,9 +105,6 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
   const [statusViews, setStatusViews] = useState<StatusViewRecord[]>([]);
 
   // Channels state
-  const [starterFollowed, setStarterFollowed] = useState<Record<string, boolean>>({
-    starter_mingle_official: true,
-  });
   const [likedPostIds, setLikedPostIds] = useState<Record<string, boolean>>({});
   const [showCreateChannel, setShowCreateChannel] = useState(false);
   const [newChannelName, setNewChannelName] = useState('');
@@ -232,18 +157,10 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
     [myStatuses, otherStatuses]
   );
 
-  const allChannels = useMemo(() => {
-    const starterList = STARTER_CHANNELS.map((s) => ({
-      ...s.channel,
-      followerCount:
-        s.channel.followerCount +
-        (starterFollowed[s.channel.channelId] ? 1 : 0),
-    }));
-    const sortedUserChannels = [...channels].sort(
-      (a, b) => b.lastPostAtMs - a.lastPostAtMs
-    );
-    return [...sortedUserChannels, ...starterList];
-  }, [channels, starterFollowed]);
+  const allChannels = useMemo(
+    () => [...channels].sort((a, b) => b.lastPostAtMs - a.lastPostAtMs),
+    [channels]
+  );
 
   const activeChannel = useMemo(
     () => allChannels.find((c) => c.channelId === activeChannelId) || null,
@@ -252,14 +169,6 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
 
   useEffect(() => {
     if (!activeChannelId) return;
-    const starter = STARTER_CHANNELS.find(
-      (s) => s.channel.channelId === activeChannelId
-    );
-    if (starter) {
-      setChannelPosts(starter.posts);
-      setPostsLoading(false);
-      return;
-    }
     let cancelled = false;
     setPostsLoading(true);
     onFetchChannelPosts(activeChannelId)
@@ -397,22 +306,10 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
     }
   };
 
-  const isStarterChannel = (channelId: string) =>
-    STARTER_CHANNELS.some((s) => s.channel.channelId === channelId);
-
   const isFollowingChannel = (channel: Channel) =>
-    isStarterChannel(channel.channelId)
-      ? Boolean(starterFollowed[channel.channelId])
-      : followedChannelIds.has(channel.channelId);
+    followedChannelIds.has(channel.channelId);
 
   const handleFollowToggle = async (channel: Channel) => {
-    if (isStarterChannel(channel.channelId)) {
-      setStarterFollowed((prev) => ({
-        ...prev,
-        [channel.channelId]: !prev[channel.channelId],
-      }));
-      return;
-    }
     await onToggleFollowChannel(channel, followedChannelIds.has(channel.channelId));
   };
 
@@ -678,69 +575,83 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
             </button>
           </div>
 
-          {allChannels.map((ch) => {
-            const isFollowing = isFollowingChannel(ch);
-            return (
-              <div
-                key={ch.channelId}
-                role="button"
-                tabIndex={0}
-                onClick={() => setActiveChannelId(ch.channelId)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setActiveChannelId(ch.channelId);
-                  }
-                }}
-                className="px-4 py-3 flex items-start gap-3.5 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] cursor-pointer transition-colors"
-              >
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setChannelInfoTarget(ch);
-                  }}
-                  className="shrink-0 rounded-full hover:scale-105 transition-transform cursor-pointer"
-                  aria-label={`View ${ch.name} followers and info`}
-                >
-                  <Avatar src={ch.avatar} name={ch.name} size="md" isCommunity />
-                </button>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
-                      {ch.name}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleFollowToggle(ch);
-                      }}
-                      className={`px-3 py-1 rounded-full text-xs font-medium shrink-0 cursor-pointer transition-colors ${
-                        isFollowing
-                          ? 'bg-[#F0F2F5] dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1]'
-                          : 'bg-[#D9FDD3] dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'
-                      }`}
-                    >
-                      {isFollowing ? (
-                        <span className="inline-flex items-center gap-1">
-                          <Check className="w-3 h-3" /> Following
-                        </span>
-                      ) : (
-                        'Follow'
-                      )}
-                    </button>
-                  </div>
-                  <p className="text-xs text-[#667781] dark:text-[#8696A0] mt-0.5 line-clamp-1">
-                    {ch.lastPostText || ch.description || 'Tap to view channel posts'}
-                  </p>
-                  <p className="text-[11px] text-[#008069] dark:text-[#00A884] mt-0.5 tabular-nums">
-                    {ch.followerCount.toLocaleString()} followers
-                  </p>
-                </div>
+          {allChannels.length === 0 ? (
+            <div className="px-6 py-8 text-center space-y-2">
+              <div className="w-12 h-12 rounded-2xl bg-[#00A884]/15 text-[#00A884] flex items-center justify-center mx-auto">
+                <Megaphone className="w-6 h-6" />
               </div>
-            );
-          })}
+              <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                No channels yet
+              </p>
+              <p className="text-xs text-[#667781] dark:text-[#8696A0] max-w-xs mx-auto">
+                Create your own channel to broadcast updates, photos, and videos to followers.
+              </p>
+            </div>
+          ) : (
+            allChannels.map((ch) => {
+              const isFollowing = isFollowingChannel(ch);
+              return (
+                <div
+                  key={ch.channelId}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setActiveChannelId(ch.channelId)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setActiveChannelId(ch.channelId);
+                    }
+                  }}
+                  className="px-4 py-3 flex items-start gap-3.5 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] cursor-pointer transition-colors"
+                >
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setChannelInfoTarget(ch);
+                    }}
+                    className="shrink-0 rounded-full hover:scale-105 transition-transform cursor-pointer"
+                    aria-label={`View ${ch.name} followers and info`}
+                  >
+                    <Avatar src={ch.avatar} name={ch.name} size="md" isCommunity />
+                  </button>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                        {ch.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleFollowToggle(ch);
+                        }}
+                        className={`px-3 py-1 rounded-full text-xs font-medium shrink-0 cursor-pointer transition-colors ${
+                          isFollowing
+                            ? 'bg-[#F0F2F5] dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1]'
+                            : 'bg-[#D9FDD3] dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'
+                        }`}
+                      >
+                        {isFollowing ? (
+                          <span className="inline-flex items-center gap-1">
+                            <Check className="w-3 h-3" /> Following
+                          </span>
+                        ) : (
+                          'Follow'
+                        )}
+                      </button>
+                    </div>
+                    <p className="text-xs text-[#667781] dark:text-[#8696A0] mt-0.5 line-clamp-1">
+                      {ch.lastPostText || ch.description || 'Tap to view channel posts'}
+                    </p>
+                    <p className="text-[11px] text-[#008069] dark:text-[#00A884] mt-0.5 tabular-nums">
+                      {ch.followerCount.toLocaleString()} followers
+                    </p>
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
 
@@ -997,9 +908,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                                 : p
                             )
                           );
-                          if (!isStarterChannel(activeChannel.channelId)) {
-                            await onReactChannelPost(activeChannel.channelId, post, delta);
-                          }
+                          await onReactChannelPost(activeChannel.channelId, post, delta);
                         }}
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
                           liked

@@ -114,6 +114,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const [recordingSec, setRecordingSec] = useState<number | null>(null);
+  const [micWarning, setMicWarning] = useState<string | null>(null);
 
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -230,26 +231,29 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
 
   const startVoiceRecording = async () => {
     if (recordingSec !== null) return;
-    setRecordingSec(0);
+    setMicWarning(null);
     recordedChunksRef.current = [];
 
-    if (recordTimerRef.current) window.clearInterval(recordTimerRef.current);
-    recordTimerRef.current = window.setInterval(() => {
-      setRecordingSec((prev) => (prev === null ? 0 : prev + 1));
-    }, 1000);
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setMicWarning('Voice recording is not supported in this browser. Type your question instead.');
+      return;
+    }
 
     try {
-      if (navigator.mediaDevices?.getUserMedia) {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const recorder = new MediaRecorder(stream);
-        mediaRecorderRef.current = recorder;
-        recorder.ondataavailable = (ev) => {
-          if (ev.data.size > 0) recordedChunksRef.current.push(ev.data);
-        };
-        recorder.start();
-      }
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+      };
+      recorder.start();
+      setRecordingSec(0);
+      if (recordTimerRef.current) window.clearInterval(recordTimerRef.current);
+      recordTimerRef.current = window.setInterval(() => {
+        setRecordingSec((prev) => (prev === null ? 0 : prev + 1));
+      }, 1000);
     } catch {
-      // Fallback gracefully if mic unavailable
+      setMicWarning('Microphone access was blocked. Allow microphone permission or type your question.');
     }
   };
 
@@ -262,6 +266,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
     setRecordingSec(null);
 
     const recorder = mediaRecorderRef.current;
+    const recordedMime = recorder?.mimeType || recordedChunksRef.current[0]?.type || 'audio/webm';
     mediaRecorderRef.current = null;
 
     if (recorder && recorder.state !== 'inactive') {
@@ -278,8 +283,8 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
 
     let audioDataUrl = '';
     if (recordedChunksRef.current.length > 0) {
-      const blob = new Blob(recordedChunksRef.current, { type: 'audio/webm' });
-      if (blob.size < 180000) {
+      const blob = new Blob(recordedChunksRef.current, { type: recordedMime });
+      if (blob.size > 200 && blob.size < 2500000) {
         audioDataUrl = await new Promise<string>((resolve) => {
           const reader = new FileReader();
           reader.onload = () => resolve(String(reader.result || ''));
@@ -287,6 +292,11 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
           reader.readAsDataURL(blob);
         });
       }
+    }
+
+    if (!audioDataUrl) {
+      setMicWarning('Could not capture audio. Please speak clearly or type your question.');
+      return;
     }
 
     await onSendMessage({
@@ -870,6 +880,21 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         onChange={handleDocSelect}
         className="hidden"
       />
+
+      {/* Mic Warning Banner */}
+      {micWarning && (
+        <div className="px-3 py-2 bg-amber-500/15 border-t border-amber-500/30 flex items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300 z-20">
+          <span>{micWarning}</span>
+          <button
+            type="button"
+            onClick={() => setMicWarning(null)}
+            className="p-1 cursor-pointer"
+            aria-label="Dismiss warning"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Reply Preview Banner */}
       {replyTo && (

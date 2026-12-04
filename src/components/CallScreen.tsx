@@ -168,11 +168,13 @@ export const CallScreen: React.FC<CallScreenProps> = ({
           history: [],
         }),
       });
-      const data = (await res.json()) as {
-        reply?: string;
-        transcript?: string;
-        error?: string;
-      };
+      const rawText = await res.text();
+      let data: { reply?: string; transcript?: string; error?: string } = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = { error: res.ok ? rawText : `Server error (${res.status}).` };
+      }
       if (!res.ok) {
         setLiveAnswer(data.error || 'Could not reach Mingle Assistant.');
         return;
@@ -200,6 +202,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
     if (listening) {
       setListening(false);
       const rec = recorderRef.current;
+      const recordedMime = rec?.mimeType || chunksRef.current[0]?.type || 'audio/webm';
       recorderRef.current = null;
       if (rec && rec.state !== 'inactive') {
         await new Promise<void>((resolve) => {
@@ -211,17 +214,21 @@ export const CallScreen: React.FC<CallScreenProps> = ({
         });
       }
       if (chunksRef.current.length > 0) {
-        const blob = new Blob(chunksRef.current, { type: 'audio/webm' });
-        const audioDataUrl = await new Promise<string>((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result || ''));
-          reader.onerror = () => resolve('');
-          reader.readAsDataURL(blob);
-        });
-        if (audioDataUrl) {
-          await askAssistantInCall({ audioDataUrl });
+        const blob = new Blob(chunksRef.current, { type: recordedMime });
+        if (blob.size > 200) {
+          const audioDataUrl = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => resolve('');
+            reader.readAsDataURL(blob);
+          });
+          if (audioDataUrl) {
+            await askAssistantInCall({ audioDataUrl });
+            return;
+          }
         }
       }
+      setLiveAnswer('No audio captured — tap to ask again or type your question below.');
       return;
     }
 

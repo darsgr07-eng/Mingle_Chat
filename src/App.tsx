@@ -33,8 +33,8 @@ import {
 import {
   auth,
   db,
-  facebookProvider,
   generateId,
+  githubProvider,
   googleProvider,
   handleFirestoreError,
   OperationType,
@@ -193,13 +193,14 @@ export default function App() {
             updatedAt: serverTimestamp(),
           });
 
-          if (user.email) {
-            const lookupKey = sanitizeEmailLookupKey(user.email);
+          const lookupEmail = initial.email;
+          if (lookupEmail) {
+            const lookupKey = sanitizeEmailLookupKey(lookupEmail);
             await setDoc(doc(db, 'userLookup', lookupKey), {
               uid: user.uid,
-              displayName: initial.displayName,
-              about: initial.about,
-              photoURL: initial.photoURL,
+              displayName: initial.displayName.slice(0, 80),
+              about: initial.about.slice(0, 140),
+              photoURL: initial.photoURL.slice(0, 50000),
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
             });
@@ -336,6 +337,10 @@ export default function App() {
       await signInWithPopup(auth, googleProvider);
       setPendingQrLogin(null);
     } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
       setLoginError(
         err instanceof Error ? err.message : 'Unable to sign in with Google.'
       );
@@ -344,25 +349,28 @@ export default function App() {
     }
   };
 
-  const handleFacebookLogin = async () => {
+  const handleGithubLogin = async () => {
     setLoginLoading(true);
     setLoginError(null);
     try {
-      await signInWithPopup(auth, facebookProvider);
+      await signInWithPopup(auth, githubProvider);
       setPendingQrLogin(null);
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
       if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
         setLoginError(
-          `Facebook Login is not enabled in Firebase Console yet. Enable Facebook under Authentication → Sign-in method for project ${firebaseConfig.projectId} using redirect URI https://${firebaseConfig.authDomain}/__/auth/handler.`
+          `GitHub Login is not enabled in Firebase Console yet. Enable GitHub under Authentication → Sign-in method for project ${firebaseConfig.projectId}.`
         );
       } else if (code === 'auth/account-exists-with-different-credential') {
         setLoginError(
-          'An account already exists with this email using another sign-in method (such as Google). Please sign in with that method.'
+          'An account already exists with this email using Google. Please sign in with Google.'
         );
       } else {
         setLoginError(
-          err instanceof Error ? err.message : 'Unable to sign in with Facebook.'
+          err instanceof Error ? err.message : 'Unable to sign in with GitHub.'
         );
       }
     } finally {
@@ -416,12 +424,25 @@ export default function App() {
 
       if (account.email) {
         const lookupKey = sanitizeEmailLookupKey(account.email);
-        await updateDoc(doc(db, 'userLookup', lookupKey), {
-          displayName: updates.displayName,
-          about: updates.about,
-          photoURL: updates.photoURL,
-          updatedAt: serverTimestamp(),
-        });
+        const lookupRef = doc(db, 'userLookup', lookupKey);
+        const lookupSnap = await getDoc(lookupRef);
+        if (lookupSnap.exists()) {
+          await updateDoc(lookupRef, {
+            displayName: updates.displayName.slice(0, 80),
+            about: updates.about.slice(0, 140),
+            photoURL: updates.photoURL.slice(0, 50000),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(lookupRef, {
+            uid,
+            displayName: updates.displayName.slice(0, 80),
+            about: updates.about.slice(0, 140),
+            photoURL: updates.photoURL.slice(0, 50000),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
 
       const existingChats = await getDocs(
@@ -450,12 +471,16 @@ export default function App() {
           updates.photoURL !== undefined)
       ) {
         const lookupKey = sanitizeEmailLookupKey(account.email);
-        await updateDoc(doc(db, 'userLookup', lookupKey), {
-          displayName: updates.displayName ?? account.displayName,
-          about: updates.about ?? account.about,
-          photoURL: updates.photoURL ?? account.photoURL,
-          updatedAt: serverTimestamp(),
-        });
+        const lookupRef = doc(db, 'userLookup', lookupKey);
+        const lookupSnap = await getDoc(lookupRef);
+        if (lookupSnap.exists()) {
+          await updateDoc(lookupRef, {
+            displayName: (updates.displayName ?? account.displayName).slice(0, 80),
+            about: (updates.about ?? account.about).slice(0, 140),
+            photoURL: (updates.photoURL ?? account.photoURL).slice(0, 50000),
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `users/${account.uid}`);
@@ -509,21 +534,23 @@ export default function App() {
         ? ''
         : payload.mediaUrl || '';
 
+    const safeSenderName = (account.displayName || 'Mingle User').trim().slice(0, 80) || 'Mingle User';
     const msgDoc: ChatMessage = {
       messageId: msgId,
       chatId: targetChat.chatId,
       senderId: account.uid,
-      senderName: account.displayName,
+      senderName: safeSenderName,
       participantIds: targetChat.participantIds,
       type: payload.type,
-      text: payload.text.slice(0, 4000),
-      mediaUrl: storedMediaUrl,
-      audioDurationSec: payload.audioDurationSec || 0,
+      text: payload.text.slice(0, 3800),
+      mediaUrl: storedMediaUrl.slice(0, 199000),
+      audioDurationSec: Math.min(600, Math.max(0, Math.round(payload.audioDurationSec || 0))),
       replyToId: payload.replyTo?.messageId || '',
-      replyToSender:
+      replyToSender: (
         payload.replyTo?.senderId === account.uid
           ? 'You'
-          : payload.replyTo?.senderName || '',
+          : payload.replyTo?.senderName || ''
+      ).slice(0, 80),
       replyToText: (payload.replyTo?.text || payload.replyTo?.type || '').slice(0, 200),
       reactionEmoji: '',
       starredBy: [],
@@ -551,7 +578,7 @@ export default function App() {
         updatedAt: serverTimestamp(),
       });
       await updateDoc(doc(db, 'chats', targetChat.chatId), {
-        lastMessageText: preview.slice(0, 500),
+        lastMessageText: preview.slice(0, 450),
         lastMessageSenderId: account.uid,
         lastMessageStatus: account.readReceipts ? 'read' : 'delivered',
         lastMessageAtMs: now,
@@ -587,20 +614,22 @@ export default function App() {
           history,
           imageDataUrl: payload.type === 'image' ? payload.mediaUrl : undefined,
           audioDataUrl: isAudioQuestion ? payload.mediaUrl : undefined,
-          userName: account.displayName,
+          userName: safeSenderName,
           preferredLanguage,
         }),
       });
 
-      const data = (await res.json()) as {
-        reply?: string;
-        transcript?: string;
-        error?: string;
-      };
+      const rawText = await res.text();
+      let data: { reply?: string; transcript?: string; error?: string } = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = { error: res.ok ? rawText : `Server error (${res.status}). Please try again.` };
+      }
 
       const replyText = res.ok
-        ? data.reply || 'Here is my answer!'
-        : `Assistant error: ${data.error || 'Unable to generate answer right now.'}`;
+        ? (data.reply || 'Here is my answer!').trim()
+        : `Assistant notice: ${data.error || 'Unable to generate answer right now. Please try again.'}`;
 
       const finalReply =
         data.transcript && isAudioQuestion
@@ -616,7 +645,7 @@ export default function App() {
         senderName: MINGLE_ASSISTANT_NAME,
         participantIds: targetChat.participantIds,
         type: 'text',
-        text: finalReply.slice(0, 4000),
+        text: finalReply.slice(0, 3800),
         mediaUrl: '',
         audioDurationSec: 0,
         replyToId: '',
@@ -633,7 +662,7 @@ export default function App() {
       });
 
       await updateDoc(doc(db, 'chats', targetChat.chatId), {
-        lastMessageText: replyText.slice(0, 500),
+        lastMessageText: replyText.slice(0, 450),
         lastMessageSenderId: MINGLE_ASSISTANT_ID,
         lastMessageStatus: 'read',
         lastMessageAtMs: replyNow,
@@ -645,31 +674,39 @@ export default function App() {
       if (res.ok && (autoSpeak || isAudioQuestion)) {
         speakAssistantText(replyText, undefined, preferredLanguage);
       }
-    } catch {
+    } catch (err) {
+      const errMsg =
+        err instanceof Error && err.message
+          ? `Sorry, Mingle Assistant could not respond (${err.message.slice(0, 120)}). Please try again.`
+          : 'Sorry, Mingle Assistant could not respond right now. Please try again.';
       const errReplyId = generateId('msg');
       const errNow = Date.now();
-      await setDoc(doc(db, 'chats', targetChat.chatId, 'messages', errReplyId), {
-        messageId: errReplyId,
-        chatId: targetChat.chatId,
-        senderId: MINGLE_ASSISTANT_ID,
-        senderName: MINGLE_ASSISTANT_NAME,
-        participantIds: targetChat.participantIds,
-        type: 'text',
-        text: 'Sorry, I had trouble connecting to the Mingle Assistant server. Please try again.',
-        mediaUrl: '',
-        audioDurationSec: 0,
-        replyToId: '',
-        replyToSender: '',
-        replyToText: '',
-        reactionEmoji: '',
-        starredBy: [],
-        deletedFor: [],
-        isDeletedForEveryone: false,
-        status: 'read',
-        createdAtMs: errNow,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      try {
+        await setDoc(doc(db, 'chats', targetChat.chatId, 'messages', errReplyId), {
+          messageId: errReplyId,
+          chatId: targetChat.chatId,
+          senderId: MINGLE_ASSISTANT_ID,
+          senderName: MINGLE_ASSISTANT_NAME,
+          participantIds: targetChat.participantIds,
+          type: 'text',
+          text: errMsg.slice(0, 3800),
+          mediaUrl: '',
+          audioDurationSec: 0,
+          replyToId: '',
+          replyToSender: '',
+          replyToText: '',
+          reactionEmoji: '',
+          starredBy: [],
+          deletedFor: [],
+          isDeletedForEveryone: false,
+          status: 'read',
+          createdAtMs: errNow,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Avoid crashing on secondary write failure
+      }
     } finally {
       setTypingChatIds((prev) => ({ ...prev, [targetChat.chatId]: false }));
     }
@@ -821,7 +858,7 @@ export default function App() {
     return (
       <LoginScreen
         onGoogleLogin={handleGoogleLogin}
-        onFacebookLogin={handleFacebookLogin}
+        onGithubLogin={handleGithubLogin}
         onQrLogin={handleQrLogin}
         pendingQrLogin={pendingQrLogin}
         loading={loginLoading}

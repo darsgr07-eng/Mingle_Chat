@@ -8,7 +8,6 @@ import {
   Database,
   Download,
   ExternalLink,
-  Globe,
   HelpCircle,
   KeyRound,
   Laptop,
@@ -28,6 +27,7 @@ import { QrCodeModal, type MingleQrPayload } from './QrCodeModal';
 import type { PreferredLanguage } from '../lib/sound';
 import {
   ABOUT_PRESETS,
+  ASSETS,
   compressImageToDataUrl,
   formatBubbleTime,
   WALLPAPERS,
@@ -300,7 +300,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={onOpenNexxoraSite}
                 className="w-full px-4 py-3.5 flex items-center gap-4 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] text-left cursor-pointer"
               >
-                <Globe className="w-5 h-5 text-[#00A884] shrink-0" />
+                <img
+                  src={ASSETS.nexxoraLogo}
+                  alt="NexxoraMSD logo"
+                  referrerPolicy="no-referrer"
+                  className="w-7 h-7 rounded-full object-cover border border-black/10 dark:border-white/15 shrink-0"
+                />
                 <div className="flex-1 min-w-0">
                   <div className="text-[15px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
                     NexxoraMSD Website
@@ -865,7 +870,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               className="w-full p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-[#E8ECEF] dark:hover:bg-[#2A3942] flex items-center justify-between text-left cursor-pointer"
             >
               <div className="flex items-center gap-3">
-                <Globe className="w-5 h-5 text-[#00A884]" />
+                <img
+                  src={ASSETS.nexxoraLogo}
+                  alt="NexxoraMSD logo"
+                  referrerPolicy="no-referrer"
+                  className="w-8 h-8 rounded-full object-cover border border-black/10 dark:border-white/15 shrink-0"
+                />
                 <div>
                   <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
                     NexxoraMSD Website

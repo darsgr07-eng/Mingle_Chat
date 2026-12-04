@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -240,6 +240,14 @@ export const NexxoraWebsite: React.FC<NexxoraWebsiteProps> = ({ onBack }) => {
     }
   };
 
+  useEffect(() => {
+    const prevTitle = document.title;
+    document.title = 'NexxoraMSD — Connecting People, Everywhere.';
+    return () => {
+      document.title = prevTitle || 'MingleWaveChat';
+    };
+  }, []);
+
   const scrollToSection = (id: string) => {
     const el = document.getElementById(id);
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -289,9 +297,15 @@ export const NexxoraWebsite: React.FC<NexxoraWebsiteProps> = ({ onBack }) => {
               e.preventDefault();
               scrollToSection('nexxora-top');
             }}
-            className="font-display text-xl font-bold tracking-tight text-[#0F172A] dark:text-white whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2.5 font-display text-xl font-bold tracking-tight text-[#0F172A] dark:text-white whitespace-nowrap shrink-0"
           >
-            NexxoraMSD
+            <img
+              src={ASSETS.nexxoraLogo}
+              alt="NexxoraMSD logo"
+              referrerPolicy="no-referrer"
+              className="w-9 h-9 rounded-full object-cover border border-black/10 dark:border-white/15 shrink-0"
+            />
+            <span>NexxoraMSD</span>
           </a>
 
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#475569] dark:text-[#94A3B8]">
@@ -617,6 +631,14 @@ export const NexxoraWebsite: React.FC<NexxoraWebsiteProps> = ({ onBack }) => {
         >
           <div className="rounded-2xl bg-white dark:bg-[#121820] border border-black/[0.07] dark:border-white/[0.08] p-6 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8">
             <div className="lg:col-span-5 space-y-4">
+              <div className="w-24 h-24 rounded-2xl overflow-hidden border border-black/10 dark:border-white/15 bg-[#040B14] shadow-sm">
+                <img
+                  src={ASSETS.nexxoraLogo}
+                  alt="Nexxora MSD Technologies official emblem"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </div>
               <p className="text-xs font-medium text-[#0F766E] dark:text-[#2DD4BF]">
                 Start a Conversation
               </p>
@@ -768,6 +790,12 @@ export const NexxoraWebsite: React.FC<NexxoraWebsiteProps> = ({ onBack }) => {
       <footer className="border-t border-black/[0.07] dark:border-white/[0.08] bg-white dark:bg-[#0A0E13]">
         <div className="max-w-6xl mx-auto px-4 sm:px-8 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#64748B] dark:text-[#94A3B8]">
           <div className="flex items-center gap-3">
+            <img
+              src={ASSETS.nexxoraLogo}
+              alt="NexxoraMSD"
+              referrerPolicy="no-referrer"
+              className="w-7 h-7 rounded-full object-cover border border-black/10 dark:border-white/15 shrink-0"
+            />
             <span className="font-display text-sm font-bold text-[#0F172A] dark:text-white">
               NexxoraMSD
             </span>

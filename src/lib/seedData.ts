@@ -19,6 +19,7 @@ export const ASSETS = {
   statusTravel: `${import.meta.env.BASE_URL}src/assets/images/status_travel_photo_1796045399372.jpg`,
   nexxoraHero: `${import.meta.env.BASE_URL}src/assets/images/nexxoramsd_hero_studio_1796382364499.jpg`,
   nexxoraShowcase: `${import.meta.env.BASE_URL}src/assets/images/nexxoramsd_product_showcase_1796382365971.jpg`,
+  nexxoraLogo: `${import.meta.env.BASE_URL}assets/aistudio/Nexxora_Futuristic_Tech_Emblem_22e96598.png`,
 };
 
 export interface WallpaperOption {

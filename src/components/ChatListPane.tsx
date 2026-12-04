@@ -7,19 +7,26 @@ import {
   Check,
   CheckCheck,
   Laptop,
+  Megaphone,
+  MessageSquarePlus,
   MoreVertical,
   Pin,
   Search,
   Settings,
   Star,
   Timer,
+  Users,
   X,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
-import { formatShortTime } from '../lib/seedData';
+import {
+  formatShortTime,
+  getResolvedChatTitle,
+  MINGLE_ASSISTANT_ID,
+} from '../lib/seedData';
 import type { ChatThread } from '../types/whatsapp';
 
-type ChatFilter = 'all' | 'unread' | 'favorites';
+type ChatFilter = 'all' | 'unread' | 'favorites' | 'groups';
 
 interface ChatListPaneProps {
   currentUid: string;
@@ -28,6 +35,8 @@ interface ChatListPaneProps {
   typingChatIds: Record<string, boolean>;
   statusAuthorSet: Set<string>;
   onSelectChat: (chatId: string) => void;
+  onOpenNewChat: () => void;
+  onOpenNewGroup: () => void;
   onOpenSettings: () => void;
   onOpenStarred: () => void;
   onOpenLinkedDevices: () => void;
@@ -44,6 +53,8 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
   typingChatIds,
   statusAuthorSet,
   onSelectChat,
+  onOpenNewChat,
+  onOpenNewGroup,
   onOpenSettings,
   onOpenStarred,
   onOpenLinkedDevices,
@@ -71,11 +82,14 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
     const filtered = base.filter((chat) => {
       if (filter === 'unread' && chat.unreadCount === 0) return false;
       if (filter === 'favorites' && !chat.pinnedBy.includes(currentUid)) return false;
+      if (filter === 'groups' && chat.type === 'direct') return false;
       if (search.trim()) {
         const q = search.toLowerCase();
+        const displayTitle = getResolvedChatTitle(chat, currentUid).toLowerCase();
         return (
-          chat.title.toLowerCase().includes(q) ||
-          chat.lastMessageText.toLowerCase().includes(q)
+          displayTitle.includes(q) ||
+          chat.lastMessageText.toLowerCase().includes(q) ||
+          chat.participantNames.some((n) => n.toLowerCase().includes(q))
         );
       }
       return true;
@@ -111,7 +125,16 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
           </h1>
         )}
 
-        <div className="flex items-center gap-1 relative">
+        <div className="flex items-center gap-0.5 relative">
+          <button
+            type="button"
+            onClick={onOpenNewChat}
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+            title="New chat (search by phone or email)"
+            aria-label="New chat"
+          >
+            <MessageSquarePlus className="w-5 h-5" />
+          </button>
           <button
             type="button"
             onClick={onQuickCameraStatus}
@@ -138,6 +161,28 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                 onClick={() => setMenuOpen(false)}
               />
               <div className="absolute right-0 top-12 z-40 w-52 bg-white dark:bg-[#233138] text-[#111B21] dark:text-[#E9EDEF] rounded-xl shadow-lg border border-black/10 dark:border-white/10 py-1.5 text-sm">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenNewChat();
+                  }}
+                  className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer"
+                >
+                  <MessageSquarePlus className="w-4 h-4 text-[#00A884]" />
+                  <span>New chat</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenNewGroup();
+                  }}
+                  className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer"
+                >
+                  <Users className="w-4 h-4 text-[#00A884]" />
+                  <span>New group</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -185,7 +230,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search MingleWaveChat Assistant"
+            placeholder="Search chats, groups, or messages"
             className="w-full pl-10 pr-9 py-2 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none focus:ring-1 focus:ring-[#00A884]"
           />
           {search && (
@@ -207,6 +252,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                 { id: 'all', label: 'All' },
                 { id: 'unread', label: 'Unread' },
                 { id: 'favorites', label: 'Pinned' },
+                { id: 'groups', label: 'Groups' },
               ] as const
             ).map((tab) => (
               <button
@@ -260,6 +306,8 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
             const isPinned = chat.pinnedBy.includes(currentUid);
             const isMuted = chat.mutedBy.includes(currentUid);
             const isTyping = typingChatIds[chat.chatId];
+            const isAssistant = chat.participantIds.includes(MINGLE_ASSISTANT_ID);
+            const displayTitle = getResolvedChatTitle(chat, currentUid);
             const otherUid = chat.participantIds.find((id) => id !== currentUid);
             const hasStatus = otherUid ? statusAuthorSet.has(otherUid) : false;
             const isLastMine = chat.lastMessageSenderId === currentUid;
@@ -284,9 +332,9 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                 >
                   <Avatar
                     src={chat.avatar}
-                    name={chat.title}
+                    name={displayTitle}
                     size="md"
-                    isOnline
+                    isOnline={isAssistant}
                     statusRing={hasStatus ? 'unseen' : 'none'}
                   />
 
@@ -294,8 +342,14 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
-                          {chat.title}
+                          {displayTitle}
                         </span>
+                        {chat.type === 'group' && (
+                          <Users className="w-3.5 h-3.5 text-[#00A884] shrink-0" />
+                        )}
+                        {chat.type === 'community' && (
+                          <Megaphone className="w-3.5 h-3.5 text-[#00A884] shrink-0" />
+                        )}
                         {chat.disappearingMode !== 'off' && (
                           <Timer className="w-3.5 h-3.5 text-[#00A884] shrink-0" />
                         )}
@@ -415,6 +469,16 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
           })
         )}
       </div>
+
+      {/* Mobile New Chat FAB */}
+      <button
+        type="button"
+        onClick={onOpenNewChat}
+        className="md:hidden fixed bottom-20 right-4 z-20 w-14 h-14 rounded-2xl bg-[#00A884] hover:bg-[#008F72] text-white shadow-lg flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+        aria-label="Start new chat"
+      >
+        <MessageSquarePlus className="w-6 h-6" />
+      </button>
     </div>
   );
 };

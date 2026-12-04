@@ -83,7 +83,33 @@ export function sanitizeEmailLookupKey(email: string): string {
   return `em_${email.trim().toLowerCase().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 110)}`;
 }
 
+export function extractIndianTenDigits(raw: string): string {
+  const trimmed = raw.trim();
+  let digits = trimmed.replace(/\D/g, '');
+  if ((trimmed.startsWith('+91') || (digits.length === 12 && digits.startsWith('91'))) && digits.length >= 12) {
+    digits = digits.slice(2);
+  }
+  return digits.slice(0, 10);
+}
+
+export function isValidIndianTenDigits(digits: string): boolean {
+  return /^\d{10}$/.test(digits);
+}
+
+export function formatIndianPhone(raw: string): string {
+  const digits = extractIndianTenDigits(raw);
+  if (!digits) return '';
+  return `+91 ${digits}`;
+}
+
+export function sanitizePhoneLookupKey(raw: string): string {
+  const digits = extractIndianTenDigits(raw);
+  if (!isValidIndianTenDigits(digits)) return '';
+  return `ph_91${digits}`;
+}
+
 export function generateId(prefix = 'id'): string {
   const rand = Math.random().toString(36).slice(2, 10);
   return sanitizeId(`${prefix}_${Date.now()}_${rand}`);
 }
+

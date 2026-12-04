@@ -1,61 +1,164 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Camera,
   Check,
   ChevronLeft,
   ChevronRight,
   Eye,
+  Heart,
+  Image as ImageIcon,
+  Loader2,
+  Megaphone,
   Palette,
   Pencil,
   Plus,
   Send,
   Trash2,
+  Users,
+  Video,
   X,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
 import {
   compressImageToDataUrl,
+  compressVideoToDataUrl,
   formatShortTime,
   STATUS_BG_COLORS,
 } from '../lib/seedData';
-import type { StatusUpdate, UserAccount } from '../types/whatsapp';
+import type {
+  Channel,
+  ChannelPost,
+  StatusUpdate,
+  StatusViewRecord,
+  UserAccount,
+} from '../types/whatsapp';
 
 interface UpdatesTabProps {
   currentUser: UserAccount;
   statuses: StatusUpdate[];
+  channels: Channel[];
+  followedChannelIds: Set<string>;
   onCreateStatus: (payload: {
-    type: 'text' | 'image';
+    type: 'text' | 'image' | 'video';
     text: string;
     bgColor: string;
     mediaUrl: string;
   }) => Promise<void>;
   onMarkStatusViewed: (status: StatusUpdate) => void;
+  onFetchStatusViews: (statusId: string) => Promise<StatusViewRecord[]>;
   onDeleteStatus: (status: StatusUpdate) => void;
+  onCreateChannel: (payload: {
+    name: string;
+    description: string;
+    avatar: string;
+  }) => Promise<Channel>;
+  onToggleFollowChannel: (
+    channel: Channel,
+    currentlyFollowing: boolean
+  ) => Promise<void>;
+  onFetchChannelPosts: (channelId: string) => Promise<ChannelPost[]>;
+  onCreateChannelPost: (
+    channel: Channel,
+    payload: { type: 'text' | 'image' | 'video'; text: string; mediaUrl: string }
+  ) => Promise<ChannelPost>;
+  onDeleteChannelPost: (channelId: string, postId: string) => Promise<void>;
+  onReactChannelPost: (
+    channelId: string,
+    post: ChannelPost,
+    delta: 1 | -1
+  ) => Promise<void>;
   openComposerTrigger?: boolean;
   onCloseComposerTrigger?: () => void;
 }
 
-const CHANNELS = [
+interface StarterChannelDef {
+  channel: Channel;
+  posts: ChannelPost[];
+}
+
+const STARTER_CHANNELS: StarterChannelDef[] = [
   {
-    id: 'ch_mingle',
-    name: 'MingleWaveChat Official',
-    followers: 'MingleWaveChat Voice & AI Updates',
-    snippet: 'Ask questions by voice, photo, or chat and hear spoken answers.',
+    channel: {
+      channelId: 'starter_mingle_official',
+      ownerId: 'demo_mingle_assistant',
+      ownerName: 'MingleWaveChat Team',
+      name: 'MingleWaveChat Official',
+      description:
+        'Official product tips, Urdu/Hindi/English AI voice updates, and NexxoraMSD announcements.',
+      avatar: '',
+      followerCount: 12840,
+      lastPostText: '6 AI Assistant voices now live — Hindi, Urdu & English Male/Female!',
+      lastPostAtMs: Date.now() - 3600_000,
+    },
+    posts: [
+      {
+        postId: 'starter_post_1',
+        channelId: 'starter_mingle_official',
+        ownerId: 'demo_mingle_assistant',
+        authorName: 'MingleWaveChat Team',
+        type: 'text',
+        text: 'Welcome to MingleWaveChat Official! You can now create your own Channels, Communities, Groups, and Video Statuses.',
+        mediaUrl: '',
+        reactionCount: 412,
+        createdAtMs: Date.now() - 86_400_000,
+      },
+      {
+        postId: 'starter_post_2',
+        channelId: 'starter_mingle_official',
+        ownerId: 'demo_mingle_assistant',
+        authorName: 'MingleWaveChat Team',
+        type: 'text',
+        text: '6 AI Assistant voices now live — choose Hindi Male/Female, Urdu Male/Female, or English Male/Female from Settings or Chat bar!',
+        mediaUrl: '',
+        reactionCount: 289,
+        createdAtMs: Date.now() - 3600_000,
+      },
+    ],
   },
   {
-    id: 'ch_daily',
-    name: 'Daily Knowledge',
-    followers: 'Science, Tech & Ideas',
-    snippet: 'Tap MingleWaveChat Assistant anytime for quick summaries and explanations.',
+    channel: {
+      channelId: 'starter_daily_knowledge',
+      ownerId: 'demo_mingle_assistant',
+      ownerName: 'Daily Knowledge',
+      name: 'Daily Knowledge',
+      description: 'Bite-sized science, tech, and productivity tips curated daily.',
+      avatar: '',
+      followerCount: 6420,
+      lastPostText: 'Tip: Long-press or tap any message in chat to react, reply, or star it.',
+      lastPostAtMs: Date.now() - 7200_000,
+    },
+    posts: [
+      {
+        postId: 'starter_post_3',
+        channelId: 'starter_daily_knowledge',
+        ownerId: 'demo_mingle_assistant',
+        authorName: 'Daily Knowledge',
+        type: 'text',
+        text: 'Tip: Long-press or tap any message in chat to react, reply, or star it. You can also report bugs anytime from Settings -> Report a bug.',
+        mediaUrl: '',
+        reactionCount: 145,
+        createdAtMs: Date.now() - 7200_000,
+      },
+    ],
   },
 ];
 
 export const UpdatesTab: React.FC<UpdatesTabProps> = ({
   currentUser,
   statuses,
+  channels,
+  followedChannelIds,
   onCreateStatus,
   onMarkStatusViewed,
+  onFetchStatusViews,
   onDeleteStatus,
+  onCreateChannel,
+  onToggleFollowChannel,
+  onFetchChannelPosts,
+  onCreateChannelPost,
+  onDeleteChannelPost,
+  onReactChannelPost,
   openComposerTrigger,
   onCloseComposerTrigger,
 }) => {
@@ -65,16 +168,47 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
   const [statusText, setStatusText] = useState('');
   const [bgIndex, setBgIndex] = useState(0);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
-  const [followedChannels, setFollowedChannels] = useState<Record<string, boolean>>({
-    ch_mingle: true,
-  });
+  const [statusUploadBusy, setStatusUploadBusy] = useState(false);
+  const [statusError, setStatusError] = useState('');
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  // Status views drawer (owner only)
+  const [showViewsDrawer, setShowViewsDrawer] = useState(false);
+  const [viewsLoading, setViewsLoading] = useState(false);
+  const [statusViews, setStatusViews] = useState<StatusViewRecord[]>([]);
+
+  // Channels state
+  const [starterFollowed, setStarterFollowed] = useState<Record<string, boolean>>({
+    starter_mingle_official: true,
+  });
+  const [likedPostIds, setLikedPostIds] = useState<Record<string, boolean>>({});
+  const [showCreateChannel, setShowCreateChannel] = useState(false);
+  const [newChannelName, setNewChannelName] = useState('');
+  const [newChannelDesc, setNewChannelDesc] = useState('');
+  const [newChannelAvatar, setNewChannelAvatar] = useState('');
+  const [creatingChannel, setCreatingChannel] = useState(false);
+  const [channelError, setChannelError] = useState('');
+
+  // Active opened Channel detail view + Profile Info Modal
+  const [activeChannelId, setActiveChannelId] = useState<string | null>(null);
+  const [channelPosts, setChannelPosts] = useState<ChannelPost[]>([]);
+  const [postsLoading, setPostsLoading] = useState(false);
+  const [postText, setPostText] = useState('');
+  const [postSubmitting, setPostSubmitting] = useState(false);
+  const [channelInfoTarget, setChannelInfoTarget] = useState<Channel | null>(null);
+
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const channelPostImageRef = useRef<HTMLInputElement | null>(null);
+  const channelPostVideoRef = useRef<HTMLInputElement | null>(null);
 
   const myStatuses = useMemo(
     () =>
       statuses
-        .filter((s) => s.authorDisplayId === currentUser.uid)
+        .filter(
+          (s) =>
+            s.ownerId === currentUser.uid &&
+            s.authorDisplayId === currentUser.uid
+        )
         .sort((a, b) => b.createdAtMs - a.createdAtMs),
     [statuses, currentUser.uid]
   );
@@ -82,7 +216,13 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
   const otherStatuses = useMemo(
     () =>
       statuses
-        .filter((s) => s.authorDisplayId !== currentUser.uid)
+        .filter(
+          (s) =>
+            !(
+              s.ownerId === currentUser.uid &&
+              s.authorDisplayId === currentUser.uid
+            )
+        )
         .sort((a, b) => b.createdAtMs - a.createdAtMs),
     [statuses, currentUser.uid]
   );
@@ -92,13 +232,69 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
     [myStatuses, otherStatuses]
   );
 
+  const allChannels = useMemo(() => {
+    const starterList = STARTER_CHANNELS.map((s) => ({
+      ...s.channel,
+      followerCount:
+        s.channel.followerCount +
+        (starterFollowed[s.channel.channelId] ? 1 : 0),
+    }));
+    const sortedUserChannels = [...channels].sort(
+      (a, b) => b.lastPostAtMs - a.lastPostAtMs
+    );
+    return [...sortedUserChannels, ...starterList];
+  }, [channels, starterFollowed]);
+
+  const activeChannel = useMemo(
+    () => allChannels.find((c) => c.channelId === activeChannelId) || null,
+    [allChannels, activeChannelId]
+  );
+
+  useEffect(() => {
+    if (!activeChannelId) return;
+    const starter = STARTER_CHANNELS.find(
+      (s) => s.channel.channelId === activeChannelId
+    );
+    if (starter) {
+      setChannelPosts(starter.posts);
+      setPostsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setPostsLoading(true);
+    onFetchChannelPosts(activeChannelId)
+      .then((posts) => {
+        if (!cancelled) setChannelPosts(posts);
+      })
+      .finally(() => {
+        if (!cancelled) setPostsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeChannelId, onFetchChannelPosts]);
+
   const openViewer = (status: StatusUpdate) => {
     const idx = allViewable.findIndex((s) => s.statusId === status.statusId);
     if (idx >= 0) {
+      setShowViewsDrawer(false);
+      setStatusViews([]);
       setViewerIndex(idx);
       if (!status.viewerIds.includes(currentUser.uid)) {
         onMarkStatusViewed(status);
       }
+    }
+  };
+
+  const handleOpenViewsDrawer = async (status: StatusUpdate) => {
+    if (status.ownerId !== currentUser.uid) return;
+    setShowViewsDrawer(true);
+    setViewsLoading(true);
+    try {
+      const records = await onFetchStatusViews(status.statusId);
+      setStatusViews(records);
+    } finally {
+      setViewsLoading(false);
     }
   };
 
@@ -120,6 +316,8 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setStatusError('');
+    setStatusUploadBusy(true);
     try {
       const dataUrl = await compressImageToDataUrl(file, 720, 0.72);
       await onCreateStatus({
@@ -128,23 +326,162 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
         bgColor: '#0B141A',
         mediaUrl: dataUrl,
       });
+    } catch (err) {
+      setStatusError(err instanceof Error ? err.message : 'Invalid photo file.');
+    } finally {
+      setStatusUploadBusy(false);
+    }
+  };
+
+  const handleVideoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setStatusError('');
+    setStatusUploadBusy(true);
+    try {
+      const dataUrl = await compressVideoToDataUrl(file);
+      await onCreateStatus({
+        type: 'video',
+        text: file.name.replace(/\.[^.]+$/, ''),
+        bgColor: '#000000',
+        mediaUrl: dataUrl,
+      });
+    } catch (err) {
+      setStatusError(
+        err instanceof Error
+          ? err.message
+          : 'Could not upload video. Please use a short clip under 500 KB.'
+      );
+    } finally {
+      setStatusUploadBusy(false);
+    }
+  };
+
+  const handleChannelAvatarSelect = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 320, 0.72);
+      setNewChannelAvatar(dataUrl);
     } catch {
-      // Ignore invalid photo
+      // Ignore
+    }
+  };
+
+  const handleCreateChannelSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newChannelName.trim() || creatingChannel) return;
+    setChannelError('');
+    setCreatingChannel(true);
+    try {
+      const created = await onCreateChannel({
+        name: newChannelName.trim().slice(0, 80),
+        description: newChannelDesc.trim().slice(0, 300),
+        avatar: newChannelAvatar,
+      });
+      setNewChannelName('');
+      setNewChannelDesc('');
+      setNewChannelAvatar('');
+      setShowCreateChannel(false);
+      setActiveChannelId(created.channelId);
+    } catch (err) {
+      setChannelError(
+        err instanceof Error ? err.message : 'Failed to create channel.'
+      );
+    } finally {
+      setCreatingChannel(false);
+    }
+  };
+
+  const isStarterChannel = (channelId: string) =>
+    STARTER_CHANNELS.some((s) => s.channel.channelId === channelId);
+
+  const isFollowingChannel = (channel: Channel) =>
+    isStarterChannel(channel.channelId)
+      ? Boolean(starterFollowed[channel.channelId])
+      : followedChannelIds.has(channel.channelId);
+
+  const handleFollowToggle = async (channel: Channel) => {
+    if (isStarterChannel(channel.channelId)) {
+      setStarterFollowed((prev) => ({
+        ...prev,
+        [channel.channelId]: !prev[channel.channelId],
+      }));
+      return;
+    }
+    await onToggleFollowChannel(channel, followedChannelIds.has(channel.channelId));
+  };
+
+  const handlePublishChannelText = async () => {
+    if (!activeChannel || !postText.trim() || postSubmitting) return;
+    setPostSubmitting(true);
+    try {
+      const created = await onCreateChannelPost(activeChannel, {
+        type: 'text',
+        text: postText.trim(),
+        mediaUrl: '',
+      });
+      setChannelPosts((prev) => [...prev, created]);
+      setPostText('');
+    } finally {
+      setPostSubmitting(false);
+    }
+  };
+
+  const handleChannelMediaPost = async (
+    mediaType: 'image' | 'video',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !activeChannel || postSubmitting) return;
+    setPostSubmitting(true);
+    setChannelError('');
+    try {
+      const mediaUrl =
+        mediaType === 'image'
+          ? await compressImageToDataUrl(file, 720, 0.72)
+          : await compressVideoToDataUrl(file);
+      const created = await onCreateChannelPost(activeChannel, {
+        type: mediaType,
+        text: postText.trim() || file.name.replace(/\.[^.]+$/, ''),
+        mediaUrl,
+      });
+      setChannelPosts((prev) => [...prev, created]);
+      setPostText('');
+    } catch (err) {
+      setChannelError(
+        err instanceof Error ? err.message : 'Could not attach media.'
+      );
+    } finally {
+      setPostSubmitting(false);
     }
   };
 
   const activeViewing = viewerIndex !== null ? allViewable[viewerIndex] : null;
+  const isStatusOwner = Boolean(
+    activeViewing && activeViewing.ownerId === currentUser.uid
+  );
+  const canViewStatusReaders = Boolean(
+    activeViewing &&
+      activeViewing.ownerId === currentUser.uid &&
+      activeViewing.authorDisplayId === currentUser.uid
+  );
 
   return (
     <div className="flex flex-col h-full bg-white dark:bg-[#111B21] relative">
       {/* Header */}
       <header className="h-14 px-4 flex items-center justify-between bg-[#008069] md:bg-white dark:bg-[#202C33] md:dark:bg-[#111B21] text-white md:text-[#111B21] md:dark:text-[#E9EDEF] border-b border-black/5 dark:border-white/10 shrink-0">
         <h1 className="text-xl font-bold tracking-tight">Updates</h1>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+            onClick={() => imageInputRef.current?.click()}
+            className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
             title="Photo status"
             aria-label="Add photo status"
           >
@@ -152,8 +489,17 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => videoInputRef.current?.click()}
+            className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+            title="Video status"
+            aria-label="Add video status"
+          >
+            <Video className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
             onClick={() => setComposerMode('text')}
-            className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+            className="min-w-[42px] min-h-[42px] -mr-2 flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
             title="Text status"
             aria-label="Add text status"
           >
@@ -163,19 +509,66 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
       </header>
 
       <input
-        ref={fileInputRef}
+        ref={imageInputRef}
         type="file"
         accept="image/*"
         onChange={handlePhotoUpload}
         className="hidden"
       />
+      <input
+        ref={videoInputRef}
+        type="file"
+        accept="video/*"
+        onChange={handleVideoUpload}
+        className="hidden"
+      />
 
       {/* Scrollable Content */}
       <div className="flex-1 overflow-y-auto pb-24 md:pb-6">
-        <div className="px-4 pt-4 pb-2">
+        {(statusUploadBusy || statusError) && (
+          <div className="mx-4 mt-3 p-3 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] text-xs flex items-center justify-between gap-2">
+            {statusUploadBusy ? (
+              <span className="flex items-center gap-2 text-[#008069] dark:text-[#00A884] font-medium">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Uploading status...
+              </span>
+            ) : (
+              <span className="text-red-500">{statusError}</span>
+            )}
+            {statusError && (
+              <button
+                type="button"
+                onClick={() => setStatusError('')}
+                className="p-1 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="px-4 pt-4 pb-2 flex items-center justify-between">
           <h2 className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
             Status
           </h2>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => videoInputRef.current?.click()}
+              className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#F0F2F5] dark:bg-[#202C33] text-[#008069] dark:text-[#00A884] flex items-center gap-1 cursor-pointer"
+            >
+              <Video className="w-3 h-3" />
+              <span>Video</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => imageInputRef.current?.click()}
+              className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#F0F2F5] dark:bg-[#202C33] text-[#008069] dark:text-[#00A884] flex items-center gap-1 cursor-pointer"
+            >
+              <Camera className="w-3 h-3" />
+              <span>Photo</span>
+            </button>
+          </div>
         </div>
 
         {/* My Status Row */}
@@ -210,8 +603,8 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
               </div>
               <div className="text-xs text-[#667781] dark:text-[#8696A0]">
                 {myStatuses.length > 0
-                  ? `${myStatuses.length} update · ${formatShortTime(myStatuses[0].createdAtMs)}`
-                  : 'Tap to add status update'}
+                  ? `${myStatuses.length} update${myStatuses.length > 1 ? 's' : ''} · ${formatShortTime(myStatuses[0].createdAtMs)}`
+                  : 'Tap to add text, photo, or video status'}
               </div>
             </div>
           </button>
@@ -225,11 +618,11 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
           </button>
         </div>
 
-        {/* Assistant Updates */}
+        {/* Other / Assistant Updates */}
         {otherStatuses.length > 0 && (
           <div className="mt-2">
             <div className="px-4 py-2 text-xs font-semibold text-[#667781] dark:text-[#8696A0]">
-              Assistant updates
+              Recent updates
             </div>
             {otherStatuses.map((st) => {
               const seen = st.viewerIds.includes(currentUser.uid);
@@ -251,6 +644,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                       {st.authorName}
                     </div>
                     <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                      {st.type === 'video' ? 'Video · ' : ''}
                       {formatShortTime(st.createdAtMs)}
                     </div>
                   </div>
@@ -260,22 +654,57 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
           </div>
         )}
 
-        {/* Highlights Section */}
+        {/* Channels Section */}
         <div className="mt-4 pt-3 border-t border-black/5 dark:border-white/10">
-          <div className="px-4 py-2 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
-              MingleWaveChat Channels
-            </h2>
+          <div className="px-4 py-2 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                Channels
+              </h2>
+              <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+                Tap any channel to read posts or tap its photo for followers
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setChannelError('');
+                setShowCreateChannel(true);
+              }}
+              className="px-3 py-1.5 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Create channel</span>
+            </button>
           </div>
 
-          {CHANNELS.map((ch) => {
-            const isFollowing = Boolean(followedChannels[ch.id]);
+          {allChannels.map((ch) => {
+            const isFollowing = isFollowingChannel(ch);
             return (
               <div
-                key={ch.id}
-                className="px-4 py-3 flex items-start gap-3.5 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33]"
+                key={ch.channelId}
+                role="button"
+                tabIndex={0}
+                onClick={() => setActiveChannelId(ch.channelId)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setActiveChannelId(ch.channelId);
+                  }
+                }}
+                className="px-4 py-3 flex items-start gap-3.5 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] cursor-pointer transition-colors"
               >
-                <Avatar name={ch.name} size="md" isCommunity />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setChannelInfoTarget(ch);
+                  }}
+                  className="shrink-0 rounded-full hover:scale-105 transition-transform cursor-pointer"
+                  aria-label={`View ${ch.name} followers and info`}
+                >
+                  <Avatar src={ch.avatar} name={ch.name} size="md" isCommunity />
+                </button>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
@@ -283,12 +712,10 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                     </span>
                     <button
                       type="button"
-                      onClick={() =>
-                        setFollowedChannels((prev) => ({
-                          ...prev,
-                          [ch.id]: !prev[ch.id],
-                        }))
-                      }
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleFollowToggle(ch);
+                      }}
                       className={`px-3 py-1 rounded-full text-xs font-medium shrink-0 cursor-pointer transition-colors ${
                         isFollowing
                           ? 'bg-[#F0F2F5] dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1]'
@@ -305,15 +732,420 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                     </button>
                   </div>
                   <p className="text-xs text-[#667781] dark:text-[#8696A0] mt-0.5 line-clamp-1">
-                    {ch.snippet}
+                    {ch.lastPostText || ch.description || 'Tap to view channel posts'}
                   </p>
-                  <p className="text-[11px] text-[#8696A0] mt-0.5">{ch.followers}</p>
+                  <p className="text-[11px] text-[#008069] dark:text-[#00A884] mt-0.5 tabular-nums">
+                    {ch.followerCount.toLocaleString()} followers
+                  </p>
                 </div>
               </div>
             );
           })}
         </div>
       </div>
+
+      {/* Create Channel Modal (Mobile Compatible) */}
+      {showCreateChannel && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
+          <form
+            onSubmit={handleCreateChannelSubmit}
+            className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-2xl p-5 space-y-4 shadow-xl border border-black/10 dark:border-white/10"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                Create Channel
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowCreateChannel(false)}
+                className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-[#667781] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {channelError && (
+              <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-500">
+                {channelError}
+              </div>
+            )}
+
+            <div className="flex justify-center">
+              <label className="relative cursor-pointer">
+                <Avatar
+                  src={newChannelAvatar}
+                  name={newChannelName || 'Channel'}
+                  size="xl"
+                  isCommunity
+                />
+                <span className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-[#00A884] text-white flex items-center justify-center shadow">
+                  <Camera className="w-4 h-4" />
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleChannelAvatarSelect}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
+                  Channel Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={80}
+                  value={newChannelName}
+                  onChange={(e) => setNewChannelName(e.target.value)}
+                  placeholder="e.g. Tech News Daily"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
+                  Description
+                </label>
+                <textarea
+                  rows={3}
+                  maxLength={300}
+                  value={newChannelDesc}
+                  onChange={(e) => setNewChannelDesc(e.target.value)}
+                  placeholder="Describe your channel for followers..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884] resize-none"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={!newChannelName.trim() || creatingChannel}
+              className="w-full min-h-[46px] py-2.5 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {creatingChannel && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>{creatingChannel ? 'Creating...' : 'Create Channel'}</span>
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Channel Feed View Overlay (Mobile & Desktop friendly) */}
+      {activeChannel && (
+        <div className="fixed inset-0 z-40 md:absolute md:inset-0 bg-[#EFEAE2] dark:bg-[#0B141A] flex flex-col">
+          <header className="h-14 px-2 sm:px-4 flex items-center justify-between bg-[#008069] dark:bg-[#202C33] text-white shrink-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() => setActiveChannelId(null)}
+                className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer shrink-0"
+                aria-label="Back to updates"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setChannelInfoTarget(activeChannel)}
+                className="flex items-center gap-2.5 min-w-0 flex-1 text-left py-1 pr-2 rounded-xl hover:bg-white/10 cursor-pointer"
+              >
+                <Avatar
+                  src={activeChannel.avatar}
+                  name={activeChannel.name}
+                  size="sm"
+                  isCommunity
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold truncate">
+                    {activeChannel.name}
+                  </div>
+                  <div className="text-[11px] text-white/80 tabular-nums truncate">
+                    {activeChannel.followerCount.toLocaleString()} followers · Tap photo for info
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleFollowToggle(activeChannel)}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer ${
+                isFollowingChannel(activeChannel)
+                  ? 'bg-white/15 text-white'
+                  : 'bg-[#25D366] text-white'
+              }`}
+            >
+              {isFollowingChannel(activeChannel) ? 'Following' : 'Follow'}
+            </button>
+          </header>
+
+          <input
+            ref={channelPostImageRef}
+            type="file"
+            accept="image/*"
+            onChange={(e) => handleChannelMediaPost('image', e)}
+            className="hidden"
+          />
+          <input
+            ref={channelPostVideoRef}
+            type="file"
+            accept="video/*"
+            onChange={(e) => handleChannelMediaPost('video', e)}
+            className="hidden"
+          />
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            {channelError && (
+              <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-500">
+                {channelError}
+              </div>
+            )}
+
+            {postsLoading ? (
+              <div className="py-12 flex items-center justify-center text-xs text-[#667781] dark:text-[#8696A0] gap-2">
+                <Loader2 className="w-4 h-4 animate-spin text-[#00A884]" />
+                <span>Loading channel posts...</span>
+              </div>
+            ) : channelPosts.length === 0 ? (
+              <div className="py-16 text-center space-y-2 max-w-xs mx-auto">
+                <Megaphone className="w-10 h-10 text-[#00A884] mx-auto" />
+                <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                  No posts yet
+                </p>
+                <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                  {activeChannel.ownerId === currentUser.uid
+                    ? 'Write an announcement, photo, or video update below for your followers.'
+                    : 'Only the channel admin can publish updates here.'}
+                </p>
+              </div>
+            ) : (
+              channelPosts.map((post) => {
+                const liked = Boolean(likedPostIds[post.postId]);
+                const isAdmin = activeChannel.ownerId === currentUser.uid;
+                return (
+                  <div
+                    key={post.postId}
+                    className="max-w-lg mx-auto bg-white dark:bg-[#202C33] rounded-2xl p-3.5 shadow-xs space-y-2 border border-black/5 dark:border-white/5"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-[#008069] dark:text-[#00A884]">
+                        {post.authorName}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[#667781] dark:text-[#8696A0] tabular-nums">
+                          {formatShortTime(post.createdAtMs)}
+                        </span>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await onDeleteChannelPost(activeChannel.channelId, post.postId);
+                              setChannelPosts((prev) =>
+                                prev.filter((p) => p.postId !== post.postId)
+                              );
+                            }}
+                            className="p-1 text-red-500 hover:bg-red-500/10 rounded-full cursor-pointer"
+                            aria-label="Delete post"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {post.type === 'image' && post.mediaUrl && (
+                      <img
+                        src={post.mediaUrl}
+                        alt={post.text || 'Channel post'}
+                        className="w-full max-h-72 rounded-xl object-cover bg-black/5"
+                      />
+                    )}
+
+                    {post.type === 'video' && post.mediaUrl && (
+                      <video
+                        src={post.mediaUrl}
+                        controls
+                        playsInline
+                        className="w-full max-h-72 rounded-xl bg-black"
+                      />
+                    )}
+
+                    {post.text && (
+                      <p
+                        dir="auto"
+                        className="text-sm text-[#111B21] dark:text-[#E9EDEF] whitespace-pre-wrap leading-snug"
+                      >
+                        {post.text}
+                      </p>
+                    )}
+
+                    <div className="pt-1 flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const delta: 1 | -1 = liked ? -1 : 1;
+                          setLikedPostIds((prev) => ({
+                            ...prev,
+                            [post.postId]: !liked,
+                          }));
+                          setChannelPosts((prev) =>
+                            prev.map((p) =>
+                              p.postId === post.postId
+                                ? { ...p, reactionCount: Math.max(0, p.reactionCount + delta) }
+                                : p
+                            )
+                          );
+                          if (!isStarterChannel(activeChannel.channelId)) {
+                            await onReactChannelPost(activeChannel.channelId, post, delta);
+                          }
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
+                          liked
+                            ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                            : 'bg-[#F0F2F5] dark:bg-[#2A3942] text-[#54656F] dark:text-[#AEBAC1]'
+                        }`}
+                      >
+                        <Heart className={`w-3.5 h-3.5 ${liked ? 'fill-current' : ''}`} />
+                        <span className="tabular-nums">{post.reactionCount}</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {activeChannel.ownerId === currentUser.uid ? (
+            <div className="px-3 py-2.5 bg-[#F0F2F5] dark:bg-[#202C33] border-t border-black/10 dark:border-white/10 flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={postSubmitting}
+                onClick={() => channelPostImageRef.current?.click()}
+                className="min-w-[40px] min-h-[40px] rounded-full bg-white dark:bg-[#2A3942] text-[#00A884] flex items-center justify-center cursor-pointer shrink-0"
+                title="Post photo"
+              >
+                <ImageIcon className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                disabled={postSubmitting}
+                onClick={() => channelPostVideoRef.current?.click()}
+                className="min-w-[40px] min-h-[40px] rounded-full bg-white dark:bg-[#2A3942] text-[#00A884] flex items-center justify-center cursor-pointer shrink-0"
+                title="Post video"
+              >
+                <Video className="w-5 h-5" />
+              </button>
+              <input
+                type="text"
+                value={postText}
+                onChange={(e) => setPostText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && postText.trim()) {
+                    e.preventDefault();
+                    handlePublishChannelText();
+                  }
+                }}
+                placeholder="Write a channel update..."
+                className="flex-1 min-w-0 px-3.5 py-2.5 rounded-full bg-white dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={!postText.trim() || postSubmitting}
+                onClick={handlePublishChannelText}
+                className="w-11 h-11 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                aria-label="Send channel post"
+              >
+                {postSubmitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Send className="w-4 h-4 ml-0.5" />
+                )}
+              </button>
+            </div>
+          ) : (
+            <div className="px-4 py-3 bg-[#F0F2F5] dark:bg-[#202C33] border-t border-black/10 dark:border-white/10 text-center text-xs text-[#667781] dark:text-[#8696A0]">
+              Only the channel admin ({activeChannel.ownerName}) can send updates here.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Channel Profile Info Modal (Shows Followers Count & Info when tapping channel photo) */}
+      {channelInfoTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
+          <div className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-2xl overflow-hidden shadow-xl border border-black/10 dark:border-white/10">
+            <div className="px-4 py-3 flex items-center justify-between border-b border-black/10 dark:border-white/10">
+              <h2 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                Channel Info
+              </h2>
+              <button
+                type="button"
+                onClick={() => setChannelInfoTarget(null)}
+                className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-[#667781] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 text-center space-y-3">
+              <div className="flex justify-center">
+                <Avatar
+                  src={channelInfoTarget.avatar}
+                  name={channelInfoTarget.name}
+                  size="xl"
+                  isCommunity
+                />
+              </div>
+              <div>
+                <h3 className="text-xl font-bold text-[#111B21] dark:text-[#E9EDEF]">
+                  {channelInfoTarget.name}
+                </h3>
+                <div className="mt-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#00A884] text-xs font-semibold tabular-nums">
+                  <Users className="w-3.5 h-3.5" />
+                  <span>{channelInfoTarget.followerCount.toLocaleString()} followers</span>
+                </div>
+              </div>
+
+              {channelInfoTarget.description && (
+                <p className="text-sm text-[#54656F] dark:text-[#AEBAC1] px-2">
+                  {channelInfoTarget.description}
+                </p>
+              )}
+
+              <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                Admin: {channelInfoTarget.ownerName}
+              </div>
+
+              <div className="pt-2 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleFollowToggle(channelInfoTarget)}
+                  className={`flex-1 min-h-[44px] py-2.5 rounded-full text-sm font-semibold cursor-pointer ${
+                    isFollowingChannel(channelInfoTarget)
+                      ? 'bg-[#F0F2F5] dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF]'
+                      : 'bg-[#00A884] hover:bg-[#008F72] text-white'
+                  }`}
+                >
+                  {isFollowingChannel(channelInfoTarget) ? 'Following' : 'Follow Channel'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = channelInfoTarget.channelId;
+                    setChannelInfoTarget(null);
+                    setActiveChannelId(id);
+                  }}
+                  className="flex-1 min-h-[44px] py-2.5 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#00A884] text-sm font-semibold cursor-pointer"
+                >
+                  Open Posts
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Text Status Composer Overlay */}
       {(composerMode === 'text' || openComposerTrigger) && (
@@ -336,11 +1168,19 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => imageInputRef.current?.click()}
                 className="min-w-[44px] min-h-[44px] rounded-full bg-black/20 flex items-center justify-center cursor-pointer"
                 aria-label="Upload photo status"
               >
                 <Camera className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => videoInputRef.current?.click()}
+                className="min-w-[44px] min-h-[44px] rounded-full bg-black/20 flex items-center justify-center cursor-pointer"
+                aria-label="Upload video status"
+              >
+                <Video className="w-5 h-5" />
               </button>
               <button
                 type="button"
@@ -410,7 +1250,10 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
               <div className="flex items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => setViewerIndex(null)}
+                  onClick={() => {
+                    setViewerIndex(null);
+                    setShowViewsDrawer(false);
+                  }}
                   className="p-1.5 rounded-full hover:bg-white/10 cursor-pointer"
                   aria-label="Close status"
                 >
@@ -433,12 +1276,14 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                 </div>
               </div>
 
-              {activeViewing.ownerId === currentUser.uid && (
+              {/* Strictly ONLY status owner can delete */}
+              {isStatusOwner && (
                 <button
                   type="button"
                   onClick={() => {
                     const target = activeViewing;
                     setViewerIndex(null);
+                    setShowViewsDrawer(false);
                     onDeleteStatus(target);
                   }}
                   className="p-2 rounded-full hover:bg-white/10 cursor-pointer"
@@ -458,6 +1303,15 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                 referrerPolicy="no-referrer"
                 className="max-h-full max-w-full object-contain rounded-xl"
               />
+            ) : activeViewing.type === 'video' && activeViewing.mediaUrl ? (
+              <video
+                key={activeViewing.statusId}
+                src={activeViewing.mediaUrl}
+                controls
+                autoPlay
+                playsInline
+                className="max-h-full max-w-full rounded-xl bg-black"
+              />
             ) : (
               <p className="text-2xl sm:text-3xl font-semibold text-center max-w-lg leading-snug">
                 {activeViewing.text}
@@ -469,6 +1323,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                 type="button"
                 onClick={() => {
                   const nextIdx = viewerIndex - 1;
+                  setShowViewsDrawer(false);
                   setViewerIndex(nextIdx);
                   const st = allViewable[nextIdx];
                   if (st && !st.viewerIds.includes(currentUser.uid)) {
@@ -486,6 +1341,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                 type="button"
                 onClick={() => {
                   const nextIdx = viewerIndex + 1;
+                  setShowViewsDrawer(false);
                   setViewerIndex(nextIdx);
                   const st = allViewable[nextIdx];
                   if (st && !st.viewerIds.includes(currentUser.uid)) {
@@ -500,15 +1356,75 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
             )}
           </div>
 
-          <div className="p-5 bg-gradient-to-t from-black/70 to-transparent text-center space-y-2">
-            {activeViewing.type === 'image' && activeViewing.text && (
-              <p className="text-sm text-white/95">{activeViewing.text}</p>
+          <div className="p-5 bg-gradient-to-t from-black/75 to-transparent text-center space-y-2 z-10">
+            {(activeViewing.type === 'image' || activeViewing.type === 'video') &&
+              activeViewing.text && (
+                <p className="text-sm text-white/95">{activeViewing.text}</p>
+              )}
+
+            {/* Strictly ONLY status owner can see view count & viewers */}
+            {canViewStatusReaders && (
+              <button
+                type="button"
+                onClick={() => handleOpenViewsDrawer(activeViewing)}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs text-white tabular-nums cursor-pointer"
+              >
+                <Eye className="w-4 h-4" />
+                <span>
+                  {activeViewing.viewerIds.length} view
+                  {activeViewing.viewerIds.length === 1 ? '' : 's'} · Tap to see who viewed
+                </span>
+              </button>
             )}
-            <div className="inline-flex items-center gap-1.5 text-xs text-white/75 tabular-nums">
-              <Eye className="w-4 h-4" />
-              <span>{activeViewing.viewerIds.length} views</span>
-            </div>
           </div>
+
+          {/* Owner-Only Status Views Drawer */}
+          {showViewsDrawer && canViewStatusReaders && (
+            <div className="fixed inset-x-0 bottom-0 z-50 bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] rounded-t-3xl max-h-[55vh] flex flex-col shadow-2xl border-t border-black/10 dark:border-white/10">
+              <div className="px-4 py-3 bg-[#008069] text-white rounded-t-3xl flex items-center justify-between">
+                <div className="text-sm font-semibold tabular-nums">
+                  Viewed by {statusViews.length || activeViewing.viewerIds.length}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowViewsDrawer(false)}
+                  className="p-1 rounded-full hover:bg-white/15 cursor-pointer"
+                  aria-label="Close viewers list"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto p-3 space-y-2">
+                {viewsLoading ? (
+                  <div className="py-8 flex items-center justify-center gap-2 text-xs text-[#667781]">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#00A884]" />
+                    <span>Loading viewers...</span>
+                  </div>
+                ) : statusViews.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-[#667781] dark:text-[#8696A0]">
+                    No views yet.
+                  </div>
+                ) : (
+                  statusViews.map((vr) => (
+                    <div
+                      key={vr.viewerId}
+                      className="flex items-center justify-between gap-3 px-2 py-2 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#2A3942]"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <Avatar src={vr.viewerAvatar} name={vr.viewerName} size="sm" />
+                        <span className="text-sm font-medium truncate">
+                          {vr.viewerName}
+                        </span>
+                      </div>
+                      <span className="text-xs text-[#667781] dark:text-[#8696A0] tabular-nums shrink-0">
+                        {formatShortTime(vr.viewedAtMs)}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

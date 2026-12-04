@@ -2,327 +2,102 @@
   "entities": {
     "UserAccount": {
       "title": "UserAccount",
-      "description": "Private user account profile, phone number, and app settings owned strictly by the authenticated user.",
+      "description": "Private user account profile, unique +91 phone number, and app settings owned strictly by the authenticated user.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "email": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 200
-        },
-        "displayName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "phone": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 30
-        },
-        "about": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 140
-        },
-        "photoURL": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 50000
-        },
-        "theme": {
-          "type": "string",
-          "enum": ["light", "dark"]
-        },
-        "wallpaper": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
-        },
-        "readReceipts": {
-          "type": "boolean"
-        },
-        "lastSeenVisibility": {
-          "type": "string",
-          "enum": ["everyone", "contacts", "nobody"]
-        },
-        "profilePhotoVisibility": {
-          "type": "string",
-          "enum": ["everyone", "contacts", "nobody"]
-        },
-        "enterToSend": {
-          "type": "boolean"
-        },
-        "notificationsEnabled": {
-          "type": "boolean"
-        },
-        "mediaAutoDownload": {
-          "type": "boolean"
-        },
-        "fontSize": {
-          "type": "string",
-          "enum": ["small", "medium", "large"]
-        },
-        "onboarded": {
-          "type": "boolean"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "about": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "photoURL": { "type": "string", "minLength": 0, "maxLength": 50000 },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "wallpaper": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "readReceipts": { "type": "boolean" },
+        "lastSeenVisibility": { "type": "string", "enum": ["everyone", "contacts", "nobody"] },
+        "profilePhotoVisibility": { "type": "string", "enum": ["everyone", "contacts", "nobody"] },
+        "enterToSend": { "type": "boolean" },
+        "notificationsEnabled": { "type": "boolean" },
+        "mediaAutoDownload": { "type": "boolean" },
+        "fontSize": { "type": "string", "enum": ["small", "medium", "large"] },
+        "onboarded": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "uid",
-        "email",
-        "displayName",
-        "phone",
-        "about",
-        "photoURL",
-        "theme",
-        "wallpaper",
-        "readReceipts",
-        "lastSeenVisibility",
-        "profilePhotoVisibility",
-        "enterToSend",
-        "notificationsEnabled",
-        "mediaAutoDownload",
-        "fontSize",
-        "onboarded",
-        "createdAt",
-        "updatedAt"
+        "uid", "email", "displayName", "phone", "about", "photoURL",
+        "theme", "wallpaper", "readReceipts", "lastSeenVisibility",
+        "profilePhotoVisibility", "enterToSend", "notificationsEnabled",
+        "mediaAutoDownload", "fontSize", "onboarded", "createdAt", "updatedAt"
       ]
     },
     "UserLookup": {
       "title": "UserLookup",
-      "description": "Non-listable exact-key lookup entry so a user can initiate a chat with another registered user without exposing PII in queries.",
+      "description": "Non-listable exact-key lookup entry by email (em_*) or unique +91 phone (ph_*) so users can start chats and enforce phone uniqueness without exposing PII in queries.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "displayName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "about": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 140
-        },
-        "photoURL": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 50000
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "about": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "photoURL": { "type": "string", "minLength": 0, "maxLength": 50000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "displayName", "about", "photoURL", "createdAt", "updatedAt"]
     },
     "ContactEntry": {
       "title": "ContactEntry",
-      "description": "A user's saved WhatsApp contact or simulated bot contact.",
+      "description": "A user's saved MingleWaveChat contact.",
       "type": "object",
       "properties": {
-        "contactId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "targetUid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "phone": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 30
-        },
-        "about": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 140
-        },
-        "avatar": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 50000
-        },
-        "isBlocked": {
-          "type": "boolean"
-        },
-        "isOnline": {
-          "type": "boolean"
-        },
-        "lastSeenText": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 60
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "contactId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "about": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "avatar": { "type": "string", "minLength": 0, "maxLength": 50000 },
+        "isBlocked": { "type": "boolean" },
+        "isOnline": { "type": "boolean" },
+        "lastSeenText": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "contactId",
-        "ownerId",
-        "targetUid",
-        "name",
-        "phone",
-        "about",
-        "avatar",
-        "isBlocked",
-        "isOnline",
-        "lastSeenText",
-        "createdAt",
-        "updatedAt"
+        "contactId", "ownerId", "targetUid", "name", "phone", "about",
+        "avatar", "isBlocked", "isOnline", "lastSeenText", "createdAt", "updatedAt"
       ]
     },
     "ChatThread": {
       "title": "ChatThread",
-      "description": "Direct, group, or community chat thread with bounded participant list.",
+      "description": "Direct, group, or community announcement/group chat thread with bounded participant list.",
       "type": "object",
       "properties": {
-        "chatId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "type": {
-          "type": "string",
-          "enum": ["direct", "group", "community"]
-        },
-        "title": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "subtitle": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 140
-        },
-        "avatar": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 50000
-        },
-        "participantIds": {
-          "type": "array",
-          "description": "Bounded list (max 25) of UIDs in this chat."
-        },
-        "participantNames": {
-          "type": "array",
-          "description": "Bounded list (max 25) of display names."
-        },
-        "pinnedBy": {
-          "type": "array"
-        },
-        "archivedBy": {
-          "type": "array"
-        },
-        "mutedBy": {
-          "type": "array"
-        },
-        "lastMessageText": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 500
-        },
-        "lastMessageSenderId": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 128
-        },
-        "lastMessageStatus": {
-          "type": "string",
-          "enum": ["sent", "delivered", "read"]
-        },
-        "unreadCount": {
-          "type": "number"
-        },
-        "disappearingMode": {
-          "type": "string",
-          "enum": ["off", "24h", "7d", "90d"]
-        },
-        "lastMessageAtMs": {
-          "type": "number"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "chatId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["direct", "group", "community"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "subtitle": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "avatar": { "type": "string", "minLength": 0, "maxLength": 50000 },
+        "participantIds": { "type": "array", "description": "Bounded list (max 25) of UIDs in this chat." },
+        "participantNames": { "type": "array", "description": "Bounded list (max 25) of display names." },
+        "pinnedBy": { "type": "array" },
+        "archivedBy": { "type": "array" },
+        "mutedBy": { "type": "array" },
+        "lastMessageText": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "lastMessageSenderId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "lastMessageStatus": { "type": "string", "enum": ["sent", "delivered", "read"] },
+        "unreadCount": { "type": "number" },
+        "disappearingMode": { "type": "string", "enum": ["off", "24h", "7d", "90d"] },
+        "lastMessageAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "chatId",
-        "ownerId",
-        "type",
-        "title",
-        "subtitle",
-        "avatar",
-        "participantIds",
-        "participantNames",
-        "pinnedBy",
-        "archivedBy",
-        "mutedBy",
-        "lastMessageText",
-        "lastMessageSenderId",
-        "lastMessageStatus",
-        "unreadCount",
-        "disappearingMode",
-        "lastMessageAtMs",
-        "createdAt",
-        "updatedAt"
+        "chatId", "ownerId", "type", "title", "subtitle", "avatar",
+        "participantIds", "participantNames", "pinnedBy", "archivedBy",
+        "mutedBy", "lastMessageText", "lastMessageSenderId", "lastMessageStatus",
+        "unreadCount", "disappearingMode", "lastMessageAtMs", "createdAt", "updatedAt"
       ]
     },
     "ChatMessage": {
@@ -330,115 +105,33 @@
       "description": "Individual message inside a chat thread.",
       "type": "object",
       "properties": {
-        "messageId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "chatId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "senderId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "senderName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "participantIds": {
-          "type": "array"
-        },
-        "type": {
-          "type": "string",
-          "enum": ["text", "image", "audio", "document", "location", "system"]
-        },
-        "text": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 4000
-        },
-        "mediaUrl": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 200000
-        },
-        "audioDurationSec": {
-          "type": "number"
-        },
-        "replyToId": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 128
-        },
-        "replyToSender": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 80
-        },
-        "replyToText": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 200
-        },
-        "reactionEmoji": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 16
-        },
-        "starredBy": {
-          "type": "array"
-        },
-        "deletedFor": {
-          "type": "array"
-        },
-        "isDeletedForEveryone": {
-          "type": "boolean"
-        },
-        "status": {
-          "type": "string",
-          "enum": ["sent", "delivered", "read"]
-        },
-        "createdAtMs": {
-          "type": "number"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "messageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chatId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "participantIds": { "type": "array" },
+        "type": { "type": "string", "enum": ["text", "image", "audio", "document", "location", "system"] },
+        "text": { "type": "string", "minLength": 0, "maxLength": 4000 },
+        "mediaUrl": { "type": "string", "minLength": 0, "maxLength": 200000 },
+        "audioDurationSec": { "type": "number" },
+        "replyToId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "replyToSender": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "replyToText": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "reactionEmoji": { "type": "string", "minLength": 0, "maxLength": 16 },
+        "starredBy": { "type": "array" },
+        "deletedFor": { "type": "array" },
+        "isDeletedForEveryone": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["sent", "delivered", "read"] },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "messageId",
-        "chatId",
-        "senderId",
-        "senderName",
-        "participantIds",
-        "type",
-        "text",
-        "mediaUrl",
-        "audioDurationSec",
-        "replyToId",
-        "replyToSender",
-        "replyToText",
-        "reactionEmoji",
-        "starredBy",
-        "deletedFor",
-        "isDeletedForEveryone",
-        "status",
-        "createdAtMs",
-        "createdAt",
-        "updatedAt"
+        "messageId", "chatId", "senderId", "senderName", "participantIds",
+        "type", "text", "mediaUrl", "audioDurationSec", "replyToId",
+        "replyToSender", "replyToText", "reactionEmoji", "starredBy",
+        "deletedFor", "isDeletedForEveryone", "status", "createdAtMs",
+        "createdAt", "updatedAt"
       ]
     },
     "CallLog": {
@@ -446,172 +139,174 @@
       "description": "Voice and video call signaling record and history log.",
       "type": "object",
       "properties": {
-        "callId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "callerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "callerName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "callerAvatar": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 50000
-        },
-        "calleeId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "calleeName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "calleeAvatar": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 50000
-        },
-        "participantIds": {
-          "type": "array"
-        },
-        "callType": {
-          "type": "string",
-          "enum": ["audio", "video"]
-        },
-        "status": {
-          "type": "string",
-          "enum": ["ringing", "connected", "ended", "declined", "missed"]
-        },
-        "durationSec": {
-          "type": "number"
-        },
-        "createdAtMs": {
-          "type": "number"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "callId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "callerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "callerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "callerAvatar": { "type": "string", "minLength": 0, "maxLength": 50000 },
+        "calleeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "calleeName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "calleeAvatar": { "type": "string", "minLength": 0, "maxLength": 50000 },
+        "participantIds": { "type": "array" },
+        "callType": { "type": "string", "enum": ["audio", "video"] },
+        "status": { "type": "string", "enum": ["ringing", "connected", "ended", "declined", "missed"] },
+        "durationSec": { "type": "number" },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "callId",
-        "callerId",
-        "callerName",
-        "callerAvatar",
-        "calleeId",
-        "calleeName",
-        "calleeAvatar",
-        "participantIds",
-        "callType",
-        "status",
-        "durationSec",
-        "createdAtMs",
-        "createdAt",
-        "updatedAt"
+        "callId", "callerId", "callerName", "callerAvatar", "calleeId",
+        "calleeName", "calleeAvatar", "participantIds", "callType",
+        "status", "durationSec", "createdAtMs", "createdAt", "updatedAt"
       ]
     },
     "StatusUpdate": {
       "title": "StatusUpdate",
-      "description": "24-hour WhatsApp Status update (text or image).",
+      "description": "24-hour MingleWaveChat Status update (text, image, or video).",
       "type": "object",
       "properties": {
-        "statusId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "authorDisplayId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "authorName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "authorAvatar": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 50000
-        },
-        "visibleToIds": {
-          "type": "array"
-        },
-        "type": {
-          "type": "string",
-          "enum": ["text", "image"]
-        },
-        "text": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 400
-        },
-        "bgColor": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32
-        },
-        "mediaUrl": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 200000
-        },
-        "viewerIds": {
-          "type": "array"
-        },
-        "createdAtMs": {
-          "type": "number"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "statusId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorDisplayId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorAvatar": { "type": "string", "minLength": 0, "maxLength": 50000 },
+        "visibleToIds": { "type": "array" },
+        "type": { "type": "string", "enum": ["text", "image", "video"] },
+        "text": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "bgColor": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "mediaUrl": { "type": "string", "minLength": 0, "maxLength": 800000 },
+        "viewerIds": { "type": "array" },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "statusId",
-        "ownerId",
-        "authorDisplayId",
-        "authorName",
-        "authorAvatar",
-        "visibleToIds",
-        "type",
-        "text",
-        "bgColor",
-        "mediaUrl",
-        "viewerIds",
-        "createdAtMs",
-        "createdAt",
-        "updatedAt"
+        "statusId", "ownerId", "authorDisplayId", "authorName", "authorAvatar",
+        "visibleToIds", "type", "text", "bgColor", "mediaUrl", "viewerIds",
+        "createdAtMs", "createdAt", "updatedAt"
+      ]
+    },
+    "StatusView": {
+      "title": "StatusView",
+      "description": "Private view receipt readable strictly by the status owner.",
+      "type": "object",
+      "properties": {
+        "viewerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "statusId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "statusOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "viewerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "viewerAvatar": { "type": "string", "minLength": 0, "maxLength": 50000 },
+        "viewedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["viewerId", "statusId", "statusOwnerId", "viewerName", "viewerAvatar", "viewedAtMs", "createdAt", "updatedAt"]
+    },
+    "Channel": {
+      "title": "Channel",
+      "description": "Publicly discoverable broadcast channel created and administered by its owner.",
+      "type": "object",
+      "properties": {
+        "channelId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "avatar": { "type": "string", "minLength": 0, "maxLength": 50000 },
+        "followerCount": { "type": "number" },
+        "lastPostText": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "lastPostAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "channelId", "ownerId", "ownerName", "name", "description",
+        "avatar", "followerCount", "lastPostText", "lastPostAtMs", "createdAt", "updatedAt"
+      ]
+    },
+    "ChannelFollower": {
+      "title": "ChannelFollower",
+      "description": "Per-user channel follow membership record.",
+      "type": "object",
+      "properties": {
+        "followerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "followerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["followerId", "channelId", "channelOwnerId", "followerName", "createdAt", "updatedAt"]
+    },
+    "ChannelPost": {
+      "title": "ChannelPost",
+      "description": "Broadcast post published by a channel admin.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "type": { "type": "string", "enum": ["text", "image", "video"] },
+        "text": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "mediaUrl": { "type": "string", "minLength": 0, "maxLength": 800000 },
+        "reactionCount": { "type": "number" },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "postId", "channelId", "ownerId", "authorName", "type",
+        "text", "mediaUrl", "reactionCount", "createdAtMs", "createdAt", "updatedAt"
+      ]
+    },
+    "Community": {
+      "title": "Community",
+      "description": "WhatsApp-style Community grouping an Announcements thread and member groups.",
+      "type": "object",
+      "properties": {
+        "communityId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "avatar": { "type": "string", "minLength": 0, "maxLength": 50000 },
+        "announcementChatId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "groupChatIds": { "type": "array" },
+        "memberIds": { "type": "array" },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "communityId", "ownerId", "ownerName", "name", "description",
+        "avatar", "announcementChatId", "groupChatIds", "memberIds",
+        "createdAtMs", "createdAt", "updatedAt"
+      ]
+    },
+    "BugReport": {
+      "title": "BugReport",
+      "description": "User-submitted bug report from Settings.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "reporterEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "deviceInfo": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "screenshotUrl": { "type": "string", "minLength": 0, "maxLength": 250000 },
+        "status": { "type": "string", "enum": ["open", "resolved"] },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reportId", "ownerId", "reporterName", "reporterEmail", "category",
+        "title", "description", "deviceInfo", "screenshotUrl", "status",
+        "createdAtMs", "createdAt", "updatedAt"
       ]
     }
   },
@@ -622,7 +317,7 @@
     },
     "/userLookup/{lookupId}": {
       "schema": { "$ref": "#/entities/UserLookup" },
-      "description": "Non-listable exact email-key lookup for initiating chats with other real users."
+      "description": "Non-listable exact email-key or phone-key lookup for starting chats and preventing duplicate +91 numbers."
     },
     "/users/{userId}/contacts/{contactId}": {
       "schema": { "$ref": "#/entities/ContactEntry" },
@@ -630,7 +325,7 @@
     },
     "/chats/{chatId}": {
       "schema": { "$ref": "#/entities/ChatThread" },
-      "description": "Chat threads where the user is a participant."
+      "description": "Direct, group, and community chat threads."
     },
     "/chats/{chatId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
@@ -642,7 +337,31 @@
     },
     "/statuses/{statusId}": {
       "schema": { "$ref": "#/entities/StatusUpdate" },
-      "description": "User status updates visible to the owner or allowed contacts."
+      "description": "User status updates (text, image, or video)."
+    },
+    "/statuses/{statusId}/views/{viewerId}": {
+      "schema": { "$ref": "#/entities/StatusView" },
+      "description": "Status viewer receipts readable strictly by the status owner."
+    },
+    "/channels/{channelId}": {
+      "schema": { "$ref": "#/entities/Channel" },
+      "description": "Broadcast channels."
+    },
+    "/channels/{channelId}/followers/{followerId}": {
+      "schema": { "$ref": "#/entities/ChannelFollower" },
+      "description": "Channel follower membership documents."
+    },
+    "/channels/{channelId}/posts/{postId}": {
+      "schema": { "$ref": "#/entities/ChannelPost" },
+      "description": "Admin posts inside a channel."
+    },
+    "/communities/{communityId}": {
+      "schema": { "$ref": "#/entities/Community" },
+      "description": "WhatsApp-style communities linking announcements and groups."
+    },
+    "/bugReports/{reportId}": {
+      "schema": { "$ref": "#/entities/BugReport" },
+      "description": "Bug reports submitted by users from Settings."
     }
   }
 }

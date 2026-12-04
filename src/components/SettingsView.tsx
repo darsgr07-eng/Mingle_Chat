@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
+  Bug,
   Camera,
   Check,
   ChevronRight,
@@ -9,19 +10,23 @@ import {
   Download,
   ExternalLink,
   HelpCircle,
+  ImagePlus,
   KeyRound,
   Laptop,
+  Loader2,
   Lock,
   LogOut,
   MessageSquare,
   Moon,
   QrCode,
   ScanLine,
+  Send,
   Shield,
   Star,
   Sun,
   User,
   Volume2,
+  X,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { QrCodeModal, type MingleQrPayload } from './QrCodeModal';
@@ -34,13 +39,20 @@ import {
   type PreferredLanguage,
 } from '../lib/sound';
 import {
+  extractIndianTenDigits,
+  formatIndianPhone,
+  isValidIndianTenDigits,
+} from '../lib/firebase';
+import {
   ABOUT_PRESETS,
   ASSETS,
   compressImageToDataUrl,
   formatBubbleTime,
+  formatShortTime,
   WALLPAPERS,
 } from '../lib/seedData';
 import type {
+  BugReport,
   ChatMessage,
   FontSizeOption,
   PrivacyVisibility,
@@ -57,11 +69,13 @@ export type SettingsSection =
   | 'storage'
   | 'devices'
   | 'starred'
+  | 'report_bug'
   | 'help';
 
 interface SettingsViewProps {
   account: UserAccount;
   starredMessages: { chatTitle: string; message: ChatMessage }[];
+  bugReports: BugReport[];
   totalMessagesCount: number;
   callsCount: number;
   autoSpeak: boolean;
@@ -73,15 +87,31 @@ interface SettingsViewProps {
   initialSection?: SettingsSection;
   onClose: () => void;
   onUpdateAccount: (updates: Partial<UserAccount>) => Promise<void>;
+  onSubmitBugReport: (payload: {
+    category: string;
+    title: string;
+    description: string;
+    screenshotUrl: string;
+  }) => Promise<void>;
   onOpenChat: (chatId: string) => void;
   onOpenNexxoraSite: () => void;
   onQrLogin: (payload: MingleQrPayload) => Promise<void>;
   onLogout: () => Promise<void>;
 }
 
+const BUG_CATEGORIES = [
+  'Chat & Messaging',
+  'Groups & Communities',
+  'Channels & Status',
+  'Voice Assistant / Calls',
+  'Account & Profile',
+  'Other',
+];
+
 export const SettingsView: React.FC<SettingsViewProps> = ({
   account,
   starredMessages,
+  bugReports,
   totalMessagesCount,
   callsCount,
   autoSpeak,
@@ -93,6 +123,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   initialSection = 'main',
   onClose,
   onUpdateAccount,
+  onSubmitBugReport,
   onOpenChat,
   onOpenNexxoraSite,
   onQrLogin,
@@ -101,10 +132,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [nameInput, setNameInput] = useState(account.displayName);
   const [aboutInput, setAboutInput] = useState(account.about);
-  const [phoneInput, setPhoneInput] = useState(account.phone);
+  const [phoneDigits, setPhoneDigits] = useState(() =>
+    extractIndianTenDigits(account.phone || '')
+  );
+  const [profileError, setProfileError] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
   const [testingVoice, setTestingVoice] = useState(false);
   const [qrTab, setQrTab] = useState<'qr' | 'scan' | null>(null);
+
+  const [bugCategory, setBugCategory] = useState(BUG_CATEGORIES[0]);
+  const [bugTitle, setBugTitle] = useState('');
+  const [bugDesc, setBugDesc] = useState('');
+  const [bugScreenshot, setBugScreenshot] = useState('');
+  const [bugSubmitting, setBugSubmitting] = useState(false);
+  const [bugError, setBugError] = useState('');
 
   useEffect(() => {
     setSection(initialSection);
@@ -113,25 +155,43 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   useEffect(() => {
     setNameInput(account.displayName);
     setAboutInput(account.about);
-    setPhoneInput(account.phone);
+    setPhoneDigits(extractIndianTenDigits(account.phone || ''));
   }, [account.displayName, account.about, account.phone]);
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const bugImageInputRef = useRef<HTMLInputElement | null>(null);
 
   const flashSaved = (msg: string) => {
     setSavedNotice(msg);
-    window.setTimeout(() => setSavedNotice(''), 2000);
+    window.setTimeout(() => setSavedNotice(''), 2200);
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nameInput.trim()) return;
-    await onUpdateAccount({
-      displayName: nameInput.trim().slice(0, 80),
-      about: aboutInput.trim().slice(0, 140) || 'Available',
-      phone: phoneInput.trim().slice(0, 30),
-    });
-    flashSaved('Profile updated');
+    setProfileError('');
+    if (!nameInput.trim() || savingProfile) return;
+    if (!isValidIndianTenDigits(phoneDigits)) {
+      setProfileError('Please enter an exact 10-digit +91 mobile number.');
+      return;
+    }
+
+    setSavingProfile(true);
+    try {
+      await onUpdateAccount({
+        displayName: nameInput.trim().slice(0, 80),
+        about: aboutInput.trim().slice(0, 140) || 'Available',
+        phone: formatIndianPhone(phoneDigits),
+      });
+      flashSaved('Profile updated');
+    } catch (err) {
+      setProfileError(
+        err instanceof Error
+          ? err.message
+          : 'Could not save profile. Phone number may already be in use.'
+      );
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -144,6 +204,44 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       flashSaved('Photo updated');
     } catch {
       // Ignore invalid image
+    }
+  };
+
+  const handleBugScreenshot = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 640, 0.65);
+      setBugScreenshot(dataUrl);
+    } catch {
+      setBugError('Invalid screenshot image.');
+    }
+  };
+
+  const handleBugSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBugError('');
+    if (!bugTitle.trim() || !bugDesc.trim() || bugSubmitting) {
+      setBugError('Please fill in both bug title and description.');
+      return;
+    }
+    setBugSubmitting(true);
+    try {
+      await onSubmitBugReport({
+        category: bugCategory,
+        title: bugTitle.trim().slice(0, 120),
+        description: bugDesc.trim().slice(0, 1500),
+        screenshotUrl: bugScreenshot,
+      });
+      setBugTitle('');
+      setBugDesc('');
+      setBugScreenshot('');
+      flashSaved('Bug report submitted');
+    } catch (err) {
+      setBugError(err instanceof Error ? err.message : 'Failed to submit bug report.');
+    } finally {
+      setBugSubmitting(false);
     }
   };
 
@@ -180,6 +278,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     storage: 'Storage and data',
     devices: 'Linked devices',
     starred: 'Starred messages',
+    report_bug: 'Report a bug',
     help: 'Help',
   };
 
@@ -295,6 +394,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     sub: `${starredMessages.length} starred items`,
                   },
                   {
+                    id: 'report_bug',
+                    icon: Bug,
+                    title: 'Report a bug',
+                    sub: 'Report issues or glitches directly from settings',
+                  },
+                  {
                     id: 'help',
                     icon: HelpCircle,
                     title: 'Help',
@@ -378,6 +483,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
 
+            {profileError && (
+              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
+                {profileError}
+              </div>
+            )}
+
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
@@ -419,24 +530,42 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
-                  Phone
-                </label>
-                <input
-                  type="tel"
-                  maxLength={30}
-                  value={phoneInput}
-                  onChange={(e) => setPhoneInput(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
-                />
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884]">
+                    Phone (+91, 10 digits unique)
+                  </label>
+                  <span className="text-[11px] tabular-nums text-[#667781] dark:text-[#8696A0]">
+                    {phoneDigits.length}/10
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] focus-within:ring-2 focus-within:ring-[#00A884]">
+                  <span className="text-sm font-semibold text-[#008069] dark:text-[#00A884] shrink-0 select-none">
+                    +91
+                  </span>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    required
+                    value={phoneDigits}
+                    onChange={(e) => {
+                      setProfileError('');
+                      setPhoneDigits(extractIndianTenDigits(e.target.value));
+                    }}
+                    placeholder="Enter 10-digit mobile number"
+                    className="w-full bg-transparent text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none tabular-nums"
+                  />
+                </div>
               </div>
             </div>
 
             <button
               type="submit"
-              className="w-full py-3 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white font-semibold text-sm cursor-pointer"
+              disabled={savingProfile || !nameInput.trim() || !isValidIndianTenDigits(phoneDigits)}
+              className="w-full py-3 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
             >
-              Save Profile
+              {savingProfile && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>{savingProfile ? 'Saving...' : 'Save Profile'}</span>
             </button>
           </form>
         )}
@@ -939,6 +1068,165 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
               ))
             )}
+          </div>
+        )}
+
+        {section === 'report_bug' && (
+          <div className="p-4 max-w-lg mx-auto space-y-5">
+            <form
+              onSubmit={handleBugSubmit}
+              className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-4"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#00A884] flex items-center justify-center shrink-0">
+                  <Bug className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                    Report a Bug
+                  </h2>
+                  <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                    Facing an issue? Describe it below and attach an optional screenshot.
+                  </p>
+                </div>
+              </div>
+
+              {bugError && (
+                <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
+                  {bugError}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
+                  Category
+                </label>
+                <select
+                  value={bugCategory}
+                  onChange={(e) => setBugCategory(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                >
+                  {BUG_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
+                  Issue Title
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={120}
+                  value={bugTitle}
+                  onChange={(e) => setBugTitle(e.target.value)}
+                  placeholder="Short summary of the bug"
+                  className="w-full px-3 py-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
+                  Description & Steps
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  maxLength={1500}
+                  value={bugDesc}
+                  onChange={(e) => setBugDesc(e.target.value)}
+                  placeholder="Explain what happened and what you expected..."
+                  className="w-full px-3 py-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-[#00A884] resize-none"
+                />
+              </div>
+
+              <div>
+                <input
+                  ref={bugImageInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleBugScreenshot}
+                  className="hidden"
+                />
+                {bugScreenshot ? (
+                  <div className="relative rounded-xl overflow-hidden border border-black/10 dark:border-white/10">
+                    <img
+                      src={bugScreenshot}
+                      alt="Bug screenshot preview"
+                      className="w-full max-h-44 object-contain bg-black/5"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setBugScreenshot('')}
+                      className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
+                      aria-label="Remove screenshot"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => bugImageInputRef.current?.click()}
+                    className="w-full py-2.5 px-3 rounded-xl border border-dashed border-black/20 dark:border-white/20 text-xs font-medium text-[#54656F] dark:text-[#AEBAC1] hover:border-[#00A884] flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <ImagePlus className="w-4 h-4 text-[#00A884]" />
+                    <span>Attach optional screenshot</span>
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={bugSubmitting || !bugTitle.trim() || !bugDesc.trim()}
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {bugSubmitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Send className="w-4 h-4" />
+                )}
+                <span>{bugSubmitting ? 'Submitting...' : 'Submit Bug Report'}</span>
+              </button>
+            </form>
+
+            <div className="space-y-2.5">
+              <div className="text-xs font-semibold uppercase tracking-wide text-[#008069] dark:text-[#00A884] px-1">
+                Your Submitted Reports ({bugReports.length})
+              </div>
+              {bugReports.length === 0 ? (
+                <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] text-xs text-[#667781] dark:text-[#8696A0] text-center">
+                  No bug reports submitted yet.
+                </div>
+              ) : (
+                bugReports.map((rep) => (
+                  <div
+                    key={rep.reportId}
+                    className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-1.5 border border-black/5 dark:border-white/5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                        {rep.title}
+                      </span>
+                      <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#00A884] shrink-0 uppercase">
+                        {rep.status}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-[#667781] dark:text-[#8696A0]">
+                      <span>{rep.category}</span>
+                      <span className="tabular-nums">{formatShortTime(rep.createdAtMs)}</span>
+                    </div>
+                    <p className="text-xs text-[#54656F] dark:text-[#AEBAC1] whitespace-pre-wrap">
+                      {rep.description}
+                    </p>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         )}
 

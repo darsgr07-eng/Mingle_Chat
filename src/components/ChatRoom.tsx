@@ -36,6 +36,7 @@ import {
   compressImageToDataUrl,
   formatBubbleTime,
   formatDuration,
+  getResolvedChatTitle,
   MINGLE_ASSISTANT_ID,
   QUICK_EMOJIS,
   REACTION_EMOJIS,
@@ -109,6 +110,9 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   onClearChat,
   onViewImage,
 }) => {
+  const isAssistantChat = chat.participantIds.includes(MINGLE_ASSISTANT_ID);
+  const resolvedChatTitle = getResolvedChatTitle(chat, currentUser.uid);
+
   const [text, setText] = useState('');
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [showEmoji, setShowEmoji] = useState(false);
@@ -386,54 +390,71 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
             onClick={onOpenChatInfo}
             className="flex items-center gap-3 min-w-0 flex-1 text-left py-1 pr-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
           >
-            <Avatar src={chat.avatar} name={chat.title} size="sm" isOnline />
+            <Avatar
+              src={chat.avatar}
+              name={resolvedChatTitle}
+              size="sm"
+              isOnline={isAssistantChat}
+            />
             <div className="min-w-0 flex-1">
               <div className="text-[15px] font-semibold truncate leading-tight">
-                {chat.title}
+                {resolvedChatTitle}
               </div>
               <div
                 className={`text-xs truncate leading-tight mt-0.5 ${
-                  isTyping
+                  isTyping && isAssistantChat
                     ? 'text-[#D9FDD3] md:text-[#00A884] font-medium'
                     : 'text-white/80 md:text-[#667781] md:dark:text-[#8696A0]'
                 }`}
               >
-                {isTyping ? 'thinking & replying...' : 'online · AI Voice & Q&A'}
+                {isAssistantChat
+                  ? isTyping
+                    ? 'thinking & replying...'
+                    : 'online · AI Voice & Q&A'
+                  : chat.type === 'group'
+                    ? `${chat.participantIds.length} members · ${chat.participantNames.slice(0, 3).join(', ')}`
+                    : chat.type === 'community'
+                      ? `Community Announcements · ${chat.participantIds.length} members`
+                      : chat.subtitle || 'MingleWaveChat user'}
               </div>
             </div>
           </button>
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0 relative">
-          <button
-            type="button"
-            onClick={onToggleAutoSpeak}
-            className={`min-w-[40px] sm:min-w-[44px] min-h-[40px] sm:min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer ${
-              autoSpeak ? 'text-[#D9FDD3] md:text-[#00A884]' : ''
-            }`}
-            title={autoSpeak ? 'Voice auto-speak ON' : 'Voice auto-speak OFF'}
-            aria-label="Toggle voice auto-speak"
-          >
-            {autoSpeak ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => onStartCall('video')}
-            className="min-w-[40px] sm:min-w-[44px] min-h-[40px] sm:min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
-            title="Video call MingleWaveChat Assistant"
-            aria-label="Video call"
-          >
-            <Video className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onStartCall('audio')}
-            className="min-w-[40px] sm:min-w-[44px] min-h-[40px] sm:min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
-            title="Voice call MingleWaveChat Assistant"
-            aria-label="Voice call"
-          >
-            <Phone className="w-5 h-5" />
-          </button>
+          {isAssistantChat && (
+            <>
+              <button
+                type="button"
+                onClick={onToggleAutoSpeak}
+                className={`min-w-[40px] sm:min-w-[44px] min-h-[40px] sm:min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer ${
+                  autoSpeak ? 'text-[#D9FDD3] md:text-[#00A884]' : ''
+                }`}
+                title={autoSpeak ? 'Voice auto-speak ON' : 'Voice auto-speak OFF'}
+                aria-label="Toggle voice auto-speak"
+              >
+                {autoSpeak ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => onStartCall('video')}
+                className="min-w-[40px] sm:min-w-[44px] min-h-[40px] sm:min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+                title="Video call MingleWaveChat Assistant"
+                aria-label="Video call"
+              >
+                <Video className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onStartCall('audio')}
+                className="min-w-[40px] sm:min-w-[44px] min-h-[40px] sm:min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+                title="Voice call MingleWaveChat Assistant"
+                aria-label="Voice call"
+              >
+                <Phone className="w-5 h-5" />
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => setShowSearch((v) => !v)}
@@ -469,7 +490,13 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                   className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer"
                 >
                   <Info className="w-4 h-4 text-[#54656F] dark:text-[#8696A0]" />
-                  <span>Assistant info</span>
+                  <span>
+                    {isAssistantChat
+                      ? 'Assistant info'
+                      : chat.type === 'group'
+                        ? 'Group info'
+                        : 'Chat info'}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -525,48 +552,50 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         </div>
       </header>
 
-      {/* Comfortable Language & Voice Bar (Urdu · Hindi · English) */}
-      <div className="px-3 py-1.5 bg-[#F0F2F5] dark:bg-[#202C33] border-b border-black/5 dark:border-white/5 flex items-center justify-between gap-2 overflow-x-auto shrink-0 z-10">
-        <div className="flex items-center gap-1.5 shrink-0">
-          {(
-            [
-              { id: 'auto', label: 'Auto' },
-              { id: 'urdu', label: 'اردو / Urdu' },
-              { id: 'hindi', label: 'हिन्दी / Hindi' },
-              { id: 'english', label: 'English' },
-            ] as const
-          ).map((lang) => (
-            <button
-              key={lang.id}
-              type="button"
-              onClick={() => onChangeLanguage(lang.id)}
-              className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                preferredLanguage === lang.id
-                  ? 'bg-[#00A884] text-white'
-                  : 'bg-white dark:bg-[#2A3942] text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white'
-              }`}
-            >
-              {lang.label}
-            </button>
-          ))}
-        </div>
-
-        <label className="flex items-center gap-1.5 shrink-0 text-xs text-[#54656F] dark:text-[#AEBAC1]">
-          <Volume2 className="w-3.5 h-3.5 text-[#00A884] shrink-0" />
-          <select
-            aria-label="Assistant voice type"
-            value={assistantVoice}
-            onChange={(e) => onChangeVoice(e.target.value as AssistantVoiceId)}
-            className="bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-xs font-medium rounded-full px-2.5 py-1 border border-black/10 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-[#00A884] cursor-pointer"
-          >
-            {ASSISTANT_VOICES.map((voice) => (
-              <option key={voice.id} value={voice.id}>
-                {voice.label}
-              </option>
+      {/* Comfortable Language & Voice Bar (Assistant Only) */}
+      {isAssistantChat && (
+        <div className="px-3 py-1.5 bg-[#F0F2F5] dark:bg-[#202C33] border-b border-black/5 dark:border-white/5 flex items-center justify-between gap-2 overflow-x-auto shrink-0 z-10">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {(
+              [
+                { id: 'auto', label: 'Auto' },
+                { id: 'urdu', label: 'اردو / Urdu' },
+                { id: 'hindi', label: 'हिन्दी / Hindi' },
+                { id: 'english', label: 'English' },
+              ] as const
+            ).map((lang) => (
+              <button
+                key={lang.id}
+                type="button"
+                onClick={() => onChangeLanguage(lang.id)}
+                className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  preferredLanguage === lang.id
+                    ? 'bg-[#00A884] text-white'
+                    : 'bg-white dark:bg-[#2A3942] text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white'
+                }`}
+              >
+                {lang.label}
+              </button>
             ))}
-          </select>
-        </label>
-      </div>
+          </div>
+
+          <label className="flex items-center gap-1.5 shrink-0 text-xs text-[#54656F] dark:text-[#AEBAC1]">
+            <Volume2 className="w-3.5 h-3.5 text-[#00A884] shrink-0" />
+            <select
+              aria-label="Assistant voice type"
+              value={assistantVoice}
+              onChange={(e) => onChangeVoice(e.target.value as AssistantVoiceId)}
+              className="bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-xs font-medium rounded-full px-2.5 py-1 border border-black/10 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-[#00A884] cursor-pointer"
+            >
+              {ASSISTANT_VOICES.map((voice) => (
+                <option key={voice.id} value={voice.id}>
+                  {voice.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
 
       {/* Search Bar inside Chat */}
       {showSearch && (
@@ -602,7 +631,13 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         <div className="max-w-md mx-auto my-2 px-3.5 py-2 rounded-xl bg-[#FFEECD]/95 dark:bg-[#182229]/95 text-[#54656F] dark:text-[#FFD279] text-[11.5px] text-center shadow-xs flex items-center justify-center gap-1.5">
           <Lock className="w-3.5 h-3.5 shrink-0" />
           <span>
-            Private MingleWaveChat Assistant chat. Ask any question by text, photo, voice note, or call.
+            {isAssistantChat
+              ? 'Private MingleWaveChat Assistant chat. Ask any question by text, photo, voice note, or call.'
+              : chat.type === 'group'
+                ? 'Group messages are shared privately with group members.'
+                : chat.type === 'community'
+                  ? 'Community announcements thread for joined members.'
+                  : 'Messages are synced privately between chat participants.'}
           </span>
         </div>
 
@@ -638,6 +673,11 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                     : 'bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] rounded-tl-sm'
                 }`}
               >
+                {!isMine && (chat.type === 'group' || chat.type === 'community') && (
+                  <div className="text-[11px] font-semibold text-[#008069] dark:text-[#25D366] mb-0.5 truncate">
+                    {msg.senderName}
+                  </div>
+                )}
                 {msg.replyToId && !msg.isDeletedForEveryone && (
                   <div className="mb-1.5 px-2.5 py-1.5 rounded-lg bg-black/5 dark:bg-black/25 border border-[#00A884]/30 text-xs">
                     <div className="font-semibold text-[#008069] dark:text-[#25D366] truncate">
@@ -1059,7 +1099,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                   handleSendText();
                 }
               }}
-              placeholder="Ask in Urdu, Hindi, or English..."
+              placeholder={isAssistantChat ? 'Ask in Urdu, Hindi, or English...' : 'Message'}
               className="flex-1 min-w-0 max-h-28 px-2 py-2 bg-transparent text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none resize-none"
             />
             <button

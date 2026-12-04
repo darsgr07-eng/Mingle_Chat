@@ -29,6 +29,7 @@ import {
   Settings,
   Star,
   Sun,
+  Users,
 } from 'lucide-react';
 import {
   auth,
@@ -39,6 +40,8 @@ import {
   handleFirestoreError,
   OperationType,
   sanitizeEmailLookupKey,
+  sanitizeId,
+  sanitizePhoneLookupKey,
 } from './lib/firebase';
 import firebaseConfig from '../firebase-applet-config.json';
 import { getApiUrl } from './lib/api';
@@ -52,36 +55,45 @@ import {
 } from './lib/sound';
 import {
   ensureMingleAssistantWorkspace,
+  getResolvedChatTitle,
   MINGLE_ASSISTANT_ID,
   MINGLE_ASSISTANT_NAME,
   seedInitialWorkspace,
 } from './lib/seedData';
 import type {
+  BugReport,
   CallLog,
   CallType,
+  Channel,
+  ChannelPost,
   ChatMessage,
   ChatThread,
+  Community,
   ContactEntry,
   DisappearingMode,
   StatusUpdate,
+  StatusViewRecord,
   UserAccount,
+  UserLookupProfile,
 } from './types/whatsapp';
 import { LoginScreen, OnboardingProfileScreen } from './components/LoginScreen';
 import { ChatListPane } from './components/ChatListPane';
 import { ChatRoom } from './components/ChatRoom';
 import { CallScreen } from './components/CallScreen';
 import { UpdatesTab } from './components/UpdatesTab';
+import { CommunitiesTab } from './components/CommunitiesTab';
 import { CallsTab } from './components/CallsTab';
 import { SettingsView, type SettingsSection } from './components/SettingsView';
 import { NexxoraWebsite } from './components/NexxoraWebsite';
 import { ChatInfoModal, ImageLightbox } from './components/Modals';
+import { NewChatModal } from './components/NewChatModal';
 import { Avatar } from './components/Avatar';
 import {
   parseMingleQrPayload,
   type MingleQrPayload,
 } from './components/QrCodeModal';
 
-type MingleTab = 'chats' | 'updates' | 'calls' | 'settings';
+type MingleTab = 'chats' | 'updates' | 'communities' | 'calls' | 'settings';
 
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
@@ -140,8 +152,13 @@ export default function App() {
   const [messagesByChat, setMessagesByChat] = useState<Record<string, ChatMessage[]>>({});
   const [calls, setCalls] = useState<CallLog[]>([]);
   const [statuses, setStatuses] = useState<StatusUpdate[]>([]);
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [followedChannelIds, setFollowedChannelIds] = useState<Set<string>>(new Set());
+  const [communities, setCommunities] = useState<Community[]>([]);
+  const [bugReports, setBugReports] = useState<BugReport[]>([]);
   const [typingChatIds, setTypingChatIds] = useState<Record<string, boolean>>({});
 
+  const [newChatModalMode, setNewChatModalMode] = useState<'direct' | 'group' | null>(null);
   const [showChatInfo, setShowChatInfo] = useState(false);
   const [lightbox, setLightbox] = useState<{ url: string; caption?: string } | null>(null);
 
@@ -191,6 +208,10 @@ export default function App() {
         setMessagesByChat({});
         setCalls([]);
         setStatuses([]);
+        setChannels([]);
+        setFollowedChannelIds(new Set());
+        setCommunities([]);
+        setBugReports([]);
         setActiveChatId(null);
         setSettingsSection(null);
         setAuthReady(true);
@@ -205,7 +226,7 @@ export default function App() {
             uid: user.uid,
             email: user.email || `${user.uid}@mingle.local`,
             displayName: user.displayName || user.email?.split('@')[0] || 'MingleWaveChat User',
-            phone: '+91 98765 43210',
+            phone: '',
             about: 'Hey there! I am using MingleWaveChat.',
             photoURL: user.photoURL || '',
             theme: 'light',
@@ -295,8 +316,11 @@ export default function App() {
       (snap) => {
         const list = snap.docs
           .map((d) => d.data() as ChatThread)
-          .filter((c) => c.participantIds.includes(MINGLE_ASSISTANT_ID))
-          .map((c) => ({ ...c, title: MINGLE_ASSISTANT_NAME }));
+          .map((c) =>
+            c.participantIds.includes(MINGLE_ASSISTANT_ID)
+              ? { ...c, title: MINGLE_ASSISTANT_NAME }
+              : c
+          );
         setChats(list);
         if (list.length > 0) {
           setActiveChatId((prev) =>
@@ -323,10 +347,55 @@ export default function App() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'statuses')
     );
 
+    const unsubChannels = onSnapshot(
+      collection(db, 'channels'),
+      async (snap) => {
+        const list = snap.docs.map((d) => d.data() as Channel);
+        setChannels(list);
+        try {
+          const checks = await Promise.all(
+            list.map((ch) =>
+              getDoc(doc(db, 'channels', ch.channelId, 'followers', uid))
+                .then((fSnap) => (fSnap.exists() ? ch.channelId : null))
+                .catch(() => null)
+            )
+          );
+          setFollowedChannelIds(
+            new Set(checks.filter((id): id is string => Boolean(id)))
+          );
+        } catch {
+          // Ignore follow check failures
+        }
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'channels')
+    );
+
+    const unsubCommunities = onSnapshot(
+      collection(db, 'communities'),
+      (snap) => {
+        setCommunities(snap.docs.map((d) => d.data() as Community));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'communities')
+    );
+
+    const unsubBugReports = onSnapshot(
+      query(collection(db, 'bugReports'), where('ownerId', '==', uid)),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => d.data() as BugReport)
+          .sort((a, b) => b.createdAtMs - a.createdAtMs);
+        setBugReports(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'bugReports')
+    );
+
     return () => {
       unsubChats();
       unsubCalls();
       unsubStatuses();
+      unsubChannels();
+      unsubCommunities();
+      unsubBugReports();
     };
   }, [firebaseUser, account?.onboarded, account?.displayName]);
 
@@ -439,6 +508,90 @@ export default function App() {
     }
   };
 
+  const claimPhoneLookup = async (
+    uid: string,
+    newPhone: string,
+    oldPhone: string,
+    profile: { displayName: string; about: string; photoURL: string }
+  ) => {
+    const newKey = sanitizePhoneLookupKey(newPhone);
+    const oldKey = sanitizePhoneLookupKey(oldPhone);
+
+    if (newKey) {
+      const ref = doc(db, 'userLookup', newKey);
+      const existing = await getDoc(ref);
+      if (existing.exists()) {
+        const data = existing.data() as UserLookupProfile;
+        if (data.uid !== uid) {
+          throw new Error(
+            'This +91 phone number is already registered with another account. Duplicate numbers are not allowed.'
+          );
+        }
+        await updateDoc(ref, {
+          displayName: profile.displayName.slice(0, 80),
+          about: profile.about.slice(0, 140),
+          photoURL: profile.photoURL.slice(0, 50000),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        try {
+          await setDoc(ref, {
+            uid,
+            displayName: profile.displayName.slice(0, 80),
+            about: profile.about.slice(0, 140),
+            photoURL: profile.photoURL.slice(0, 50000),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          throw new Error(
+            'This +91 phone number is already used by another account. Please choose another number.'
+          );
+        }
+      }
+    }
+
+    if (oldKey && oldKey !== newKey) {
+      try {
+        const oldRef = doc(db, 'userLookup', oldKey);
+        const oldSnap = await getDoc(oldRef);
+        if (oldSnap.exists() && (oldSnap.data() as UserLookupProfile).uid === uid) {
+          await deleteDoc(oldRef);
+        }
+      } catch {
+        // Ignore cleanup failure on previous lookup key
+      }
+    }
+  };
+
+  const syncEmailLookup = async (
+    uid: string,
+    email: string,
+    profile: { displayName: string; about: string; photoURL: string }
+  ) => {
+    if (!email) return;
+    const lookupKey = sanitizeEmailLookupKey(email);
+    const lookupRef = doc(db, 'userLookup', lookupKey);
+    const lookupSnap = await getDoc(lookupRef);
+    if (lookupSnap.exists()) {
+      await updateDoc(lookupRef, {
+        displayName: profile.displayName.slice(0, 80),
+        about: profile.about.slice(0, 140),
+        photoURL: profile.photoURL.slice(0, 50000),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(lookupRef, {
+        uid,
+        displayName: profile.displayName.slice(0, 80),
+        about: profile.about.slice(0, 140),
+        photoURL: profile.photoURL.slice(0, 50000),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  };
+
   const handleCompleteOnboarding = async (updates: {
     displayName: string;
     phone: string;
@@ -448,6 +601,8 @@ export default function App() {
     if (!firebaseUser || !account) return;
     const uid = firebaseUser.uid;
 
+    await claimPhoneLookup(uid, updates.phone, account.phone, updates);
+
     try {
       await updateDoc(doc(db, 'users', uid), {
         ...updates,
@@ -455,28 +610,7 @@ export default function App() {
         updatedAt: serverTimestamp(),
       });
 
-      if (account.email) {
-        const lookupKey = sanitizeEmailLookupKey(account.email);
-        const lookupRef = doc(db, 'userLookup', lookupKey);
-        const lookupSnap = await getDoc(lookupRef);
-        if (lookupSnap.exists()) {
-          await updateDoc(lookupRef, {
-            displayName: updates.displayName.slice(0, 80),
-            about: updates.about.slice(0, 140),
-            photoURL: updates.photoURL.slice(0, 50000),
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          await setDoc(lookupRef, {
-            uid,
-            displayName: updates.displayName.slice(0, 80),
-            about: updates.about.slice(0, 140),
-            photoURL: updates.photoURL.slice(0, 50000),
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-      }
+      await syncEmailLookup(uid, account.email, updates);
 
       const existingChats = await getDocs(
         query(collection(db, 'chats'), where('participantIds', 'array-contains', uid))
@@ -492,27 +626,29 @@ export default function App() {
 
   const handleUpdateAccount = async (updates: Partial<UserAccount>) => {
     if (!account) return;
+    const nextProfile = {
+      displayName: updates.displayName ?? account.displayName,
+      about: updates.about ?? account.about,
+      photoURL: updates.photoURL ?? account.photoURL,
+    };
+
+    if (updates.phone !== undefined) {
+      await claimPhoneLookup(account.uid, updates.phone, account.phone, nextProfile);
+    }
+
     try {
       await updateDoc(doc(db, 'users', account.uid), {
         ...updates,
         updatedAt: serverTimestamp(),
       });
       if (
-        account.email &&
-        (updates.displayName !== undefined ||
-          updates.about !== undefined ||
-          updates.photoURL !== undefined)
+        updates.displayName !== undefined ||
+        updates.about !== undefined ||
+        updates.photoURL !== undefined
       ) {
-        const lookupKey = sanitizeEmailLookupKey(account.email);
-        const lookupRef = doc(db, 'userLookup', lookupKey);
-        const lookupSnap = await getDoc(lookupRef);
-        if (lookupSnap.exists()) {
-          await updateDoc(lookupRef, {
-            displayName: (updates.displayName ?? account.displayName).slice(0, 80),
-            about: (updates.about ?? account.about).slice(0, 140),
-            photoURL: (updates.photoURL ?? account.photoURL).slice(0, 50000),
-            updatedAt: serverTimestamp(),
-          });
+        await syncEmailLookup(account.uid, account.email, nextProfile);
+        if (updates.phone === undefined && account.phone) {
+          await claimPhoneLookup(account.uid, account.phone, account.phone, nextProfile);
         }
       }
     } catch (err) {
@@ -626,7 +762,12 @@ export default function App() {
       );
     }
 
-    // Call real Gemini Assistant backend endpoint
+    // Only invoke Gemini AI Assistant when messaging inside the Assistant thread
+    const isAssistantThread = targetChat.participantIds.includes(MINGLE_ASSISTANT_ID);
+    if (!isAssistantThread) {
+      return;
+    }
+
     setTypingChatIds((prev) => ({ ...prev, [targetChat.chatId]: true }));
     try {
       const history = (messagesByChat[targetChat.chatId] || [])
@@ -834,6 +975,463 @@ export default function App() {
     }
   };
 
+  const handleLookupUser = useCallback(
+    async (lookupKey: string): Promise<UserLookupProfile | null> => {
+      if (!lookupKey) return null;
+      try {
+        const snap = await getDoc(doc(db, 'userLookup', lookupKey));
+        return snap.exists() ? (snap.data() as UserLookupProfile) : null;
+      } catch {
+        return null;
+      }
+    },
+    []
+  );
+
+  const handleStartDirectChat = useCallback(
+    async (target: UserLookupProfile) => {
+      if (!account) return;
+      const existing = chats.find(
+        (c) =>
+          c.type === 'direct' &&
+          c.participantIds.length === 2 &&
+          c.participantIds.includes(account.uid) &&
+          c.participantIds.includes(target.uid)
+      );
+      if (existing) {
+        setActiveTab('chats');
+        setSettingsSection(null);
+        setActiveChatId(existing.chatId);
+        return;
+      }
+
+      const sortedPair = [account.uid, target.uid].sort();
+      const chatId = sanitizeId(`dir_${sortedPair[0]}_${sortedPair[1]}`);
+      const existingSnap = await getDoc(doc(db, 'chats', chatId));
+      if (existingSnap.exists()) {
+        setActiveTab('chats');
+        setSettingsSection(null);
+        setActiveChatId(chatId);
+        return;
+      }
+
+      const now = Date.now();
+      const newChat: ChatThread = {
+        chatId,
+        ownerId: account.uid,
+        type: 'direct',
+        title: target.displayName,
+        subtitle: target.about || 'MingleWaveChat user',
+        avatar: target.photoURL || '',
+        participantIds: [account.uid, target.uid],
+        participantNames: [account.displayName, target.displayName],
+        pinnedBy: [],
+        archivedBy: [],
+        mutedBy: [],
+        lastMessageText: '',
+        lastMessageSenderId: '',
+        lastMessageStatus: 'read',
+        unreadCount: 0,
+        disappearingMode: 'off',
+        lastMessageAtMs: now,
+      };
+
+      await setDoc(doc(db, 'chats', chatId), {
+        ...newChat,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      setActiveTab('chats');
+      setSettingsSection(null);
+      setActiveChatId(chatId);
+    },
+    [account, chats]
+  );
+
+  const handleCreateGroup = useCallback(
+    async (payload: {
+      title: string;
+      subtitle: string;
+      avatar: string;
+      members: UserLookupProfile[];
+    }) => {
+      if (!account) return;
+      const chatId = generateId('grp');
+      const now = Date.now();
+      const uniqueMembers = payload.members.filter((m) => m.uid !== account.uid);
+      const participantIds = [account.uid, ...uniqueMembers.map((m) => m.uid)].slice(0, 25);
+      const participantNames = [
+        account.displayName,
+        ...uniqueMembers.map((m) => m.displayName),
+      ].slice(0, 25);
+
+      const groupChat: ChatThread = {
+        chatId,
+        ownerId: account.uid,
+        type: 'group',
+        title: payload.title.slice(0, 100),
+        subtitle: payload.subtitle.slice(0, 140),
+        avatar: payload.avatar.slice(0, 50000),
+        participantIds,
+        participantNames,
+        pinnedBy: [],
+        archivedBy: [],
+        mutedBy: [],
+        lastMessageText: `${account.displayName} created group "${payload.title}"`,
+        lastMessageSenderId: account.uid,
+        lastMessageStatus: 'read',
+        unreadCount: 0,
+        disappearingMode: 'off',
+        lastMessageAtMs: now,
+      };
+
+      await setDoc(doc(db, 'chats', chatId), {
+        ...groupChat,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      setActiveTab('chats');
+      setSettingsSection(null);
+      setActiveChatId(chatId);
+    },
+    [account]
+  );
+
+  const handleAddGroupMember = useCallback(
+    async (chat: ChatThread, member: UserLookupProfile) => {
+      if (!account || chat.participantIds.includes(member.uid)) return;
+      if (chat.participantIds.length >= 25) {
+        throw new Error('Group limit of 25 members reached.');
+      }
+      await updateDoc(doc(db, 'chats', chat.chatId), {
+        participantIds: [...chat.participantIds, member.uid],
+        participantNames: [...chat.participantNames, member.displayName],
+        updatedAt: serverTimestamp(),
+      });
+    },
+    [account]
+  );
+
+  const handleSubmitBugReport = useCallback(
+    async (payload: {
+      category: string;
+      title: string;
+      description: string;
+      screenshotUrl: string;
+    }) => {
+      if (!account) return;
+      const reportId = generateId('bug');
+      const now = Date.now();
+      const reportDoc: BugReport = {
+        reportId,
+        ownerId: account.uid,
+        reporterName: account.displayName.slice(0, 80) || 'User',
+        reporterEmail: account.email.slice(0, 200),
+        category: payload.category.slice(0, 60),
+        title: payload.title.slice(0, 120),
+        description: payload.description.slice(0, 1500),
+        deviceInfo: (typeof navigator !== 'undefined' ? navigator.userAgent : '').slice(0, 280),
+        screenshotUrl: payload.screenshotUrl.slice(0, 250000),
+        status: 'open',
+        createdAtMs: now,
+      };
+      await setDoc(doc(db, 'bugReports', reportId), {
+        ...reportDoc,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    },
+    [account]
+  );
+
+  const handleFetchStatusViews = useCallback(
+    async (statusId: string): Promise<StatusViewRecord[]> => {
+      if (!account) return [];
+      try {
+        const snap = await getDocs(
+          query(
+            collection(db, 'statuses', statusId, 'views'),
+            where('statusOwnerId', '==', account.uid)
+          )
+        );
+        return snap.docs
+          .map((d) => d.data() as StatusViewRecord)
+          .sort((a, b) => b.viewedAtMs - a.viewedAtMs);
+      } catch {
+        return [];
+      }
+    },
+    [account]
+  );
+
+  const handleCreateChannel = useCallback(
+    async (payload: { name: string; description: string; avatar: string }): Promise<Channel> => {
+      if (!account) throw new Error('Not signed in');
+      const channelId = generateId('ch');
+      const now = Date.now();
+      const ch: Channel = {
+        channelId,
+        ownerId: account.uid,
+        ownerName: account.displayName.slice(0, 80) || 'Admin',
+        name: payload.name.slice(0, 80),
+        description: payload.description.slice(0, 300),
+        avatar: payload.avatar.slice(0, 50000),
+        followerCount: 1,
+        lastPostText: 'Channel created',
+        lastPostAtMs: now,
+      };
+      await setDoc(doc(db, 'channels', channelId), {
+        ...ch,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'channels', channelId, 'followers', account.uid), {
+        followerId: account.uid,
+        channelId,
+        channelOwnerId: account.uid,
+        followerName: account.displayName.slice(0, 80) || 'Admin',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      setFollowedChannelIds((prev) => new Set(prev).add(channelId));
+      return ch;
+    },
+    [account]
+  );
+
+  const handleToggleFollowChannel = useCallback(
+    async (channel: Channel, currentlyFollowing: boolean) => {
+      if (!account) return;
+      const followerRef = doc(db, 'channels', channel.channelId, 'followers', account.uid);
+      const channelRef = doc(db, 'channels', channel.channelId);
+      if (currentlyFollowing) {
+        await deleteDoc(followerRef);
+        await updateDoc(channelRef, {
+          followerCount: Math.max(0, channel.followerCount - 1),
+          updatedAt: serverTimestamp(),
+        });
+        setFollowedChannelIds((prev) => {
+          const next = new Set(prev);
+          next.delete(channel.channelId);
+          return next;
+        });
+      } else {
+        await setDoc(followerRef, {
+          followerId: account.uid,
+          channelId: channel.channelId,
+          channelOwnerId: channel.ownerId,
+          followerName: account.displayName.slice(0, 80) || 'Follower',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        await updateDoc(channelRef, {
+          followerCount: channel.followerCount + 1,
+          updatedAt: serverTimestamp(),
+        });
+        setFollowedChannelIds((prev) => new Set(prev).add(channel.channelId));
+      }
+    },
+    [account]
+  );
+
+  const handleFetchChannelPosts = useCallback(
+    async (channelId: string): Promise<ChannelPost[]> => {
+      try {
+        const snap = await getDocs(collection(db, 'channels', channelId, 'posts'));
+        return snap.docs
+          .map((d) => d.data() as ChannelPost)
+          .sort((a, b) => a.createdAtMs - b.createdAtMs);
+      } catch {
+        return [];
+      }
+    },
+    []
+  );
+
+  const handleCreateChannelPost = useCallback(
+    async (
+      channel: Channel,
+      payload: { type: 'text' | 'image' | 'video'; text: string; mediaUrl: string }
+    ): Promise<ChannelPost> => {
+      if (!account) throw new Error('Not signed in');
+      const postId = generateId('cpost');
+      const now = Date.now();
+      const post: ChannelPost = {
+        postId,
+        channelId: channel.channelId,
+        ownerId: account.uid,
+        authorName: account.displayName.slice(0, 80) || channel.name,
+        type: payload.type,
+        text: payload.text.slice(0, 2000),
+        mediaUrl: payload.mediaUrl.slice(0, 800000),
+        reactionCount: 0,
+        createdAtMs: now,
+      };
+      await setDoc(doc(db, 'channels', channel.channelId, 'posts', postId), {
+        ...post,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await updateDoc(doc(db, 'channels', channel.channelId), {
+        lastPostText: (payload.text || `${payload.type} update`).slice(0, 300),
+        lastPostAtMs: now,
+        updatedAt: serverTimestamp(),
+      });
+      return post;
+    },
+    [account]
+  );
+
+  const handleDeleteChannelPost = useCallback(
+    async (channelId: string, postId: string) => {
+      await deleteDoc(doc(db, 'channels', channelId, 'posts', postId));
+    },
+    []
+  );
+
+  const handleReactChannelPost = useCallback(
+    async (channelId: string, post: ChannelPost, delta: 1 | -1) => {
+      await updateDoc(doc(db, 'channels', channelId, 'posts', post.postId), {
+        reactionCount: Math.max(0, post.reactionCount + delta),
+        updatedAt: serverTimestamp(),
+      });
+    },
+    []
+  );
+
+  const handleCreateCommunity = useCallback(
+    async (payload: { name: string; description: string; avatar: string }): Promise<Community> => {
+      if (!account) throw new Error('Not signed in');
+      const communityId = generateId('comm');
+      const announcementChatId = generateId('comm_ann');
+      const now = Date.now();
+
+      const announcementChat: ChatThread = {
+        chatId: announcementChatId,
+        ownerId: account.uid,
+        type: 'community',
+        title: `${payload.name.slice(0, 75)} · Announcements`,
+        subtitle: payload.description.slice(0, 140),
+        avatar: payload.avatar.slice(0, 50000),
+        participantIds: [account.uid],
+        participantNames: [account.displayName],
+        pinnedBy: [],
+        archivedBy: [],
+        mutedBy: [],
+        lastMessageText: `Welcome to ${payload.name} Announcements!`,
+        lastMessageSenderId: account.uid,
+        lastMessageStatus: 'read',
+        unreadCount: 0,
+        disappearingMode: 'off',
+        lastMessageAtMs: now,
+      };
+
+      const communityDoc: Community = {
+        communityId,
+        ownerId: account.uid,
+        ownerName: account.displayName.slice(0, 80) || 'Admin',
+        name: payload.name.slice(0, 80),
+        description: payload.description.slice(0, 300),
+        avatar: payload.avatar.slice(0, 50000),
+        announcementChatId,
+        groupChatIds: [],
+        memberIds: [account.uid],
+        createdAtMs: now,
+      };
+
+      await setDoc(doc(db, 'chats', announcementChatId), {
+        ...announcementChat,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'communities', communityId), {
+        ...communityDoc,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return communityDoc;
+    },
+    [account]
+  );
+
+  const handleJoinCommunity = useCallback(
+    async (community: Community) => {
+      if (!account) return;
+      if (!community.memberIds.includes(account.uid)) {
+        await updateDoc(doc(db, 'communities', community.communityId), {
+          memberIds: [...community.memberIds, account.uid].slice(0, 50),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const annRef = doc(db, 'chats', community.announcementChatId);
+      const annSnap = await getDoc(annRef);
+      if (annSnap.exists()) {
+        const annData = annSnap.data() as ChatThread;
+        if (!annData.participantIds.includes(account.uid)) {
+          await updateDoc(annRef, {
+            participantIds: [...annData.participantIds, account.uid].slice(0, 25),
+            participantNames: [...annData.participantNames, account.displayName].slice(0, 25),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    },
+    [account]
+  );
+
+  const handleAddGroupToCommunity = useCallback(
+    async (
+      community: Community,
+      payload: { title: string; subtitle: string }
+    ) => {
+      if (!account) return;
+      const groupChatId = generateId('cgrp');
+      const now = Date.now();
+      const groupChat: ChatThread = {
+        chatId: groupChatId,
+        ownerId: account.uid,
+        type: 'community',
+        title: payload.title.slice(0, 100),
+        subtitle: payload.subtitle.slice(0, 140) || `Part of ${community.name}`,
+        avatar: community.avatar.slice(0, 50000),
+        participantIds: [account.uid],
+        participantNames: [account.displayName],
+        pinnedBy: [],
+        archivedBy: [],
+        mutedBy: [],
+        lastMessageText: `${account.displayName} added group "${payload.title}"`,
+        lastMessageSenderId: account.uid,
+        lastMessageStatus: 'read',
+        unreadCount: 0,
+        disappearingMode: 'off',
+        lastMessageAtMs: now,
+      };
+      await setDoc(doc(db, 'chats', groupChatId), {
+        ...groupChat,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await updateDoc(doc(db, 'communities', community.communityId), {
+        groupChatIds: [...community.groupChatIds, groupChatId].slice(0, 20),
+        updatedAt: serverTimestamp(),
+      });
+    },
+    [account]
+  );
+
+  const knownPeerIds = useMemo(() => {
+    const ids = new Set<string>();
+    chats.forEach((c) => {
+      c.participantIds.forEach((pid) => {
+        if (pid !== MINGLE_ASSISTANT_ID && pid !== account?.uid) {
+          ids.add(pid);
+        }
+      });
+    });
+    return Array.from(ids);
+  }, [chats, account?.uid]);
+
   const activeCall = useMemo(
     () =>
       calls.find((c) => c.status === 'ringing' || c.status === 'connected') ||
@@ -862,7 +1460,10 @@ export default function App() {
       const msgs = messagesByChat[ch.chatId] || [];
       msgs.forEach((m) => {
         if (m.starredBy.includes(account.uid) && !m.isDeletedForEveryone) {
-          out.push({ chatTitle: ch.title, message: m });
+          out.push({
+            chatTitle: getResolvedChatTitle(ch, account.uid),
+            message: m,
+          });
         }
       });
     });
@@ -933,9 +1534,13 @@ export default function App() {
   }
 
   if (!account.onboarded) {
+    const cleanOnboardingAccount =
+      account.phone === '+91 98765 43210'
+        ? { ...account, phone: '' }
+        : account;
     return (
       <OnboardingProfileScreen
-        account={account}
+        account={cleanOnboardingAccount}
         onSaveProfile={handleCompleteOnboarding}
       />
     );
@@ -952,6 +1557,7 @@ export default function App() {
             [
               { id: 'chats', label: 'Chats', icon: MessageCircle, badge: totalUnreadChats },
               { id: 'updates', label: 'Updates', icon: CircleDot, badge: 0 },
+              { id: 'communities', label: 'Communities', icon: Users, badge: 0 },
               { id: 'calls', label: 'Calls', icon: Phone, badge: 0 },
             ] as const
           ).map((item) => {
@@ -1053,6 +1659,7 @@ export default function App() {
           <SettingsView
             account={account}
             starredMessages={starredMessages}
+            bugReports={bugReports}
             totalMessagesCount={totalMessagesCount}
             callsCount={calls.length}
             autoSpeak={autoSpeak}
@@ -1067,6 +1674,7 @@ export default function App() {
               if (activeTab === 'settings') setActiveTab('chats');
             }}
             onUpdateAccount={handleUpdateAccount}
+            onSubmitBugReport={handleSubmitBugReport}
             onOpenChat={(cid) => {
               setActiveTab('chats');
               handleSelectChat(cid);
@@ -1085,6 +1693,8 @@ export default function App() {
             typingChatIds={typingChatIds}
             statusAuthorSet={statusAuthorSet}
             onSelectChat={handleSelectChat}
+            onOpenNewChat={() => setNewChatModalMode('direct')}
+            onOpenNewGroup={() => setNewChatModalMode('group')}
             onOpenSettings={() => setSettingsSection('main')}
             onOpenStarred={() => setSettingsSection('starred')}
             onOpenLinkedDevices={() => setSettingsSection('devices')}
@@ -1100,11 +1710,16 @@ export default function App() {
           <UpdatesTab
             currentUser={account}
             statuses={statuses}
+            channels={channels}
+            followedChannelIds={followedChannelIds}
             openComposerTrigger={openStatusComposer}
             onCloseComposerTrigger={() => setOpenStatusComposer(false)}
             onCreateStatus={async ({ type, text, bgColor, mediaUrl }) => {
               const statusId = generateId('st');
               const now = Date.now();
+              const visibleToIds = Array.from(
+                new Set([account.uid, ...knownPeerIds])
+              ).slice(0, 50);
               try {
                 await setDoc(doc(db, 'statuses', statusId), {
                   statusId,
@@ -1112,7 +1727,7 @@ export default function App() {
                   authorDisplayId: account.uid,
                   authorName: account.displayName,
                   authorAvatar: account.photoURL,
-                  visibleToIds: [account.uid],
+                  visibleToIds,
                   type,
                   text: text.slice(0, 400),
                   bgColor,
@@ -1127,17 +1742,39 @@ export default function App() {
               }
             }}
             onMarkStatusViewed={async (status) => {
-              if (status.viewerIds.includes(account.uid)) return;
-              try {
-                await updateDoc(doc(db, 'statuses', status.statusId), {
-                  viewerIds: [...status.viewerIds, account.uid].slice(0, 50),
-                  updatedAt: serverTimestamp(),
-                });
-              } catch {
-                // Ignore
+              if (!status.viewerIds.includes(account.uid)) {
+                try {
+                  await updateDoc(doc(db, 'statuses', status.statusId), {
+                    viewerIds: [...status.viewerIds, account.uid].slice(0, 50),
+                    updatedAt: serverTimestamp(),
+                  });
+                } catch {
+                  // Ignore
+                }
+              }
+              if (status.ownerId !== account.uid) {
+                try {
+                  await setDoc(
+                    doc(db, 'statuses', status.statusId, 'views', account.uid),
+                    {
+                      viewerId: account.uid,
+                      statusId: status.statusId,
+                      statusOwnerId: status.ownerId,
+                      viewerName: account.displayName.slice(0, 80) || 'Viewer',
+                      viewerAvatar: account.photoURL.slice(0, 50000),
+                      viewedAtMs: Date.now(),
+                      createdAt: serverTimestamp(),
+                      updatedAt: serverTimestamp(),
+                    }
+                  );
+                } catch {
+                  // Ignore duplicate view write errors
+                }
               }
             }}
+            onFetchStatusViews={handleFetchStatusViews}
             onDeleteStatus={async (status) => {
+              if (status.ownerId !== account.uid) return;
               try {
                 await deleteDoc(doc(db, 'statuses', status.statusId));
               } catch (err) {
@@ -1147,6 +1784,25 @@ export default function App() {
                   `statuses/${status.statusId}`
                 );
               }
+            }}
+            onCreateChannel={handleCreateChannel}
+            onToggleFollowChannel={handleToggleFollowChannel}
+            onFetchChannelPosts={handleFetchChannelPosts}
+            onCreateChannelPost={handleCreateChannelPost}
+            onDeleteChannelPost={handleDeleteChannelPost}
+            onReactChannelPost={handleReactChannelPost}
+          />
+        ) : activeTab === 'communities' ? (
+          <CommunitiesTab
+            currentUser={account}
+            communities={communities}
+            chats={chats}
+            onCreateCommunity={handleCreateCommunity}
+            onJoinCommunity={handleJoinCommunity}
+            onAddGroupToCommunity={handleAddGroupToCommunity}
+            onOpenChat={(cid) => {
+              setActiveTab('chats');
+              handleSelectChat(cid);
             }}
           />
         ) : (
@@ -1164,11 +1820,12 @@ export default function App() {
 
         {/* Mobile Bottom Tab Bar */}
         {!showMobileChat && settingsSection === null && (
-          <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 min-h-[64px] pb-safe bg-white/95 dark:bg-[#111B21]/95 backdrop-blur-md border-t border-black/10 dark:border-white/10 grid grid-cols-4 items-center">
+          <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 min-h-[64px] pb-safe bg-white/95 dark:bg-[#111B21]/95 backdrop-blur-md border-t border-black/10 dark:border-white/10 grid grid-cols-5 items-center">
             {(
               [
                 { id: 'chats', label: 'Chats', icon: MessageCircle, badge: totalUnreadChats },
                 { id: 'updates', label: 'Updates', icon: CircleDot, badge: 0 },
+                { id: 'communities', label: 'Communities', icon: Users, badge: 0 },
                 { id: 'calls', label: 'Calls', icon: Phone, badge: 0 },
                 { id: 'settings', label: 'Settings', icon: Settings, badge: 0 },
               ] as const
@@ -1185,10 +1842,10 @@ export default function App() {
                     }
                     setActiveTab(tab.id);
                   }}
-                  className="flex flex-col items-center justify-center py-2 gap-1 cursor-pointer"
+                  className="flex flex-col items-center justify-center py-2 gap-1 cursor-pointer min-w-0"
                 >
                   <div
-                    className={`relative px-4 py-1 rounded-full transition-colors ${
+                    className={`relative px-3 py-1 rounded-full transition-colors ${
                       active
                         ? 'bg-[#D9FDD3] dark:bg-[#00A884]/25 text-[#008069] dark:text-[#25D366]'
                         : 'text-[#54656F] dark:text-[#AEBAC1]'
@@ -1196,13 +1853,13 @@ export default function App() {
                   >
                     <Icon className="w-5 h-5" />
                     {tab.badge > 0 && (
-                      <span className="absolute -top-0.5 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#25D366] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                      <span className="absolute -top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#25D366] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
                         {tab.badge}
                       </span>
                     )}
                   </div>
                   <span
-                    className={`text-[11px] font-medium ${
+                    className={`text-[10px] font-medium truncate max-w-full px-0.5 ${
                       active
                         ? 'text-[#111B21] dark:text-[#E9EDEF] font-semibold'
                         : 'text-[#54656F] dark:text-[#8696A0]'
@@ -1307,10 +1964,24 @@ export default function App() {
 
       {showChatInfo && activeChat && (
         <ChatInfoModal
+          currentUid={account.uid}
           chat={activeChat}
           onClose={() => setShowChatInfo(false)}
           onStartCall={(callType) => handleCallAssistant(callType)}
           onClearChat={() => handleClearChat(activeChat)}
+          onLookupUser={handleLookupUser}
+          onAddGroupMember={handleAddGroupMember}
+        />
+      )}
+
+      {newChatModalMode !== null && (
+        <NewChatModal
+          currentUser={account}
+          initialMode={newChatModalMode}
+          onClose={() => setNewChatModalMode(null)}
+          onLookupUser={handleLookupUser}
+          onStartDirectChat={handleStartDirectChat}
+          onCreateGroup={handleCreateGroup}
         />
       )}
 

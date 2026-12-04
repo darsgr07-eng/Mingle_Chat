@@ -1,11 +1,7 @@
 import {
-  collection,
-  deleteDoc,
   doc,
-  getDocs,
   serverTimestamp,
   setDoc,
-  writeBatch,
 } from 'firebase/firestore';
 import { db, generateId, handleFirestoreError, OperationType } from './firebase';
 import type { ChatMessage, ChatThread, ContactEntry, StatusUpdate } from '../types/whatsapp';
@@ -100,37 +96,125 @@ export async function compressImageToDataUrl(
   });
 }
 
+export function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read file.'));
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function compressVideoToDataUrl(
+  file: File,
+  maxDataUrlLength = 760000
+): Promise<string> {
+  // If already small enough (Base64 is ~1.34x binary size), store directly with full audio
+  if (file.size <= 540000) {
+    const direct = await readFileAsDataUrl(file);
+    if (direct.length <= maxDataUrlLength) {
+      return direct;
+    }
+  }
+
+  // Otherwise try lightweight canvas re-encode up to 12 seconds
+  if (typeof MediaRecorder === 'undefined') {
+    throw new Error('Video is too large. Please pick a short clip under 500 KB.');
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const video = document.createElement('video');
+    video.src = objectUrl;
+    video.muted = true;
+    video.playsInline = true;
+
+    await new Promise<void>((resolve, reject) => {
+      video.onloadedmetadata = () => resolve();
+      video.onerror = () => reject(new Error('Unsupported video format.'));
+    });
+
+    const maxDim = 420;
+    const scale = Math.min(1, maxDim / Math.max(video.videoWidth || 420, video.videoHeight || 420));
+    const width = Math.max(2, Math.round((video.videoWidth || 420) * scale));
+    const height = Math.max(2, Math.round((video.videoHeight || 420) * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Video canvas unavailable.');
+
+    const stream = canvas.captureStream(15);
+    const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
+      ? 'video/webm;codecs=vp8'
+      : 'video/webm';
+    const recorder = new MediaRecorder(stream, {
+      mimeType,
+      videoBitsPerSecond: 220000,
+    });
+    const chunks: Blob[] = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data.size > 0) chunks.push(e.data);
+    };
+
+    const maxMs = Math.min(10000, Math.max(1500, (video.duration || 8) * 1000));
+    let rafId = 0;
+
+    const stopped = new Promise<Blob>((resolve) => {
+      recorder.onstop = () => {
+        cancelAnimationFrame(rafId);
+        resolve(new Blob(chunks, { type: mimeType }));
+      };
+    });
+
+    const drawLoop = () => {
+      if (!video.paused && !video.ended) {
+        ctx.drawImage(video, 0, 0, width, height);
+        rafId = requestAnimationFrame(drawLoop);
+      }
+    };
+
+    recorder.start(250);
+    await video.play();
+    drawLoop();
+
+    await new Promise<void>((resolve) => {
+      const timer = window.setTimeout(() => resolve(), maxMs);
+      video.onended = () => {
+        window.clearTimeout(timer);
+        resolve();
+      };
+    });
+
+    video.pause();
+    if (recorder.state !== 'inactive') {
+      recorder.stop();
+    }
+
+    const blob = await stopped;
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onerror = () => reject(new Error('Failed to encode compressed video.'));
+      fr.onload = () => resolve(String(fr.result));
+      fr.readAsDataURL(blob);
+    });
+
+    if (dataUrl.length > maxDataUrlLength) {
+      throw new Error('Video is too large even after compression. Please use a shorter clip.');
+    }
+    return dataUrl;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export async function ensureMingleAssistantWorkspace(
   uid: string,
   userName: string,
   existingChats: ChatThread[],
-  existingContacts: ContactEntry[]
+  _existingContacts: ContactEntry[]
 ): Promise<string> {
-  // Remove legacy sample contacts if any exist
-  for (const c of existingContacts) {
-    try {
-      await deleteDoc(doc(db, 'users', uid, 'contacts', c.contactId));
-    } catch {
-      // Ignore cleanup errors
-    }
-  }
-
-  // Remove legacy sample multi-contact chats if any exist
-  const legacyChats = existingChats.filter(
-    (ch) => !ch.participantIds.includes(MINGLE_ASSISTANT_ID)
-  );
-  for (const ch of legacyChats) {
-    try {
-      const msgSnap = await getDocs(collection(db, 'chats', ch.chatId, 'messages'));
-      const batch = writeBatch(db);
-      msgSnap.docs.forEach((d) => batch.delete(d.ref));
-      batch.delete(doc(db, 'chats', ch.chatId));
-      await batch.commit();
-    } catch {
-      // Ignore cleanup errors
-    }
-  }
-
   const existingAssistantChat = existingChats.find((ch) =>
     ch.participantIds.includes(MINGLE_ASSISTANT_ID)
   );
@@ -227,6 +311,16 @@ export async function seedInitialWorkspace(
   }
 
   return chatId;
+}
+
+export function getResolvedChatTitle(chat: ChatThread, currentUid: string): string {
+  if (chat.type === 'direct') {
+    const otherIdx = chat.participantIds.findIndex((id) => id !== currentUid);
+    if (otherIdx !== -1 && chat.participantNames[otherIdx]) {
+      return chat.participantNames[otherIdx];
+    }
+  }
+  return chat.title;
 }
 
 export function formatShortTime(ms: number): string {

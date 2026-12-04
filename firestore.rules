@@ -242,11 +242,141 @@ service cloud.firestore {
       && data.visibleToIds.size() >= 1
       && data.visibleToIds.size() <= 50
       && data.visibleToIds[0] is string
-      && data.type in ['text', 'image']
+      && data.type in ['text', 'image', 'video']
       && isStringBounded(data.text, 0, 400)
       && isStringBounded(data.bgColor, 1, 32)
-      && isStringBounded(data.mediaUrl, 0, 200000)
+      && isStringBounded(data.mediaUrl, 0, 800000)
       && isBoundedStringList(data.viewerIds, 50)
+      && data.createdAtMs is number
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidStatusView(data) {
+      return data.keys().hasAll([
+        'viewerId', 'statusId', 'statusOwnerId', 'viewerName', 'viewerAvatar',
+        'viewedAtMs', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'viewerId', 'statusId', 'statusOwnerId', 'viewerName', 'viewerAvatar',
+        'viewedAtMs', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.viewerId)
+      && isValidId(data.statusId)
+      && isValidId(data.statusOwnerId)
+      && isStringBounded(data.viewerName, 1, 80)
+      && isStringBounded(data.viewerAvatar, 0, 50000)
+      && data.viewedAtMs is number
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidChannel(data) {
+      return data.keys().hasAll([
+        'channelId', 'ownerId', 'ownerName', 'name', 'description',
+        'avatar', 'followerCount', 'lastPostText', 'lastPostAtMs', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'channelId', 'ownerId', 'ownerName', 'name', 'description',
+        'avatar', 'followerCount', 'lastPostText', 'lastPostAtMs', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.channelId)
+      && isValidId(data.ownerId)
+      && isStringBounded(data.ownerName, 1, 80)
+      && isStringBounded(data.name, 1, 80)
+      && isStringBounded(data.description, 0, 300)
+      && isStringBounded(data.avatar, 0, 50000)
+      && data.followerCount is number
+      && data.followerCount >= 0
+      && data.followerCount <= 10000000
+      && isStringBounded(data.lastPostText, 0, 300)
+      && data.lastPostAtMs is number
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidChannelFollower(data) {
+      return data.keys().hasAll([
+        'followerId', 'channelId', 'channelOwnerId', 'followerName', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'followerId', 'channelId', 'channelOwnerId', 'followerName', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.followerId)
+      && isValidId(data.channelId)
+      && isValidId(data.channelOwnerId)
+      && isStringBounded(data.followerName, 1, 80)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidChannelPost(data) {
+      return data.keys().hasAll([
+        'postId', 'channelId', 'ownerId', 'authorName', 'type',
+        'text', 'mediaUrl', 'reactionCount', 'createdAtMs', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'postId', 'channelId', 'ownerId', 'authorName', 'type',
+        'text', 'mediaUrl', 'reactionCount', 'createdAtMs', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.postId)
+      && isValidId(data.channelId)
+      && isValidId(data.ownerId)
+      && isStringBounded(data.authorName, 1, 80)
+      && data.type in ['text', 'image', 'video']
+      && isStringBounded(data.text, 0, 2000)
+      && isStringBounded(data.mediaUrl, 0, 800000)
+      && data.reactionCount is number
+      && data.reactionCount >= 0
+      && data.reactionCount <= 10000000
+      && data.createdAtMs is number
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidCommunity(data) {
+      return data.keys().hasAll([
+        'communityId', 'ownerId', 'ownerName', 'name', 'description',
+        'avatar', 'announcementChatId', 'groupChatIds', 'memberIds',
+        'createdAtMs', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'communityId', 'ownerId', 'ownerName', 'name', 'description',
+        'avatar', 'announcementChatId', 'groupChatIds', 'memberIds',
+        'createdAtMs', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.communityId)
+      && isValidId(data.ownerId)
+      && isStringBounded(data.ownerName, 1, 80)
+      && isStringBounded(data.name, 1, 80)
+      && isStringBounded(data.description, 0, 300)
+      && isStringBounded(data.avatar, 0, 50000)
+      && isValidId(data.announcementChatId)
+      && isBoundedStringList(data.groupChatIds, 20)
+      && data.memberIds is list
+      && data.memberIds.size() >= 1
+      && data.memberIds.size() <= 50
+      && data.memberIds[0] is string
+      && data.createdAtMs is number
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidBugReport(data) {
+      return data.keys().hasAll([
+        'reportId', 'ownerId', 'reporterName', 'reporterEmail', 'category',
+        'title', 'description', 'deviceInfo', 'screenshotUrl', 'status',
+        'createdAtMs', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'reportId', 'ownerId', 'reporterName', 'reporterEmail', 'category',
+        'title', 'description', 'deviceInfo', 'screenshotUrl', 'status',
+        'createdAtMs', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.reportId)
+      && isValidId(data.ownerId)
+      && isStringBounded(data.reporterName, 1, 80)
+      && isStringBounded(data.reporterEmail, 3, 200)
+      && isStringBounded(data.category, 1, 60)
+      && isStringBounded(data.title, 1, 120)
+      && isStringBounded(data.description, 1, 1500)
+      && isStringBounded(data.deviceInfo, 0, 300)
+      && isStringBounded(data.screenshotUrl, 0, 250000)
+      && data.status in ['open', 'resolved']
       && data.createdAtMs is number
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
@@ -311,7 +441,7 @@ service cloud.firestore {
       }
     }
 
-    // 3. Exact-key User Lookup (No list queries allowed)
+    // 3. Exact-key User Lookup & Unique Phone Registry (No list queries allowed)
     match /userLookup/{lookupId} {
       allow get: if isValidId(lookupId) && isVerifiedUser();
       allow list: if false;
@@ -334,14 +464,16 @@ service cloud.firestore {
           'displayName', 'about', 'photoURL', 'updatedAt'
         ]);
 
-      allow delete: if false;
+      allow delete: if isValidId(lookupId)
+        && isVerifiedUser()
+        && existing().uid == request.auth.uid;
     }
 
-    // 4. Chats
+    // 4. Chats (Direct, Group, Community)
     match /chats/{chatId} {
       allow get: if isValidId(chatId)
         && isVerifiedUser()
-        && request.auth.uid in existing().participantIds;
+        && (request.auth.uid in existing().participantIds || existing().type == 'community');
 
       allow list: if isVerifiedUser()
         && request.auth.uid in existing().participantIds;
@@ -357,30 +489,45 @@ service cloud.firestore {
 
       allow update: if isValidId(chatId)
         && isVerifiedUser()
-        && request.auth.uid in existing().participantIds
         && isValidChatThread(incoming())
         && incoming().chatId == existing().chatId
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action: Update last message metadata
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'lastMessageText', 'lastMessageSenderId', 'lastMessageStatus',
-            'unreadCount', 'lastMessageAtMs', 'updatedAt'
-          ])
+          (
+            request.auth.uid in existing().participantIds && (
+              // Action: Update last message metadata
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'lastMessageText', 'lastMessageSenderId', 'lastMessageStatus',
+                'unreadCount', 'lastMessageAtMs', 'updatedAt'
+              ])
+              ||
+              // Action: Update pin, archive, mute, unread count, or disappearing timer
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'pinnedBy', 'archivedBy', 'mutedBy', 'unreadCount', 'disappearingMode', 'updatedAt'
+              ])
+              ||
+              // Action: Group/Community owner edits title/subtitle/avatar/participants
+              (existing().ownerId == request.auth.uid
+                && request.auth.uid in incoming().participantIds
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'title', 'subtitle', 'avatar', 'participantIds', 'participantNames', 'updatedAt'
+                ]))
+            )
+          )
           ||
-          // Action: Update pin, archive, mute, unread count, or disappearing timer
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'pinnedBy', 'archivedBy', 'mutedBy', 'unreadCount', 'disappearingMode', 'updatedAt'
-          ])
-          ||
-          // Action: Group owner edits title/subtitle/avatar/participants
-          (existing().ownerId == request.auth.uid
+          // Action: Join community-linked chat thread (self-join only)
+          (
+            existing().type == 'community'
             && request.auth.uid in incoming().participantIds
+            && !(request.auth.uid in existing().participantIds)
+            && incoming().participantIds.hasAll(existing().participantIds)
+            && incoming().participantIds.size() == existing().participantIds.size() + 1
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'subtitle', 'avatar', 'participantIds', 'participantNames', 'updatedAt'
-            ]))
+              'participantIds', 'participantNames', 'updatedAt'
+            ])
+          )
         );
 
       allow delete: if isValidId(chatId)
@@ -483,7 +630,7 @@ service cloud.firestore {
         && (existing().callerId == request.auth.uid || existing().calleeId == request.auth.uid);
     }
 
-    // 7. Status Updates
+    // 7. Status Updates & Owner-Only Views
     match /statuses/{statusId} {
       allow get: if isValidId(statusId)
         && isVerifiedUser()
@@ -516,6 +663,216 @@ service cloud.firestore {
       allow delete: if isValidId(statusId)
         && isVerifiedUser()
         && existing().ownerId == request.auth.uid;
+
+      // View receipts: readable strictly by status owner
+      match /views/{viewerId} {
+        allow get: if isValidId(statusId) && isValidId(viewerId)
+          && isVerifiedUser()
+          && existing().statusOwnerId == request.auth.uid;
+
+        allow list: if isVerifiedUser()
+          && existing().statusOwnerId == request.auth.uid;
+
+        allow create: if isValidId(statusId) && isValidId(viewerId)
+          && isOwner(viewerId)
+          && isValidStatusView(incoming())
+          && incoming().viewerId == viewerId
+          && incoming().statusId == statusId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/statuses/$(statusId))
+          && get(/databases/$(database)/documents/statuses/$(statusId)).data.ownerId == incoming().statusOwnerId
+          && (get(/databases/$(database)/documents/statuses/$(statusId)).data.ownerId == request.auth.uid
+              || request.auth.uid in get(/databases/$(database)/documents/statuses/$(statusId)).data.visibleToIds);
+
+        allow update: if isValidId(statusId) && isValidId(viewerId)
+          && isOwner(viewerId)
+          && isValidStatusView(incoming())
+          && incoming().viewerId == existing().viewerId
+          && incoming().statusId == existing().statusId
+          && incoming().statusOwnerId == existing().statusOwnerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'viewerName', 'viewerAvatar', 'viewedAtMs', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(statusId) && isValidId(viewerId)
+          && isVerifiedUser()
+          && existing().statusOwnerId == request.auth.uid;
+      }
+    }
+
+    // 8. Channels, Followers & Admin Posts
+    match /channels/{channelId} {
+      allow get: if isValidId(channelId) && isVerifiedUser();
+      allow list: if isVerifiedUser();
+
+      allow create: if isValidId(channelId)
+        && isVerifiedUser()
+        && isValidChannel(incoming())
+        && incoming().channelId == channelId
+        && incoming().ownerId == request.auth.uid
+        && incoming().followerCount == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(channelId)
+        && isVerifiedUser()
+        && isValidChannel(incoming())
+        && incoming().channelId == existing().channelId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Channel Admin edits details or updates lastPost summary
+          (existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'description', 'avatar', 'lastPostText', 'lastPostAtMs', 'updatedAt'
+            ]))
+          ||
+          // Tier 2: Any verified user updates follower count by +1 / -1
+          (incoming().diff(existing()).affectedKeys().hasOnly(['followerCount', 'updatedAt'])
+            && (incoming().followerCount == existing().followerCount + 1
+                || incoming().followerCount == existing().followerCount - 1))
+        );
+
+      allow delete: if isValidId(channelId)
+        && isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+
+      match /followers/{followerId} {
+        allow get: if isValidId(channelId) && isValidId(followerId)
+          && isVerifiedUser()
+          && (followerId == request.auth.uid || existing().channelOwnerId == request.auth.uid);
+
+        allow list: if isVerifiedUser()
+          && (existing().followerId == request.auth.uid || existing().channelOwnerId == request.auth.uid);
+
+        allow create: if isValidId(channelId) && isValidId(followerId)
+          && isOwner(followerId)
+          && isValidChannelFollower(incoming())
+          && incoming().followerId == followerId
+          && incoming().channelId == channelId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/channels/$(channelId))
+          && get(/databases/$(database)/documents/channels/$(channelId)).data.ownerId == incoming().channelOwnerId;
+
+        allow update: if false;
+
+        allow delete: if isValidId(channelId) && isValidId(followerId)
+          && (isOwner(followerId) || existing().channelOwnerId == request.auth.uid);
+      }
+
+      match /posts/{postId} {
+        allow get: if isValidId(channelId) && isValidId(postId) && isVerifiedUser();
+        allow list: if isVerifiedUser();
+
+        allow create: if isValidId(channelId) && isValidId(postId)
+          && isVerifiedUser()
+          && isValidChannelPost(incoming())
+          && incoming().postId == postId
+          && incoming().channelId == channelId
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/channels/$(channelId))
+          && get(/databases/$(database)/documents/channels/$(channelId)).data.ownerId == request.auth.uid;
+
+        allow update: if isValidId(channelId) && isValidId(postId)
+          && isVerifiedUser()
+          && isValidChannelPost(incoming())
+          && incoming().postId == existing().postId
+          && incoming().channelId == existing().channelId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (existing().ownerId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedAt']))
+            ||
+            (incoming().diff(existing()).affectedKeys().hasOnly(['reactionCount', 'updatedAt'])
+              && (incoming().reactionCount == existing().reactionCount + 1
+                  || incoming().reactionCount == existing().reactionCount - 1))
+          );
+
+        allow delete: if isValidId(channelId) && isValidId(postId)
+          && isVerifiedUser()
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+
+    // 9. Communities (WhatsApp-style)
+    match /communities/{communityId} {
+      allow get: if isValidId(communityId) && isVerifiedUser();
+      allow list: if isVerifiedUser();
+
+      allow create: if isValidId(communityId)
+        && isVerifiedUser()
+        && isValidCommunity(incoming())
+        && incoming().communityId == communityId
+        && incoming().ownerId == request.auth.uid
+        && request.auth.uid in incoming().memberIds
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(communityId)
+        && isVerifiedUser()
+        && isValidCommunity(incoming())
+        && incoming().communityId == existing().communityId
+        && incoming().ownerId == existing().ownerId
+        && incoming().announcementChatId == existing().announcementChatId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Community Admin manages details, groups, or members
+          (existing().ownerId == request.auth.uid
+            && request.auth.uid in incoming().memberIds
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'description', 'avatar', 'groupChatIds', 'memberIds', 'updatedAt'
+            ]))
+          ||
+          // Tier 2: Verified user joins or leaves community (self only, owner remains)
+          (incoming().diff(existing()).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
+            && existing().ownerId in incoming().memberIds
+            && (
+              (request.auth.uid in incoming().memberIds
+                && !(request.auth.uid in existing().memberIds)
+                && incoming().memberIds.hasAll(existing().memberIds)
+                && incoming().memberIds.size() == existing().memberIds.size() + 1)
+              ||
+              (!(request.auth.uid in incoming().memberIds)
+                && request.auth.uid in existing().memberIds
+                && existing().memberIds.hasAll(incoming().memberIds)
+                && incoming().memberIds.size() == existing().memberIds.size() - 1)
+            ))
+        );
+
+      allow delete: if isValidId(communityId)
+        && isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // 10. Bug Reports (Owner-Isolated)
+    match /bugReports/{reportId} {
+      allow get: if isValidId(reportId)
+        && isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isValidId(reportId)
+        && isVerifiedUser()
+        && isValidBugReport(incoming())
+        && incoming().reportId == reportId
+        && incoming().ownerId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update, delete: if false;
     }
   }
 }

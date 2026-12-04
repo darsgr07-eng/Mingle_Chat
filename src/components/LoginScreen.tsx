@@ -11,6 +11,11 @@ import {
 } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { QrCodeModal, type MingleQrPayload } from './QrCodeModal';
+import {
+  extractIndianTenDigits,
+  formatIndianPhone,
+  isValidIndianTenDigits,
+} from '../lib/firebase';
 import { ABOUT_PRESETS, compressImageToDataUrl } from '../lib/seedData';
 import type { UserAccount } from '../types/whatsapp';
 
@@ -188,10 +193,15 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
   onSaveProfile,
 }) => {
   const [displayName, setDisplayName] = useState(account.displayName || '');
-  const [phone, setPhone] = useState(account.phone || '+91 98765 43210');
-  const [about, setAbout] = useState(account.about || 'Hey there! I am using MingleWaveChat.');
+  const [phoneDigits, setPhoneDigits] = useState(() =>
+    extractIndianTenDigits(account.phone || '')
+  );
+  const [about, setAbout] = useState(
+    account.about || 'Hey there! I am using MingleWaveChat.'
+  );
   const [photoURL, setPhotoURL] = useState(account.photoURL || '');
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -206,15 +216,27 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError('');
     if (!displayName.trim() || saving) return;
+    if (!isValidIndianTenDigits(phoneDigits)) {
+      setFormError('Please enter an exact 10-digit +91 mobile number.');
+      return;
+    }
+
     setSaving(true);
     try {
       await onSaveProfile({
         displayName: displayName.trim().slice(0, 80),
-        phone: phone.trim().slice(0, 30),
+        phone: formatIndianPhone(phoneDigits),
         about: about.trim().slice(0, 140) || 'Available',
         photoURL,
       });
+    } catch (err) {
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : 'Could not save profile. Please try another phone number.'
+      );
     } finally {
       setSaving(false);
     }
@@ -231,7 +253,7 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
             MingleWaveChat Profile
           </h1>
           <p className="text-xs text-[#667781] dark:text-[#8696A0] mt-1">
-            Please provide your name and an optional profile photo.
+            Enter your name, unique 10-digit +91 number, and optional photo.
           </p>
         </div>
 
@@ -250,6 +272,12 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
           </label>
         </div>
 
+        {formError && (
+          <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
+            {formError}
+          </div>
+        )}
+
         <div className="space-y-4">
           <div>
             <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
@@ -267,17 +295,32 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-[#667781] dark:text-[#8696A0] mb-1">
-              Phone number
-            </label>
-            <input
-              type="tel"
-              maxLength={30}
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="+91 98765 43210"
-              className="w-full px-3 py-2.5 text-sm bg-[#F0F2F5] dark:bg-[#2A3942] rounded-xl text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
-            />
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-medium text-[#667781] dark:text-[#8696A0]">
+                Phone number (+91, 10 digits)
+              </label>
+              <span className="text-[11px] tabular-nums text-[#667781] dark:text-[#8696A0]">
+                {phoneDigits.length}/10
+              </span>
+            </div>
+            <div className="flex items-center gap-2 bg-[#F0F2F5] dark:bg-[#2A3942] rounded-xl px-3 py-2.5 focus-within:ring-2 focus-within:ring-[#00A884]">
+              <span className="text-sm font-semibold text-[#008069] dark:text-[#00A884] shrink-0 select-none">
+                +91
+              </span>
+              <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                required
+                value={phoneDigits}
+                onChange={(e) => {
+                  setFormError('');
+                  setPhoneDigits(extractIndianTenDigits(e.target.value));
+                }}
+                placeholder="Enter 10-digit number"
+                className="w-full bg-transparent text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none tabular-nums"
+              />
+            </div>
           </div>
 
           <div>
@@ -308,7 +351,7 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
 
         <button
           type="submit"
-          disabled={saving || !displayName.trim()}
+          disabled={saving || !displayName.trim() || !isValidIndianTenDigits(phoneDigits)}
           className="w-full min-h-[48px] py-3 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
         >
           {saving ? (
@@ -324,3 +367,4 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
     </div>
   );
 };
+

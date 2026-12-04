@@ -114,7 +114,7 @@ export interface StatusUpdate {
   authorName: string;
   authorAvatar: string;
   visibleToIds: string[];
-  type: 'text' | 'image';
+  type: 'text' | 'image' | 'video';
   text: string;
   bgColor: string;
   mediaUrl: string;
@@ -123,3 +123,92 @@ export interface StatusUpdate {
   createdAt?: unknown;
   updatedAt?: unknown;
 }
+
+export interface StatusViewRecord {
+  viewerId: string;
+  statusId: string;
+  statusOwnerId: string;
+  viewerName: string;
+  viewerAvatar: string;
+  viewedAtMs: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Channel {
+  channelId: string;
+  ownerId: string;
+  ownerName: string;
+  name: string;
+  description: string;
+  avatar: string;
+  followerCount: number;
+  lastPostText: string;
+  lastPostAtMs: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ChannelFollower {
+  followerId: string;
+  channelId: string;
+  channelOwnerId: string;
+  followerName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ChannelPost {
+  postId: string;
+  channelId: string;
+  ownerId: string;
+  authorName: string;
+  type: 'text' | 'image' | 'video';
+  text: string;
+  mediaUrl: string;
+  reactionCount: number;
+  createdAtMs: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Community {
+  communityId: string;
+  ownerId: string;
+  ownerName: string;
+  name: string;
+  description: string;
+  avatar: string;
+  announcementChatId: string;
+  groupChatIds: string[];
+  memberIds: string[];
+  createdAtMs: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface BugReport {
+  reportId: string;
+  ownerId: string;
+  reporterName: string;
+  reporterEmail: string;
+  category: string;
+  title: string;
+  description: string;
+  deviceInfo: string;
+  screenshotUrl: string;
+  status: 'open' | 'resolved';
+  createdAtMs: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface UserLookupProfile {
+  uid: string;
+  displayName: string;
+  about: string;
+  photoURL: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+

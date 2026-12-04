@@ -217,6 +217,8 @@ async function startServer() {
     if (
       origin &&
       (/^https:\/\/[a-z0-9-]+\.github\.io$/i.test(origin) ||
+        /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin) ||
+        /^https:\/\/[a-z0-9-]+\.pages\.dev$/i.test(origin) ||
         /^https:\/\/(www\.)?minglewavechat\.com$/i.test(origin))
     ) {
       res.setHeader('Access-Control-Allow-Origin', origin);

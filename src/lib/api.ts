@@ -7,6 +7,8 @@ export function getApiUrl(path: string): string {
     const host = window.location.hostname.toLowerCase();
     if (
       host.endsWith('.github.io') ||
+      host.endsWith('.vercel.app') ||
+      host.endsWith('.pages.dev') ||
       host === 'minglewavechat.com' ||
       host === 'www.minglewavechat.com'
     ) {

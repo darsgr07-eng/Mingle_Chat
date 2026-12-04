@@ -32,7 +32,7 @@ export function encodeMingleQrUrl(payload: MingleQrPayload): string {
   });
   const b64 = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://mingle.app';
+    typeof window !== 'undefined' ? window.location.origin : 'https://minglewavechat.com';
   return `${origin}/?mingleQr=${encodeURIComponent(b64)}`;
 }
 
@@ -55,7 +55,7 @@ export function parseMingleQrPayload(raw: string): MingleQrPayload | null {
           app: 'mingle',
           uid: obj.uid || '',
           email: obj.email,
-          displayName: obj.displayName || 'Mingle User',
+          displayName: obj.displayName || 'MingleWaveChat User',
           token: obj.token || '',
           issuedAt: obj.issuedAt || Date.now(),
         };
@@ -68,7 +68,7 @@ export function parseMingleQrPayload(raw: string): MingleQrPayload | null {
 
   try {
     if (trimmed.includes('mingleQr=')) {
-      const url = new URL(trimmed.startsWith('http') ? trimmed : `https://mingle.app/?${trimmed.split('?')[1] || trimmed}`);
+      const url = new URL(trimmed.startsWith('http') ? trimmed : `https://minglewavechat.com/?${trimmed.split('?')[1] || trimmed}`);
       const param = url.searchParams.get('mingleQr');
       if (param) return tryDecodeB64(param);
     }
@@ -85,7 +85,7 @@ export function parseMingleQrPayload(raw: string): MingleQrPayload | null {
           app: 'mingle',
           uid: obj.uid || '',
           email: obj.email,
-          displayName: obj.displayName || 'Mingle User',
+          displayName: obj.displayName || 'MingleWaveChat User',
           token: obj.token || '',
           issuedAt: obj.issuedAt || Date.now(),
         };
@@ -176,7 +176,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
     async (raw: string) => {
       const parsed = parseMingleQrPayload(raw);
       if (!parsed) {
-        setScanError('Not a valid Mingle login QR code. Please scan a Mingle QR code.');
+        setScanError('Not a valid MingleWaveChat login QR code. Please scan a MingleWaveChat QR code.');
         return;
       }
       setScanError(null);
@@ -295,7 +295,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
     if (!qrDataUrl) return;
     const a = document.createElement('a');
     a.href = qrDataUrl;
-    a.download = 'mingle-login-qr.png';
+    a.download = 'minglewavechat-login-qr.png';
     a.click();
   };
 
@@ -368,7 +368,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                   {account.displayName}
                 </div>
                 <div className="text-xs text-[#667781] dark:text-[#8696A0]">
-                  Mingle QR Code
+                  MingleWaveChat QR Code
                 </div>
               </div>
 
@@ -376,7 +376,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                 {qrDataUrl ? (
                   <img
                     src={qrDataUrl}
-                    alt="Mingle QR Code"
+                    alt="MingleWaveChat QR Code"
                     className="w-56 h-56 sm:w-60 sm:h-60 object-contain"
                   />
                 ) : (
@@ -387,7 +387,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
               </div>
 
               <p className="text-xs text-[#667781] dark:text-[#8696A0] max-w-xs leading-relaxed">
-                Scan this QR code on another phone or tablet using Scan QR Code to log into your Mingle account.
+                Scan this QR code on another phone or tablet using Scan QR Code to log into your MingleWaveChat account.
               </p>
 
               <div className="flex items-center gap-2.5 w-full">
@@ -479,7 +479,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                   )}
 
                   <p className="text-xs text-[#667781] dark:text-[#8696A0] text-center">
-                    Point your camera at a Mingle QR code, or pick a saved QR code image from your device to log in.
+                    Point your camera at a MingleWaveChat QR code, or pick a saved QR code image from your device to log in.
                   </p>
 
                   <input

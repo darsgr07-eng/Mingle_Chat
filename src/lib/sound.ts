@@ -1,4 +1,4 @@
-// Pure Web Audio API sound effects + Gemini TTS speech playback with Urdu/Hindi/English fallback for Mingle
+// Pure Web Audio API sound effects + Gemini TTS speech playback with Urdu/Hindi/English fallback for MingleWaveChat
 import { getApiUrl } from './api';
 
 let audioCtx: AudioContext | null = null;

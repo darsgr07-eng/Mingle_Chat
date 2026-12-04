@@ -38,15 +38,15 @@ interface UpdatesTabProps {
 const CHANNELS = [
   {
     id: 'ch_mingle',
-    name: 'Mingle Official',
-    followers: 'Mingle Voice & AI Updates',
+    name: 'MingleWaveChat Official',
+    followers: 'MingleWaveChat Voice & AI Updates',
     snippet: 'Ask questions by voice, photo, or chat and hear spoken answers.',
   },
   {
     id: 'ch_daily',
     name: 'Daily Knowledge',
     followers: 'Science, Tech & Ideas',
-    snippet: 'Tap Mingle Assistant anytime for quick summaries and explanations.',
+    snippet: 'Tap MingleWaveChat Assistant anytime for quick summaries and explanations.',
   },
 ];
 
@@ -264,7 +264,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
         <div className="mt-4 pt-3 border-t border-black/5 dark:border-white/10">
           <div className="px-4 py-2 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
-              Mingle Channels
+              MingleWaveChat Channels
             </h2>
           </div>
 
@@ -362,7 +362,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
               maxLength={400}
               value={statusText}
               onChange={(e) => setStatusText(e.target.value)}
-              placeholder="Type a Mingle status"
+              placeholder="Type a MingleWaveChat status"
               className="w-full max-w-lg text-center text-2xl sm:text-3xl font-semibold bg-transparent placeholder:text-white/50 focus:outline-none resize-none"
             />
           </div>

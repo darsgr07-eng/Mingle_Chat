@@ -95,7 +95,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
       greetedRef.current = true;
       setSpeaking(true);
       speakAssistantText(
-        `Hi ${userName.split(' ')[0] || 'there'}! I am Mingle Assistant. Ask me any question!`,
+        `Hi ${userName.split(' ')[0] || 'there'}! I am MingleWaveChat Assistant. Ask me any question!`,
         () => setSpeaking(false),
         preferredLanguage
       );
@@ -177,7 +177,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
         data = { error: res.ok ? rawText : `Server error (${res.status}).` };
       }
       if (!res.ok) {
-        setLiveAnswer(data.error || 'Could not reach Mingle Assistant.');
+        setLiveAnswer(data.error || 'Could not reach MingleWaveChat Assistant.');
         return;
       }
       const qText = data.transcript || payload.message || 'Voice question';
@@ -192,7 +192,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
         speakAssistantText(aText, () => setSpeaking(false), preferredLanguage);
       }
     } catch {
-      setLiveAnswer('Network error while asking Mingle Assistant.');
+      setLiveAnswer('Network error while asking MingleWaveChat Assistant.');
     } finally {
       setThinking(false);
     }
@@ -269,7 +269,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
       <div className="relative z-10 pt-8 pb-3 px-6 text-center space-y-1.5">
         <div className="inline-flex items-center gap-1.5 text-xs text-white/70">
           <Lock className="w-3.5 h-3.5 text-[#25D366]" />
-          <span>Mingle Voice & Video Assistant</span>
+          <span>MingleWaveChat Voice & Video Assistant</span>
         </div>
         <h2 className="text-2xl font-bold tracking-tight">{peerName}</h2>
         <p className="text-sm text-white/80 tabular-nums">

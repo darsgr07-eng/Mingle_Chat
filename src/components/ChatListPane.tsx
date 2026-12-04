@@ -107,7 +107,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
           </div>
         ) : (
           <h1 className="text-xl font-bold tracking-tight text-white md:text-[#008069] md:dark:text-[#E9EDEF]">
-            Mingle
+            MingleWaveChat
           </h1>
         )}
 
@@ -185,7 +185,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search Mingle Assistant"
+            placeholder="Search MingleWaveChat Assistant"
             className="w-full pl-10 pr-9 py-2 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none focus:ring-1 focus:ring-[#00A884]"
           />
           {search && (

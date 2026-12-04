@@ -41,7 +41,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <MessageCircle className="w-9 h-9 fill-white/20" />
           </div>
           <h1 className="text-2xl font-bold text-white tracking-tight">
-            Welcome to Mingle
+            Welcome to MingleWaveChat
           </h1>
           <p className="text-sm text-white/85 mt-1.5">
             Your voice & chat assistant in Urdu, Hindi, and English.
@@ -64,7 +64,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <div className="flex items-start gap-3">
               <Sparkles className="w-4 h-4 text-[#00A884] shrink-0 mt-0.5" />
               <p>
-                Ask Mingle Assistant anything in Urdu, Hindi, or English via text, photos, voice notes, or calls.
+                Ask MingleWaveChat Assistant anything in Urdu, Hindi, or English via text, photos, voice notes, or calls.
               </p>
             </div>
             <div className="flex items-start gap-3">
@@ -189,7 +189,7 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
 }) => {
   const [displayName, setDisplayName] = useState(account.displayName || '');
   const [phone, setPhone] = useState(account.phone || '+91 98765 43210');
-  const [about, setAbout] = useState(account.about || 'Hey there! I am using Mingle.');
+  const [about, setAbout] = useState(account.about || 'Hey there! I am using MingleWaveChat.');
   const [photoURL, setPhotoURL] = useState(account.photoURL || '');
   const [saving, setSaving] = useState(false);
 
@@ -228,7 +228,7 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
       >
         <div className="text-center">
           <h1 className="text-xl font-bold text-[#008069] dark:text-[#00A884]">
-            Mingle Profile
+            MingleWaveChat Profile
           </h1>
           <p className="text-xs text-[#667781] dark:text-[#8696A0] mt-1">
             Please provide your name and an optional profile photo.
@@ -314,10 +314,10 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
           {saving ? (
             <>
               <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Setting up Mingle...</span>
+              <span>Setting up MingleWaveChat...</span>
             </>
           ) : (
-            <span>Start Mingle</span>
+            <span>Start MingleWaveChat</span>
           )}
         </button>
       </form>

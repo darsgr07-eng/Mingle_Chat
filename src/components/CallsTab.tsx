@@ -81,7 +81,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
               type="button"
               onClick={() => onCallAssistant('audio')}
               className="w-10 h-10 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white flex items-center justify-center cursor-pointer"
-              aria-label="Voice call Mingle Assistant"
+              aria-label="Voice call MingleWaveChat Assistant"
             >
               <Phone className="w-4 h-4" />
             </button>
@@ -89,7 +89,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
               type="button"
               onClick={() => onCallAssistant('video')}
               className="w-10 h-10 rounded-full bg-[#008069] hover:bg-[#006B58] text-white flex items-center justify-center cursor-pointer"
-              aria-label="Video call Mingle Assistant"
+              aria-label="Video call MingleWaveChat Assistant"
             >
               <Video className="w-4 h-4" />
             </button>
@@ -108,12 +108,12 @@ export const CallsTab: React.FC<CallsTabProps> = ({
             </div>
             <div>
               <div className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF]">
-                Share Mingle session link
+                Share MingleWaveChat session link
               </div>
               <div className="text-xs text-[#667781] dark:text-[#8696A0]">
                 {copiedLink
                   ? 'Link copied to clipboard'
-                  : 'Copy link to open your Mingle Assistant'}
+                  : 'Copy link to open your MingleWaveChat Assistant'}
               </div>
             </div>
           </div>
@@ -132,7 +132,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
         {sortedCalls.length === 0 ? (
           <div className="py-12 px-6 text-center">
             <p className="text-sm text-[#667781] dark:text-[#8696A0]">
-              No call history yet. Tap the phone or video button above to talk to Mingle Assistant.
+              No call history yet. Tap the phone or video button above to talk to MingleWaveChat Assistant.
             </p>
           </div>
         ) : (

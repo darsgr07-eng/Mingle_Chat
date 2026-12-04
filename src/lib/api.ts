@@ -3,11 +3,15 @@ const FALLBACK_API_ORIGIN =
 
 export function getApiUrl(path: string): string {
   const normalized = path.startsWith('/') ? path : `/${path}`;
-  if (
-    typeof window !== 'undefined' &&
-    window.location.hostname.endsWith('.github.io')
-  ) {
-    return `${FALLBACK_API_ORIGIN}${normalized}`;
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname.toLowerCase();
+    if (
+      host.endsWith('.github.io') ||
+      host === 'minglewavechat.com' ||
+      host === 'www.minglewavechat.com'
+    ) {
+      return `${FALLBACK_API_ORIGIN}${normalized}`;
+    }
   }
   return normalized;
 }

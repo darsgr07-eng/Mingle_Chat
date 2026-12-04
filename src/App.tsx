@@ -71,6 +71,7 @@ import { CallScreen } from './components/CallScreen';
 import { UpdatesTab } from './components/UpdatesTab';
 import { CallsTab } from './components/CallsTab';
 import { SettingsView, type SettingsSection } from './components/SettingsView';
+import { NexxoraWebsite } from './components/NexxoraWebsite';
 import { ChatInfoModal, ImageLightbox } from './components/Modals';
 import { Avatar } from './components/Avatar';
 import {
@@ -90,6 +91,14 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<MingleTab>('chats');
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  const [showNexxoraSite, setShowNexxoraSite] = useState<boolean>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('site') === 'nexxoramsd' || window.location.hash === '#nexxoramsd';
+    } catch {
+      return false;
+    }
+  });
   const [openStatusComposer, setOpenStatusComposer] = useState(false);
   const [autoSpeak, setAutoSpeak] = useState(true);
   const [preferredLanguage, setPreferredLanguage] = useState<PreferredLanguage>(() => {
@@ -173,9 +182,9 @@ export default function App() {
           const initial: UserAccount = {
             uid: user.uid,
             email: user.email || `${user.uid}@mingle.local`,
-            displayName: user.displayName || user.email?.split('@')[0] || 'Mingle User',
+            displayName: user.displayName || user.email?.split('@')[0] || 'MingleWaveChat User',
             phone: '+91 98765 43210',
-            about: 'Hey there! I am using Mingle.',
+            about: 'Hey there! I am using MingleWaveChat.',
             photoURL: user.photoURL || '',
             theme: 'light',
             wallpaper: 'default',
@@ -264,7 +273,8 @@ export default function App() {
       (snap) => {
         const list = snap.docs
           .map((d) => d.data() as ChatThread)
-          .filter((c) => c.participantIds.includes(MINGLE_ASSISTANT_ID));
+          .filter((c) => c.participantIds.includes(MINGLE_ASSISTANT_ID))
+          .map((c) => ({ ...c, title: MINGLE_ASSISTANT_NAME }));
         setChats(list);
         if (list.length > 0) {
           setActiveChatId((prev) =>
@@ -535,7 +545,7 @@ export default function App() {
         ? ''
         : payload.mediaUrl || '';
 
-    const safeSenderName = (account.displayName || 'Mingle User').trim().slice(0, 80) || 'Mingle User';
+    const safeSenderName = (account.displayName || 'MingleWaveChat User').trim().slice(0, 80) || 'MingleWaveChat User';
     const msgDoc: ChatMessage = {
       messageId: msgId,
       chatId: targetChat.chatId,
@@ -678,8 +688,8 @@ export default function App() {
     } catch (err) {
       const errMsg =
         err instanceof Error && err.message
-          ? `Sorry, Mingle Assistant could not respond (${err.message.slice(0, 120)}). Please try again.`
-          : 'Sorry, Mingle Assistant could not respond right now. Please try again.';
+          ? `Sorry, MingleWaveChat Assistant could not respond (${err.message.slice(0, 120)}). Please try again.`
+          : 'Sorry, MingleWaveChat Assistant could not respond right now. Please try again.';
       const errReplyId = generateId('msg');
       const errNow = Date.now();
       try {
@@ -842,6 +852,37 @@ export default function App() {
     [messagesByChat]
   );
 
+  const handleOpenNexxoraSite = () => {
+    setShowNexxoraSite(true);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('site', 'nexxoramsd');
+      window.history.replaceState({}, document.title, url.toString());
+    } catch {
+      // Ignore history error
+    }
+  };
+
+  const handleCloseNexxoraSite = () => {
+    setShowNexxoraSite(false);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('site');
+      if (url.hash === '#nexxoramsd') url.hash = '';
+      window.history.replaceState({}, document.title, url.toString());
+    } catch {
+      // Ignore history error
+    }
+  };
+
+  if (showNexxoraSite) {
+    return (
+      <NexxoraWebsite
+        onBack={firebaseUser && account?.onboarded ? handleCloseNexxoraSite : undefined}
+      />
+    );
+  }
+
   if (!authReady) {
     return (
       <div className="min-h-[100dvh] bg-[#F0F2F5] dark:bg-[#111B21] flex flex-col items-center justify-center gap-3">
@@ -849,7 +890,7 @@ export default function App() {
           <MessageCircle className="w-8 h-8" />
         </div>
         <p className="text-sm font-medium text-[#667781] dark:text-[#8696A0]">
-          Loading Mingle...
+          Loading MingleWaveChat...
         </p>
       </div>
     );
@@ -1005,6 +1046,7 @@ export default function App() {
               setActiveTab('chats');
               handleSelectChat(cid);
             }}
+            onOpenNexxoraSite={handleOpenNexxoraSite}
             onQrLogin={handleQrLogin}
             onLogout={async () => {
               await signOut(auth);
@@ -1223,14 +1265,14 @@ export default function App() {
               <MessageCircle className="w-10 h-10" />
             </div>
             <h2 className="text-2xl font-semibold text-[#111B21] dark:text-[#E9EDEF]">
-              Mingle Assistant
+              MingleWaveChat Assistant
             </h2>
             <p className="text-sm text-[#667781] dark:text-[#8696A0] max-w-md mt-2 leading-relaxed">
               Ask any question by typing, sharing a photo, recording a voice note, or starting a live voice or video call.
             </p>
             <div className="mt-8 inline-flex items-center gap-1.5 text-xs text-[#667781] dark:text-[#8696A0]">
               <Lock className="w-3.5 h-3.5" />
-              <span>Private Mingle Assistant</span>
+              <span>Private MingleWaveChat Assistant</span>
             </div>
           </div>
         )}

@@ -7,6 +7,8 @@ import {
   ChevronRight,
   Database,
   Download,
+  ExternalLink,
+  Globe,
   HelpCircle,
   KeyRound,
   Laptop,
@@ -62,6 +64,7 @@ interface SettingsViewProps {
   onClose: () => void;
   onUpdateAccount: (updates: Partial<UserAccount>) => Promise<void>;
   onOpenChat: (chatId: string) => void;
+  onOpenNexxoraSite: () => void;
   onQrLogin: (payload: MingleQrPayload) => Promise<void>;
   onLogout: () => Promise<void>;
 }
@@ -79,6 +82,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onClose,
   onUpdateAccount,
   onOpenChat,
+  onOpenNexxoraSite,
   onQrLogin,
   onLogout,
 }) => {
@@ -137,7 +141,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'mingle-account-info.json';
+    a.download = 'minglewavechat-account-info.json';
     a.click();
     URL.revokeObjectURL(url);
     flashSaved('Account report downloaded');
@@ -265,7 +269,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     id: 'help',
                     icon: HelpCircle,
                     title: 'Help',
-                    sub: 'About Mingle Assistant',
+                    sub: 'About MingleWaveChat Assistant',
                   },
                 ] as const
               ).map((item) => {
@@ -290,6 +294,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </button>
                 );
               })}
+
+              <button
+                type="button"
+                onClick={onOpenNexxoraSite}
+                className="w-full px-4 py-3.5 flex items-center gap-4 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] text-left cursor-pointer"
+              >
+                <Globe className="w-5 h-5 text-[#00A884] shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <div className="text-[15px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                    NexxoraMSD Website
+                  </div>
+                  <div className="text-xs text-[#008069] dark:text-[#00A884] truncate">
+                    Tap to open the official NexxoraMSD website
+                  </div>
+                </div>
+                <ExternalLink className="w-4 h-4 text-[#00A884] shrink-0" />
+              </button>
 
               <button
                 type="button"
@@ -404,7 +425,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   Security notifications active
                 </div>
                 <p className="text-xs text-[#667781] dark:text-[#8696A0] mt-0.5">
-                  Your Mingle account is protected by verified Google authentication and private Firestore rules.
+                  Your MingleWaveChat account is protected by Google or GitHub authentication and private Firestore rules.
                 </p>
               </div>
             </div>
@@ -655,7 +676,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     Auto-speak Assistant answers
                   </div>
                   <div className="text-xs text-[#667781] dark:text-[#8696A0]">
-                    Automatically read Mingle Assistant replies aloud
+                    Automatically read MingleWaveChat Assistant replies aloud
                   </div>
                 </div>
               </div>
@@ -753,10 +774,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="p-5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] text-center space-y-3">
               <Laptop className="w-12 h-12 text-[#00A884] mx-auto" />
               <div className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
-                Use Mingle on Phone & Tablet
+                Use MingleWaveChat on Phone & Tablet
               </div>
               <p className="text-xs text-[#667781] dark:text-[#8696A0]">
-                Show your QR code or scan another device QR code to sign into Mingle across phones, tablets, and desktops.
+                Show your QR code or scan another device QR code to sign into MingleWaveChat across phones, tablets, and desktops.
               </p>
               <div className="flex gap-2 pt-1">
                 <button
@@ -832,12 +853,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="p-4 max-w-lg mx-auto space-y-3">
             <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-1.5">
               <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
-                Mingle Assistant
+                MingleWaveChat Assistant
               </div>
               <p className="text-xs text-[#667781] dark:text-[#8696A0]">
-                Ask any question by text, photo, voice note, or live voice/video call. Mingle answers every question and speaks responses aloud.
+                Ask any question by text, photo, voice note, or live voice/video call. MingleWaveChat answers every question and speaks responses aloud.
               </p>
             </div>
+            <button
+              type="button"
+              onClick={onOpenNexxoraSite}
+              className="w-full p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-[#E8ECEF] dark:hover:bg-[#2A3942] flex items-center justify-between text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-3">
+                <Globe className="w-5 h-5 text-[#00A884]" />
+                <div>
+                  <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                    NexxoraMSD Website
+                  </div>
+                  <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                    Open NexxoraMSD showcase & inquiry page
+                  </div>
+                </div>
+              </div>
+              <ExternalLink className="w-4 h-4 text-[#00A884]" />
+            </button>
           </div>
         )}
       </div>

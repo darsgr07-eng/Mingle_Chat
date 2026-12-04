@@ -16,6 +16,7 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
+const CHAT_MODELS = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
 
 // Module-scope shared clients (ai for v1 text/multimodal, ttsAi for v1beta speechConfig/speechMetadata)
 let cachedAi: GoogleGenAI | null = null;
@@ -80,7 +81,14 @@ function extractErrorDetails(err: unknown): { status: number; message: string } 
       friendly = parsed.error.message || rawMsg;
     }
   } catch {
-    if (rawMsg.includes('429') || rawMsg.includes('RESOURCE_EXHAUSTED')) status = 429;
+    if (
+      rawMsg.includes('503') ||
+      rawMsg.includes('UNAVAILABLE') ||
+      rawMsg.toLowerCase().includes('high demand') ||
+      rawMsg.toLowerCase().includes('overloaded')
+    ) {
+      status = 503;
+    } else if (rawMsg.includes('429') || rawMsg.includes('RESOURCE_EXHAUSTED')) status = 429;
     else if (rawMsg.includes('403') || rawMsg.includes('PERMISSION_DENIED')) status = 403;
     else if (rawMsg.includes('400') || rawMsg.includes('INVALID_ARGUMENT') || rawMsg.includes('API_KEY_INVALID')) status = 400;
     else if (rawMsg.includes('404') || rawMsg.includes('NOT_FOUND')) status = 404;
@@ -88,14 +96,14 @@ function extractErrorDetails(err: unknown): { status: number; message: string } 
 
   if (status === 403 || rawMsg.includes('API_KEY_INVALID')) {
     friendly = 'Gemini API key error. Please verify GEMINI_API_KEY in Settings > Secrets.';
-  } else if (status === 429) {
-    friendly = 'Mingle Assistant is busy right now (rate limit). Please wait a few seconds and try again.';
+  } else if (status === 429 || status === 503) {
+    friendly = 'MingleWaveChat Assistant is busy right now due to high demand. Please wait a few seconds and try again.';
   }
 
   return { status, message: friendly };
 }
 
-async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
+async function withRetry<T>(fn: () => Promise<T>, maxRetries = 1): Promise<T> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
@@ -103,11 +111,34 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
     } catch (err) {
       lastError = err;
       const { status } = extractErrorDetails(err);
-      const isRetryable = status === 429 || status >= 500;
+      const isRetryable = status === 429 || status === 503 || status >= 500;
       if (!isRetryable || attempt === maxRetries) {
         throw err;
       }
-      await new Promise((r) => setTimeout(r, 450 * Math.pow(2, attempt)));
+      await new Promise((r) => setTimeout(r, 350 * Math.pow(2, attempt)));
+    }
+  }
+  throw lastError;
+}
+
+async function generateWithModelFallback<T>(
+  fn: (model: string) => Promise<T>
+): Promise<T> {
+  let lastError: unknown;
+  for (let i = 0; i < CHAT_MODELS.length; i++) {
+    const model = CHAT_MODELS[i];
+    try {
+      return await withRetry(() => fn(model), 1);
+    } catch (err) {
+      lastError = err;
+      const { status, message } = extractErrorDetails(err);
+      const shouldFallback =
+        i < CHAT_MODELS.length - 1 &&
+        (status === 429 || status === 503 || status >= 500 || message.toLowerCase().includes('high demand'));
+      if (!shouldFallback) {
+        throw err;
+      }
+      console.warn(`Primary model ${model} busy (${status}), falling back to ${CHAT_MODELS[i + 1]}`);
     }
   }
   throw lastError;
@@ -125,7 +156,7 @@ function buildSystemPrompt(preferredLanguage?: string, userName?: string): strin
 
   const nameHint = userName ? `- The user's name is ${userName}.` : '';
 
-  return `You are Mingle Assistant, a smart, friendly, reliable voice-and-chat AI assistant inside the Mingle mobile & tablet app.
+  return `You are MingleWaveChat Assistant, a smart, friendly, reliable voice-and-chat AI assistant inside the MingleWaveChat mobile & tablet app.
 ${nameHint}
 - Give clear, accurate, helpful, and direct answers to every question without unnecessary filler.
 ${langRule}
@@ -183,7 +214,11 @@ async function startServer() {
 
   app.use('/api', (req, res, next) => {
     const origin = req.headers.origin;
-    if (origin && /^https:\/\/[a-z0-9-]+\.github\.io$/i.test(origin)) {
+    if (
+      origin &&
+      (/^https:\/\/[a-z0-9-]+\.github\.io$/i.test(origin) ||
+        /^https:\/\/(www\.)?minglewavechat\.com$/i.test(origin))
+    ) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -257,13 +292,15 @@ async function startServer() {
 
         const contents = buildConversationContents(body.history, audioParts);
 
-        const audioResponse = await withRetry(() =>
+        const audioResponse = await generateWithModelFallback((model) =>
           ai.models.generateContent({
-            model: 'gemini-4-hydrogen',
+            model,
             contents,
             config: {
               systemInstruction,
-              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              ...(model === 'gemini-4-hydrogen'
+                ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                : {}),
               responseMimeType: 'application/json',
               responseSchema: {
                 type: Type.OBJECT,
@@ -321,13 +358,15 @@ async function startServer() {
 
       const contents = buildConversationContents(body.history, currentParts);
 
-      const response = await withRetry(() =>
+      const response = await generateWithModelFallback((model) =>
         ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
+          model,
           contents,
           config: {
             systemInstruction,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            ...(model === 'gemini-4-hydrogen'
+              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+              : {}),
           },
         })
       );
@@ -420,7 +459,7 @@ async function startServer() {
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Mingle server listening on http://0.0.0.0:${PORT}`);
+    console.log(`MingleWaveChat server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

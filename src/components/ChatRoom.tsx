@@ -407,7 +407,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
             type="button"
             onClick={() => onStartCall('video')}
             className="min-w-[40px] sm:min-w-[44px] min-h-[40px] sm:min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
-            title="Video call Mingle Assistant"
+            title="Video call MingleWaveChat Assistant"
             aria-label="Video call"
           >
             <Video className="w-5 h-5" />
@@ -416,7 +416,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
             type="button"
             onClick={() => onStartCall('audio')}
             className="min-w-[40px] sm:min-w-[44px] min-h-[40px] sm:min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
-            title="Voice call Mingle Assistant"
+            title="Voice call MingleWaveChat Assistant"
             aria-label="Voice call"
           >
             <Phone className="w-5 h-5" />
@@ -571,7 +571,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         <div className="max-w-md mx-auto my-2 px-3.5 py-2 rounded-xl bg-[#FFEECD]/95 dark:bg-[#182229]/95 text-[#54656F] dark:text-[#FFD279] text-[11.5px] text-center shadow-xs flex items-center justify-center gap-1.5">
           <Lock className="w-3.5 h-3.5 shrink-0" />
           <span>
-            Private Mingle Assistant chat. Ask any question by text, photo, voice note, or call.
+            Private MingleWaveChat Assistant chat. Ask any question by text, photo, voice note, or call.
           </span>
         </div>
 
@@ -859,7 +859,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         {isTyping && (
           <div className="flex items-start">
             <div className="bg-white dark:bg-[#202C33] rounded-2xl rounded-tl-sm px-4 py-2.5 shadow-xs text-xs text-[#00A884] font-medium">
-              Mingle Assistant is thinking...
+              MingleWaveChat Assistant is thinking...
             </div>
           </div>
         )}

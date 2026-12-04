@@ -11,12 +11,14 @@ import { db, generateId, handleFirestoreError, OperationType } from './firebase'
 import type { ChatMessage, ChatThread, ContactEntry, StatusUpdate } from '../types/whatsapp';
 
 export const MINGLE_ASSISTANT_ID = 'demo_mingle_assistant';
-export const MINGLE_ASSISTANT_NAME = 'Mingle Assistant';
+export const MINGLE_ASSISTANT_NAME = 'MingleWaveChat Assistant';
 
 export const ASSETS = {
   wallpaperLight: `${import.meta.env.BASE_URL}src/assets/images/chat_wallpaper_light_1796045395844.jpg`,
   wallpaperDark: `${import.meta.env.BASE_URL}src/assets/images/chat_wallpaper_dark_1796045397487.jpg`,
   statusTravel: `${import.meta.env.BASE_URL}src/assets/images/status_travel_photo_1796045399372.jpg`,
+  nexxoraHero: `${import.meta.env.BASE_URL}src/assets/images/nexxoramsd_hero_studio_1796382364499.jpg`,
+  nexxoraShowcase: `${import.meta.env.BASE_URL}src/assets/images/nexxoramsd_product_showcase_1796382365971.jpg`,
 };
 
 export interface WallpaperOption {
@@ -41,7 +43,7 @@ export const ABOUT_PRESETS = [
   'At school',
   'At work',
   'In a meeting',
-  'Ask me anything on Mingle',
+  'Ask me anything on MingleWaveChat',
   'Sleeping',
   'Battery about to die',
 ];
@@ -145,7 +147,7 @@ export async function seedInitialWorkspace(
   const now = Date.now();
   const chatId = `chat_mingle_${uid}`;
 
-  const welcomeText = `Hi ${userName.split(' ')[0] || 'there'}! I am Mingle Assistant. Ask me anything in Urdu, Hindi, or English — by text, photo, voice note, or live voice/video call, and I will speak the answer aloud!`;
+  const welcomeText = `Hi ${userName.split(' ')[0] || 'there'}! I am MingleWaveChat Assistant. Ask me anything in Urdu, Hindi, or English — by text, photo, voice note, or live voice/video call, and I will speak the answer aloud!`;
 
   const assistantChat: ChatThread = {
     chatId,
@@ -196,7 +198,7 @@ export async function seedInitialWorkspace(
     authorAvatar: '',
     visibleToIds: [uid],
     type: 'text',
-    text: 'Ask Mingle Assistant anything — text, photos, voice notes, or live voice calls!',
+    text: 'Ask MingleWaveChat Assistant anything — text, photos, voice notes, or live voice calls!',
     bgColor: '#008069',
     mediaUrl: '',
     viewerIds: [],

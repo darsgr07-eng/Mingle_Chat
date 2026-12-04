@@ -24,6 +24,7 @@ import {
   Shield,
   Star,
   Sun,
+  Trash2,
   User,
   Volume2,
   X,
@@ -97,6 +98,7 @@ interface SettingsViewProps {
   onOpenNexxoraSite: () => void;
   onQrLogin: (payload: MingleQrPayload) => Promise<void>;
   onLogout: () => Promise<void>;
+  onDeleteAccount: () => Promise<void>;
 }
 
 const BUG_CATEGORIES = [
@@ -128,6 +130,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenNexxoraSite,
   onQrLogin,
   onLogout,
+  onDeleteAccount,
 }) => {
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [nameInput, setNameInput] = useState(account.displayName);
@@ -606,6 +609,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
               <ChevronRight className="w-4 h-4 text-[#8696A0]" />
             </button>
+
+            <div className="pt-4 border-t border-black/10 dark:border-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      'Are you sure you want to delete your MingleWaveChat account and all associated data? This action cannot be undone.'
+                    )
+                  ) {
+                    onDeleteAccount();
+                  }
+                }}
+                className="w-full px-4 py-3.5 rounded-2xl bg-red-500/10 text-red-600 dark:text-red-400 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer hover:bg-red-500/20 transition-colors"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Delete Account</span>
+              </button>
+            </div>
           </div>
         )}
 

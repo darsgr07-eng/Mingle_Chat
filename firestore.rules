@@ -407,7 +407,7 @@ service cloud.firestore {
           'fontSize', 'onboarded', 'updatedAt'
         ]);
 
-      allow delete: if false;
+      allow delete: if isValidId(userId) && isOwner(userId);
 
       // 2. Contacts Subcollection (Owner Only)
       match /contacts/{contactId} {

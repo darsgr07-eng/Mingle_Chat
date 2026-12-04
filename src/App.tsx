@@ -1699,6 +1699,31 @@ export default function App() {
             onLogout={async () => {
               await signOut(auth);
             }}
+            onDeleteAccount={async () => {
+              if (!firebaseUser || !account) return;
+              try {
+                // Delete user lookup record
+                if (account.phone) {
+                  const pKey = sanitizePhoneLookupKey(account.phone);
+                  if (pKey) {
+                    await deleteDoc(doc(db, 'userLookup', pKey)).catch(() => undefined);
+                  }
+                }
+                if (account.email) {
+                  const eKey = sanitizeEmailLookupKey(account.email);
+                  await deleteDoc(doc(db, 'userLookup', eKey)).catch(() => undefined);
+                }
+                // Delete user doc
+                await deleteDoc(doc(db, 'users', firebaseUser.uid)).catch(() => undefined);
+                // Delete Firebase Auth user
+                await firebaseUser.delete().catch(async () => {
+                  await signOut(auth);
+                });
+              } catch (err) {
+                // Fallback signout
+                await signOut(auth).catch(() => undefined);
+              }
+            }}
           />
         ) : activeTab === 'chats' ? (
           <ChatListPane

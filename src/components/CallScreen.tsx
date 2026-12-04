@@ -14,6 +14,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
+import { getApiUrl } from '../lib/api';
 import { formatDuration } from '../lib/seedData';
 import {
   playCallEndTone,
@@ -157,7 +158,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
   }) => {
     setThinking(true);
     try {
-      const res = await fetch('/api/assistant/chat', {
+      const res = await fetch(getApiUrl('/api/assistant/chat'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

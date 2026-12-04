@@ -14,9 +14,9 @@ export const MINGLE_ASSISTANT_ID = 'demo_mingle_assistant';
 export const MINGLE_ASSISTANT_NAME = 'Mingle Assistant';
 
 export const ASSETS = {
-  wallpaperLight: '/src/assets/images/chat_wallpaper_light_1796045395844.jpg',
-  wallpaperDark: '/src/assets/images/chat_wallpaper_dark_1796045397487.jpg',
-  statusTravel: '/src/assets/images/status_travel_photo_1796045399372.jpg',
+  wallpaperLight: `${import.meta.env.BASE_URL}src/assets/images/chat_wallpaper_light_1796045395844.jpg`,
+  wallpaperDark: `${import.meta.env.BASE_URL}src/assets/images/chat_wallpaper_dark_1796045397487.jpg`,
+  statusTravel: `${import.meta.env.BASE_URL}src/assets/images/status_travel_photo_1796045399372.jpg`,
 };
 
 export interface WallpaperOption {

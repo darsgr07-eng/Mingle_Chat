@@ -1,4 +1,5 @@
 // Pure Web Audio API sound effects + Gemini TTS speech playback with Urdu/Hindi/English fallback for Mingle
+import { getApiUrl } from './api';
 
 let audioCtx: AudioContext | null = null;
 let currentSpeechAudio: HTMLAudioElement | null = null;
@@ -53,7 +54,7 @@ export async function speakAssistantText(
   }
 
   try {
-    const res = await fetch('/api/assistant/tts', {
+    const res = await fetch(getApiUrl('/api/assistant/tts'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: clean }),

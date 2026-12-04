@@ -996,8 +996,8 @@ export default function App() {
       try {
         const snap = await getDoc(doc(db, 'userLookup', lookupKey));
         return snap.exists() ? (snap.data() as UserLookupProfile) : null;
-      } catch {
-        return null;
+      } catch (err) {
+        throw new Error(err instanceof Error ? err.message : 'Lookup failed.');
       }
     },
     []

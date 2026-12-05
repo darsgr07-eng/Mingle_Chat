@@ -1,9 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  createUserWithEmailAndPassword,
   GoogleAuthProvider,
   onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
   type User as FirebaseUser,
 } from 'firebase/auth';
 import {
@@ -71,6 +76,8 @@ import {
 import type {
   BugReport,
   CallLog,
+  CallSignal,
+  CallSignalType,
   CallType,
   Channel,
   ChannelPost,
@@ -170,10 +177,12 @@ export default function App() {
   const [showChatInfo, setShowChatInfo] = useState(false);
   const [lightbox, setLightbox] = useState<{ url: string; caption?: string } | null>(null);
   const [adminBugAlert, setAdminBugAlert] = useState<BugReport | null>(null);
+  const [callSignals, setCallSignals] = useState<CallSignal[]>([]);
 
   const callConnectTimerRef = useRef<number | null>(null);
   const ensuredWorkspaceRef = useRef(false);
   const seenBugIdsRef = useRef<Set<string> | null>(null);
+  const pendingSignupNameRef = useRef<string | null>(null);
 
   const handleChangeLanguage = useCallback((lang: PreferredLanguage) => {
     setPreferredLanguage(lang);
@@ -260,10 +269,16 @@ export default function App() {
       try {
         const snap = await getDoc(userRef);
         if (!snap.exists()) {
+          const preferredName = pendingSignupNameRef.current?.trim();
+          pendingSignupNameRef.current = null;
           const initial: UserAccount = {
             uid: user.uid,
             email: user.email || `${user.uid}@mingle.local`,
-            displayName: user.displayName || user.email?.split('@')[0] || 'MingleWaveChat User',
+            displayName:
+              preferredName ||
+              user.displayName ||
+              user.email?.split('@')[0] ||
+              'MingleWaveChat User',
             phone: '',
             about: 'Hey there! I am using MingleWaveChat.',
             photoURL: user.photoURL || '',
@@ -581,6 +596,103 @@ export default function App() {
       setLoginError(
         err instanceof Error ? err.message : 'Unable to complete QR login.'
       );
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleEmailLogin = async (email: string, password: string) => {
+    setLoginLoading(true);
+    setLoginError(null);
+    try {
+      await signInWithEmailAndPassword(auth, email.trim(), password);
+      setPendingQrLogin(null);
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
+        setLoginError(
+          `Email/Password Sign-in is not enabled in Firebase Console yet. Enable Email/Password under Authentication → Sign-in method for project ${firebaseConfig.projectId}.`
+        );
+      } else if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found'
+      ) {
+        setLoginError(
+          'Invalid email or password. Please check your credentials or switch to Create Email.'
+        );
+      } else if (code === 'auth/too-many-requests') {
+        setLoginError('Too many attempts. Please wait a moment and try again.');
+      } else {
+        setLoginError(
+          err instanceof Error ? err.message : 'Unable to sign in with email.'
+        );
+      }
+      throw err;
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleEmailSignup = async (payload: {
+    name: string;
+    email: string;
+    password: string;
+  }) => {
+    setLoginLoading(true);
+    setLoginError(null);
+    const cleanName = payload.name.trim().slice(0, 80) || 'MingleWaveChat User';
+    pendingSignupNameRef.current = cleanName;
+    try {
+      const cred = await createUserWithEmailAndPassword(
+        auth,
+        payload.email.trim(),
+        payload.password
+      );
+      await updateProfile(cred.user, { displayName: cleanName }).catch(() => undefined);
+      await sendEmailVerification(cred.user).catch(() => undefined);
+      setPendingQrLogin(null);
+    } catch (err) {
+      pendingSignupNameRef.current = null;
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
+        setLoginError(
+          `Email/Password Sign-in is not enabled in Firebase Console yet. Enable Email/Password under Authentication → Sign-in method for project ${firebaseConfig.projectId}.`
+        );
+      } else if (code === 'auth/email-already-in-use') {
+        setLoginError(
+          'An account already exists with this email. Please switch to Login with Email.'
+        );
+      } else if (code === 'auth/weak-password') {
+        setLoginError('Password must be at least 6 characters.');
+      } else {
+        setLoginError(
+          err instanceof Error ? err.message : 'Unable to create email account.'
+        );
+      }
+      throw err;
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async (email: string) => {
+    setLoginLoading(true);
+    setLoginError(null);
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
+        setLoginError(
+          `Email/Password is not enabled in Firebase Console yet for project ${firebaseConfig.projectId}.`
+        );
+      } else {
+        setLoginError(
+          err instanceof Error ? err.message : 'Unable to send password reset email.'
+        );
+      }
+      throw err;
     } finally {
       setLoginLoading(false);
     }
@@ -1011,19 +1123,75 @@ export default function App() {
     }
   };
 
-  const handleCallAssistant = async (callType: CallType) => {
+  const handleEditMessage = async (msg: ChatMessage, newText: string) => {
+    if (
+      !account ||
+      msg.senderId !== account.uid ||
+      msg.type !== 'text' ||
+      msg.isDeletedForEveryone
+    ) {
+      return;
+    }
+    const trimmed = newText.trim().slice(0, 3800);
+    if (!trimmed || trimmed === msg.text) return;
+
+    const now = Date.now();
+    try {
+      await updateDoc(doc(db, 'chats', msg.chatId, 'messages', msg.messageId), {
+        text: trimmed,
+        isEdited: true,
+        editedAtMs: now,
+        updatedAt: serverTimestamp(),
+      });
+
+      const threadMsgs = messagesByChat[msg.chatId] || [];
+      const latestMsg = threadMsgs[threadMsgs.length - 1];
+      if (latestMsg && latestMsg.messageId === msg.messageId) {
+        await updateDoc(doc(db, 'chats', msg.chatId), {
+          lastMessageText: trimmed.slice(0, 450),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (err) {
+      handleFirestoreError(
+        err,
+        OperationType.UPDATE,
+        `chats/${msg.chatId}/messages/${msg.messageId}`
+      );
+    }
+  };
+
+  const handleStartCall = async (
+    callType: CallType,
+    target?: { uid: string; name: string; avatar?: string }
+  ) => {
     if (!account) return;
+    if (calls.some((c) => c.status === 'ringing' || c.status === 'connected')) {
+      return;
+    }
+
+    const isPeerTarget =
+      Boolean(target?.uid) &&
+      target!.uid !== MINGLE_ASSISTANT_ID &&
+      target!.uid !== account.uid;
+
+    const calleeId = isPeerTarget ? target!.uid : MINGLE_ASSISTANT_ID;
+    const calleeName = isPeerTarget
+      ? (target!.name || 'MingleWaveChat User').slice(0, 80)
+      : MINGLE_ASSISTANT_NAME;
+    const calleeAvatar = isPeerTarget ? (target!.avatar || '').slice(0, 50000) : '';
+
     const callId = generateId('call');
     const now = Date.now();
     const callDoc: CallLog = {
       callId,
       callerId: account.uid,
-      callerName: account.displayName,
-      callerAvatar: account.photoURL,
-      calleeId: MINGLE_ASSISTANT_ID,
-      calleeName: MINGLE_ASSISTANT_NAME,
-      calleeAvatar: '',
-      participantIds: [account.uid, MINGLE_ASSISTANT_ID],
+      callerName: account.displayName.slice(0, 80) || 'User',
+      callerAvatar: account.photoURL.slice(0, 50000),
+      calleeId,
+      calleeName,
+      calleeAvatar,
+      participantIds: [account.uid, calleeId],
       callType,
       status: 'ringing',
       durationSec: 0,
@@ -1037,20 +1205,39 @@ export default function App() {
         updatedAt: serverTimestamp(),
       });
 
-      if (callConnectTimerRef.current) window.clearTimeout(callConnectTimerRef.current);
-      callConnectTimerRef.current = window.setTimeout(async () => {
-        try {
-          await updateDoc(doc(db, 'calls', callId), {
-            status: 'connected',
-            updatedAt: serverTimestamp(),
-          });
-        } catch {
-          // Call may already have ended
-        }
-      }, 1400);
+      // Only Assistant calls auto-connect; peer-to-peer calls wait for recipient Accept
+      if (!isPeerTarget) {
+        if (callConnectTimerRef.current) window.clearTimeout(callConnectTimerRef.current);
+        callConnectTimerRef.current = window.setTimeout(async () => {
+          try {
+            await updateDoc(doc(db, 'calls', callId), {
+              status: 'connected',
+              updatedAt: serverTimestamp(),
+            });
+          } catch {
+            // Call may already have ended
+          }
+        }, 1400);
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `calls/${callId}`);
     }
+  };
+
+  const handleCallFromChat = async (chat: ChatThread, callType: CallType) => {
+    if (!account) return;
+    if (chat.participantIds.includes(MINGLE_ASSISTANT_ID)) {
+      await handleStartCall(callType);
+      return;
+    }
+    const peerUid = chat.participantIds.find((id) => id !== account.uid);
+    if (!peerUid) return;
+    const peerName = getResolvedChatTitle(chat, account.uid);
+    await handleStartCall(callType, {
+      uid: peerUid,
+      name: peerName,
+      avatar: chat.avatar,
+    });
   };
 
   const handleLookupUser = useCallback(
@@ -1552,11 +1739,79 @@ export default function App() {
     return Array.from(ids);
   }, [chats, account?.uid]);
 
+  const callContacts = useMemo(() => {
+    if (!account) return [];
+    const seen = new Set<string>();
+    const list: Array<{ uid: string; name: string; avatar: string; subtitle?: string }> = [];
+    chats.forEach((c) => {
+      if (c.type !== 'direct' || c.participantIds.includes(MINGLE_ASSISTANT_ID)) return;
+      const peerUid = c.participantIds.find((pid) => pid !== account.uid);
+      if (!peerUid || seen.has(peerUid)) return;
+      seen.add(peerUid);
+      list.push({
+        uid: peerUid,
+        name: getResolvedChatTitle(c, account.uid),
+        avatar: c.avatar,
+        subtitle: c.subtitle,
+      });
+    });
+    return list;
+  }, [chats, account]);
+
   const activeCall = useMemo(
     () =>
       calls.find((c) => c.status === 'ringing' || c.status === 'connected') ||
       null,
     [calls]
+  );
+
+  // Listen to WebRTC signaling messages for active user-to-user call
+  useEffect(() => {
+    if (
+      !account ||
+      !activeCall ||
+      activeCall.callerId === MINGLE_ASSISTANT_ID ||
+      activeCall.calleeId === MINGLE_ASSISTANT_ID
+    ) {
+      setCallSignals([]);
+      return;
+    }
+
+    const q = query(
+      collection(db, 'calls', activeCall.callId, 'signals'),
+      where('participantIds', 'array-contains', account.uid)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => d.data() as CallSignal)
+          .sort((a, b) => a.createdAtMs - b.createdAtMs);
+        setCallSignals(list);
+      },
+      (err) =>
+        handleFirestoreError(err, OperationType.LIST, `calls/${activeCall.callId}/signals`)
+    );
+    return unsub;
+  }, [account, activeCall]);
+
+  const handleSendCallSignal = useCallback(
+    async (type: CallSignalType, payload: string) => {
+      if (!account || !activeCall) return;
+      const signalId = generateId('sig');
+      await setDoc(doc(db, 'calls', activeCall.callId, 'signals', signalId), {
+        signalId,
+        callId: activeCall.callId,
+        senderId: account.uid,
+        participantIds: activeCall.participantIds,
+        type,
+        payload: payload.slice(0, 19900),
+        createdAtMs: Date.now(),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    },
+    [account, activeCall]
   );
 
   const totalUnreadChats = useMemo(
@@ -1645,6 +1900,9 @@ export default function App() {
       <LoginScreen
         onGoogleLogin={handleGoogleLogin}
         onGithubLogin={handleGithubLogin}
+        onEmailLogin={handleEmailLogin}
+        onEmailSignup={handleEmailSignup}
+        onForgotPassword={handleForgotPassword}
         onQrLogin={handleQrLogin}
         pendingQrLogin={pendingQrLogin}
         loading={loginLoading}
@@ -1957,7 +2215,8 @@ export default function App() {
           <CallsTab
             currentUid={account.uid}
             calls={calls}
-            onCallAssistant={handleCallAssistant}
+            contacts={callContacts}
+            onStartCall={handleStartCall}
             onClearCalls={async () => {
               const batch = writeBatch(db);
               calls.forEach((c) => batch.delete(doc(db, 'calls', c.callId)));
@@ -2042,7 +2301,8 @@ export default function App() {
             onToggleAutoSpeak={() => setAutoSpeak((v) => !v)}
             onBack={() => setActiveChatId(null)}
             onSendMessage={(payload) => handleSendMessage(activeChat, payload)}
-            onStartCall={(callType) => handleCallAssistant(callType)}
+            onStartCall={(callType) => handleCallFromChat(activeChat, callType)}
+            onEditMessage={handleEditMessage}
             onToggleStar={async (msg) => {
               const next = msg.starredBy.includes(account.uid)
                 ? msg.starredBy.filter((id) => id !== account.uid)
@@ -2115,7 +2375,7 @@ export default function App() {
           currentUid={account.uid}
           chat={activeChat}
           onClose={() => setShowChatInfo(false)}
-          onStartCall={(callType) => handleCallAssistant(callType)}
+          onStartCall={(callType) => handleCallFromChat(activeChat, callType)}
           onClearChat={() => handleClearChat(activeChat)}
           onLookupUser={handleLookupUser}
           onAddGroupMember={handleAddGroupMember}
@@ -2150,6 +2410,8 @@ export default function App() {
           preferredLanguage={preferredLanguage}
           assistantVoice={assistantVoice}
           onChangeVoice={handleChangeVoice}
+          callSignals={callSignals}
+          onSendSignal={handleSendCallSignal}
           onAccept={async () => {
             await updateDoc(doc(db, 'calls', activeCall.callId), {
               status: 'connected',

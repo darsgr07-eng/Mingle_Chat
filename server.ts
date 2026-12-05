@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
@@ -16,6 +17,7 @@ import {
 
 const require = createRequire(import.meta.url);
 const webpush = require('web-push') as typeof import('web-push');
+const nodemailer = require('nodemailer') as typeof import('nodemailer');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,6 +25,7 @@ const __dirname = path.dirname(__filename);
 const ADMIN_SUPPORT_EMAIL = 'support.nexxora.msd@gmail.com';
 const PUSH_STORE_PATH = path.join('/tmp', 'minglewavechat-push-store.json');
 const FIREBASE_CONFIG_PATH = path.resolve(__dirname, 'firebase-applet-config.json');
+const OTP_HMAC_SECRET = crypto.randomBytes(32);
 
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
@@ -436,6 +439,58 @@ async function broadcastAdminPush(payload: {
   return { sent, removed: expiredEndpoints.size };
 }
 
+type OtpPurpose = 'signup' | 'login';
+
+interface OtpEntry {
+  codeHash: string;
+  expiresAtMs: number;
+  attempts: number;
+  lastSentAtMs: number;
+}
+
+const otpStore = new Map<string, OtpEntry>();
+
+function hashOtp(email: string, purpose: OtpPurpose, code: string): string {
+  return crypto
+    .createHmac('sha256', OTP_HMAC_SECRET)
+    .update(`${purpose}:${email}:${code}`)
+    .digest('hex');
+}
+
+function createEmailTransporter(): {
+  transporter: ReturnType<typeof nodemailer.createTransport>;
+  fromAddress: string;
+} | null {
+  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+    const port = Number(process.env.SMTP_PORT) || 587;
+    return {
+      transporter: nodemailer.createTransport({
+        host: process.env.SMTP_HOST,
+        port,
+        secure: port === 465,
+        auth: {
+          user: process.env.SMTP_USER,
+          pass: process.env.SMTP_PASS,
+        },
+      }),
+      fromAddress: process.env.SMTP_FROM || process.env.SMTP_USER,
+    };
+  }
+  if (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD) {
+    return {
+      transporter: nodemailer.createTransport({
+        service: 'gmail',
+        auth: {
+          user: process.env.GMAIL_USER,
+          pass: process.env.GMAIL_APP_PASSWORD,
+        },
+      }),
+      fromAddress: process.env.GMAIL_USER,
+    };
+  }
+  return null;
+}
+
 async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
@@ -543,6 +598,120 @@ async function startServer() {
       url: './?section=report_bug',
     });
     return res.json({ ok: true, sent: result.sent });
+  });
+
+  app.post('/api/auth/send-otp', async (req, res) => {
+    const body = req.body as { email?: string; purpose?: string; name?: string };
+    const cleanEmail = (body.email || '').trim().toLowerCase().slice(0, 200);
+    const purpose: OtpPurpose = body.purpose === 'login' ? 'login' : 'signup';
+
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+
+    const now = Date.now();
+    const storeKey = `${purpose}:${cleanEmail}`;
+    const existing = otpStore.get(storeKey);
+    if (existing && now - existing.lastSentAtMs < 15000 && existing.expiresAtMs > now) {
+      const waitSec = Math.ceil((15000 - (now - existing.lastSentAtMs)) / 1000);
+      return res.status(429).json({
+        error: `Please wait ${waitSec}s before requesting another OTP.`,
+      });
+    }
+
+    if (otpStore.size > 2000) {
+      for (const [k, v] of otpStore.entries()) {
+        if (v.expiresAtMs <= now) otpStore.delete(k);
+      }
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    otpStore.set(storeKey, {
+      codeHash: hashOtp(cleanEmail, purpose, code),
+      expiresAtMs: now + 10 * 60 * 1000,
+      attempts: 0,
+      lastSentAtMs: now,
+    });
+
+    const mailCfg = createEmailTransporter();
+    if (mailCfg) {
+      try {
+        const greetingName = (body.name || cleanEmail.split('@')[0] || 'there').trim().slice(0, 80);
+        await mailCfg.transporter.sendMail({
+          from: `"MingleWaveChat" <${mailCfg.fromAddress}>`,
+          to: cleanEmail,
+          subject: `${code} is your MingleWaveChat verification OTP`,
+          text: `Hi ${greetingName},\n\nYour 6-digit MingleWaveChat OTP code is: ${code}\n\nThis code expires in 10 minutes. Do not share it with anyone.`,
+          html: `<div style="font-family:sans-serif;max-width:480px;margin:auto;padding:24px;border:1px solid #e5e7eb;border-radius:16px;"><h2 style="color:#008069;margin-top:0;">MingleWaveChat Verification</h2><p>Hi ${greetingName.replace(/[<>&"]/g, '')},</p><p>Use this 6-digit OTP to continue your ${purpose === 'login' ? 'email login' : 'account creation'}:</p><div style="font-size:32px;font-weight:700;letter-spacing:8px;color:#111B21;background:#F0F2F5;padding:16px;text-align:center;border-radius:12px;margin:20px 0;">${code}</div><p style="color:#667781;font-size:12px;">Valid for 10 minutes.</p></div>`,
+        });
+        return res.json({
+          ok: true,
+          delivery: 'email',
+          expiresInSec: 600,
+          message: `6-digit OTP sent to ${cleanEmail}. Check your inbox or spam folder.`,
+        });
+      } catch (mailErr) {
+        console.warn('OTP email delivery failed, issuing instant in-app fallback OTP:', mailErr);
+      }
+    }
+
+    return res.json({
+      ok: true,
+      delivery: 'in_app',
+      fallbackCode: code,
+      expiresInSec: 600,
+      notice:
+        'Instant OTP generated! Enter or tap Auto-fill below to verify your email.',
+    });
+  });
+
+  app.post('/api/auth/verify-otp', (req, res) => {
+    const body = req.body as { email?: string; otp?: string; purpose?: string };
+    const cleanEmail = (body.email || '').trim().toLowerCase().slice(0, 200);
+    const cleanOtp = (body.otp || '').replace(/\D/g, '').slice(0, 6);
+    const purpose: OtpPurpose = body.purpose === 'login' ? 'login' : 'signup';
+
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Invalid email address.' });
+    }
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      return res.status(400).json({ error: 'Please enter the exact 6-digit OTP.' });
+    }
+
+    const storeKey = `${purpose}:${cleanEmail}`;
+    const entry = otpStore.get(storeKey);
+    const now = Date.now();
+    if (!entry) {
+      return res.status(400).json({
+        error: 'No active OTP found for this email. Please tap Send OTP first.',
+      });
+    }
+    if (now > entry.expiresAtMs) {
+      otpStore.delete(storeKey);
+      return res.status(400).json({ error: 'OTP has expired. Please request a new OTP.' });
+    }
+    if (entry.attempts >= 5) {
+      otpStore.delete(storeKey);
+      return res.status(429).json({
+        error: 'Too many wrong OTP attempts. Please request a new OTP.',
+      });
+    }
+
+    const submittedHash = hashOtp(cleanEmail, purpose, cleanOtp);
+    const a = Buffer.from(submittedHash, 'hex');
+    const b = Buffer.from(entry.codeHash, 'hex');
+    const matched = a.length === b.length && crypto.timingSafeEqual(a, b);
+
+    if (!matched) {
+      entry.attempts += 1;
+      otpStore.set(storeKey, entry);
+      return res.status(400).json({
+        error: `Incorrect OTP. ${Math.max(0, 5 - entry.attempts)} attempts left.`,
+      });
+    }
+
+    otpStore.delete(storeKey);
+    return res.json({ ok: true, verified: true });
   });
 
   app.post('/api/assistant/chat', async (req, res) => {

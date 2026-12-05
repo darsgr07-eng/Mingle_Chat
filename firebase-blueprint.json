@@ -121,6 +121,8 @@
         "starredBy": { "type": "array" },
         "deletedFor": { "type": "array" },
         "isDeletedForEveryone": { "type": "boolean" },
+        "isEdited": { "type": "boolean" },
+        "editedAtMs": { "type": "number" },
         "status": { "type": "string", "enum": ["sent", "delivered", "read"] },
         "createdAtMs": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -158,6 +160,26 @@
         "callId", "callerId", "callerName", "callerAvatar", "calleeId",
         "calleeName", "calleeAvatar", "participantIds", "callType",
         "status", "durationSec", "createdAtMs", "createdAt", "updatedAt"
+      ]
+    },
+    "CallSignal": {
+      "title": "CallSignal",
+      "description": "WebRTC offer, answer, and ICE candidate signaling messages inside a call.",
+      "type": "object",
+      "properties": {
+        "signalId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "callId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array" },
+        "type": { "type": "string", "enum": ["offer", "answer", "candidate"] },
+        "payload": { "type": "string", "minLength": 1, "maxLength": 20000 },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "signalId", "callId", "senderId", "participantIds", "type",
+        "payload", "createdAtMs", "createdAt", "updatedAt"
       ]
     },
     "StatusUpdate": {
@@ -334,6 +356,10 @@
     "/calls/{callId}": {
       "schema": { "$ref": "#/entities/CallLog" },
       "description": "Voice and video call records and live signaling state."
+    },
+    "/calls/{callId}/signals/{signalId}": {
+      "schema": { "$ref": "#/entities/CallSignal" },
+      "description": "WebRTC signaling records exchanged between call participants."
     },
     "/statuses/{statusId}": {
       "schema": { "$ref": "#/entities/StatusUpdate" },

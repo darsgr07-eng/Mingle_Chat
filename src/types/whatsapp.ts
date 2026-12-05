@@ -84,6 +84,8 @@ export interface ChatMessage {
   starredBy: string[];
   deletedFor: string[];
   isDeletedForEveryone: boolean;
+  isEdited?: boolean;
+  editedAtMs?: number;
   status: MessageStatus;
   createdAtMs: number;
   createdAt?: unknown;
@@ -102,6 +104,20 @@ export interface CallLog {
   callType: CallType;
   status: CallStatus;
   durationSec: number;
+  createdAtMs: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type CallSignalType = 'offer' | 'answer' | 'candidate';
+
+export interface CallSignal {
+  signalId: string;
+  callId: string;
+  senderId: string;
+  participantIds: string[];
+  type: CallSignalType;
+  payload: string;
   createdAtMs: number;
   createdAt?: unknown;
   updatedAt?: unknown;

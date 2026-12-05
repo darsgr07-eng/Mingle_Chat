@@ -165,8 +165,8 @@ service cloud.firestore {
         'messageId', 'chatId', 'senderId', 'senderName', 'participantIds',
         'type', 'text', 'mediaUrl', 'audioDurationSec', 'replyToId',
         'replyToSender', 'replyToText', 'reactionEmoji', 'starredBy',
-        'deletedFor', 'isDeletedForEveryone', 'status', 'createdAtMs',
-        'createdAt', 'updatedAt'
+        'deletedFor', 'isDeletedForEveryone', 'isEdited', 'editedAtMs',
+        'status', 'createdAtMs', 'createdAt', 'updatedAt'
       ])
       && isValidId(data.messageId)
       && isValidId(data.chatId)
@@ -189,6 +189,8 @@ service cloud.firestore {
       && isBoundedStringList(data.starredBy, 25)
       && isBoundedStringList(data.deletedFor, 25)
       && data.isDeletedForEveryone is bool
+      && (!('isEdited' in data) || data.isEdited is bool)
+      && (!('editedAtMs' in data) || (data.editedAtMs is number && data.editedAtMs >= 0))
       && data.status in ['sent', 'delivered', 'read']
       && data.createdAtMs is number
       && data.createdAt is timestamp
@@ -221,6 +223,28 @@ service cloud.firestore {
       && data.durationSec is number
       && data.durationSec >= 0
       && data.durationSec <= 86400
+      && data.createdAtMs is number
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidCallSignal(data) {
+      return data.keys().hasAll([
+        'signalId', 'callId', 'senderId', 'participantIds', 'type',
+        'payload', 'createdAtMs', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'signalId', 'callId', 'senderId', 'participantIds', 'type',
+        'payload', 'createdAtMs', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.signalId)
+      && isValidId(data.callId)
+      && isValidId(data.senderId)
+      && data.participantIds is list
+      && data.participantIds.size() >= 1
+      && data.participantIds.size() <= 10
+      && data.participantIds[0] is string
+      && data.type in ['offer', 'answer', 'candidate']
+      && isStringBounded(data.payload, 1, 20000)
       && data.createdAtMs is number
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
@@ -559,6 +583,14 @@ service cloud.firestore {
               && incoming().diff(existing()).affectedKeys().hasOnly([
                 'isDeletedForEveryone', 'text', 'mediaUrl', 'updatedAt'
               ]))
+            ||
+            // Action: Sender edits their own non-deleted text message
+            (existing().senderId == request.auth.uid
+              && existing().type == 'text'
+              && !existing().isDeletedForEveryone
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'text', 'isEdited', 'editedAtMs', 'updatedAt'
+              ]))
           );
 
         allow delete: if isValidId(chatId) && isValidId(messageId)
@@ -604,6 +636,34 @@ service cloud.firestore {
       allow delete: if isValidId(callId)
         && isVerifiedUser()
         && (existing().callerId == request.auth.uid || existing().calleeId == request.auth.uid);
+
+      match /signals/{signalId} {
+        allow get: if isValidId(callId) && isValidId(signalId)
+          && isVerifiedUser()
+          && exists(/databases/$(database)/documents/calls/$(callId))
+          && request.auth.uid in get(/databases/$(database)/documents/calls/$(callId)).data.participantIds;
+
+        allow list: if isVerifiedUser()
+          && request.auth.uid in existing().participantIds;
+
+        allow create: if isValidId(callId) && isValidId(signalId)
+          && isVerifiedUser()
+          && isValidCallSignal(incoming())
+          && incoming().signalId == signalId
+          && incoming().callId == callId
+          && incoming().senderId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/calls/$(callId))
+          && request.auth.uid in get(/databases/$(database)/documents/calls/$(callId)).data.participantIds
+          && incoming().participantIds == get(/databases/$(database)/documents/calls/$(callId)).data.participantIds;
+
+        allow update: if false;
+
+        allow delete: if isValidId(callId) && isValidId(signalId)
+          && isVerifiedUser()
+          && request.auth.uid in existing().participantIds;
+      }
     }
 
     // 7. Status Updates & Owner-Only Views

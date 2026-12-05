@@ -126,7 +126,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
             </p>
           </div>
 
-          {isAssistant && (
+          {(isAssistant || chat.type === 'direct') && (
             <div className="flex justify-center gap-4 pt-2">
               <button
                 type="button"

@@ -18,17 +18,29 @@ import {
 } from '../lib/seedData';
 import type { CallLog, CallType } from '../types/whatsapp';
 
+interface CallContactOption {
+  uid: string;
+  name: string;
+  avatar: string;
+  subtitle?: string;
+}
+
 interface CallsTabProps {
   currentUid: string;
   calls: CallLog[];
-  onCallAssistant: (type: CallType) => void;
+  contacts: CallContactOption[];
+  onStartCall: (
+    type: CallType,
+    target?: { uid: string; name: string; avatar?: string }
+  ) => void;
   onClearCalls: () => void;
 }
 
 export const CallsTab: React.FC<CallsTabProps> = ({
   currentUid,
   calls,
-  onCallAssistant,
+  contacts,
+  onStartCall,
   onClearCalls,
 }) => {
   const [copiedLink, setCopiedLink] = useState(false);
@@ -39,7 +51,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
   );
 
   const handleCopyCallLink = () => {
-    const link = `${window.location.origin}/?mingle-call=${Math.random().toString(36).slice(2, 10)}`;
+    const link = `${window.location.origin}${window.location.pathname}?mingle-call=${Math.random().toString(36).slice(2, 10)}`;
     navigator.clipboard?.writeText(link);
     setCopiedLink(true);
     window.setTimeout(() => setCopiedLink(false), 2500);
@@ -79,7 +91,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => onCallAssistant('audio')}
+              onClick={() => onStartCall('audio')}
               className="w-10 h-10 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white flex items-center justify-center cursor-pointer"
               aria-label="Voice call MingleWaveChat Assistant"
             >
@@ -87,7 +99,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onCallAssistant('video')}
+              onClick={() => onStartCall('video')}
               className="w-10 h-10 rounded-full bg-[#008069] hover:bg-[#006B58] text-white flex items-center justify-center cursor-pointer"
               aria-label="Video call MingleWaveChat Assistant"
             >
@@ -113,7 +125,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
               <div className="text-xs text-[#667781] dark:text-[#8696A0]">
                 {copiedLink
                   ? 'Link copied to clipboard'
-                  : 'Copy link to open your MingleWaveChat Assistant'}
+                  : 'Copy link to open MingleWaveChat'}
               </div>
             </div>
           </div>
@@ -124,6 +136,63 @@ export const CallsTab: React.FC<CallsTabProps> = ({
           )}
         </button>
 
+        {/* Direct Contacts for Quick Calling */}
+        {contacts.length > 0 && (
+          <div>
+            <div className="px-4 pt-3 pb-1 text-xs font-semibold text-[#667781] dark:text-[#8696A0]">
+              Contacts · Voice & Video Calls
+            </div>
+            {contacts.map((contact) => (
+              <div
+                key={contact.uid}
+                className="px-4 py-3 flex items-center justify-between hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] border-b border-black/5 dark:border-white/5"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <Avatar src={contact.avatar} name={contact.name} size="md" />
+                  <div className="min-w-0">
+                    <div className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                      {contact.name}
+                    </div>
+                    <div className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
+                      {contact.subtitle || 'MingleWaveChat user'}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onStartCall('audio', {
+                        uid: contact.uid,
+                        name: contact.name,
+                        avatar: contact.avatar,
+                      })
+                    }
+                    className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-[#008069] dark:text-[#00A884] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                    aria-label={`Voice call ${contact.name}`}
+                  >
+                    <Phone className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onStartCall('video', {
+                        uid: contact.uid,
+                        name: contact.name,
+                        avatar: contact.avatar,
+                      })
+                    }
+                    className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-[#008069] dark:text-[#00A884] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                    aria-label={`Video call ${contact.name}`}
+                  >
+                    <Video className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Recent Calls */}
         <div className="px-4 pt-3 pb-1 text-xs font-semibold text-[#667781] dark:text-[#8696A0]">
           Recent calls
@@ -132,12 +201,13 @@ export const CallsTab: React.FC<CallsTabProps> = ({
         {sortedCalls.length === 0 ? (
           <div className="py-12 px-6 text-center">
             <p className="text-sm text-[#667781] dark:text-[#8696A0]">
-              No call history yet. Tap the phone or video button above to talk to MingleWaveChat Assistant.
+              No call history yet. Tap a phone or video button above to start a voice or video call.
             </p>
           </div>
         ) : (
           sortedCalls.map((call) => {
             const isOutgoing = call.callerId === currentUid;
+            const peerUid = isOutgoing ? call.calleeId : call.callerId;
             const peerName = isOutgoing
               ? call.calleeName
               : call.callerId === MINGLE_ASSISTANT_ID
@@ -186,7 +256,14 @@ export const CallsTab: React.FC<CallsTabProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => onCallAssistant(call.callType)}
+                  onClick={() =>
+                    onStartCall(
+                      call.callType,
+                      peerUid === MINGLE_ASSISTANT_ID
+                        ? undefined
+                        : { uid: peerUid, name: peerName, avatar: peerAvatar }
+                    )
+                  }
                   className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-[#008069] dark:text-[#00A884] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                   aria-label={`Call ${peerName}`}
                 >

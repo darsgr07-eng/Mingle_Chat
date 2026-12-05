@@ -3,12 +3,15 @@ import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
   onAuthStateChanged,
+  RecaptchaVerifier,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signInWithPhoneNumber,
   signInWithPopup,
   signOut,
   updateProfile,
+  type ConfirmationResult,
   type User as FirebaseUser,
 } from 'firebase/auth';
 import {
@@ -39,11 +42,14 @@ import {
 import {
   auth,
   db,
+  extractIndianTenDigits,
+  formatIndianPhone,
   generateId,
   githubProvider,
   googleProvider,
   handleFirestoreError,
   isAdminEmail,
+  isValidIndianTenDigits,
   OperationType,
   sanitizeEmailLookupKey,
   sanitizeId,
@@ -183,6 +189,29 @@ export default function App() {
   const ensuredWorkspaceRef = useRef(false);
   const seenBugIdsRef = useRef<Set<string> | null>(null);
   const pendingSignupNameRef = useRef<string | null>(null);
+  const phoneConfirmationRef = useRef<ConfirmationResult | null>(null);
+  const recaptchaVerifierRef = useRef<RecaptchaVerifier | null>(null);
+
+  const clearPhoneRecaptcha = useCallback(() => {
+    if (recaptchaVerifierRef.current) {
+      try {
+        recaptchaVerifierRef.current.clear();
+      } catch {
+        // Ignore cleanup failure
+      }
+      recaptchaVerifierRef.current = null;
+    }
+    if (typeof document !== 'undefined') {
+      const container = document.getElementById('mingle-phone-recaptcha');
+      if (container) container.innerHTML = '';
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearPhoneRecaptcha();
+    };
+  }, [clearPhoneRecaptcha]);
 
   const handleChangeLanguage = useCallback((lang: PreferredLanguage) => {
     setPreferredLanguage(lang);
@@ -271,15 +300,19 @@ export default function App() {
         if (!snap.exists()) {
           const preferredName = pendingSignupNameRef.current?.trim();
           pendingSignupNameRef.current = null;
+          const initialPhone = user.phoneNumber
+            ? formatIndianPhone(user.phoneNumber)
+            : '';
           const initial: UserAccount = {
             uid: user.uid,
             email: user.email || `${user.uid}@mingle.local`,
             displayName:
               preferredName ||
               user.displayName ||
+              initialPhone ||
               user.email?.split('@')[0] ||
               'MingleWaveChat User',
-            phone: '',
+            phone: initialPhone,
             about: 'Hey there! I am using MingleWaveChat.',
             photoURL: user.photoURL || '',
             theme: 'light',
@@ -299,9 +332,8 @@ export default function App() {
             updatedAt: serverTimestamp(),
           });
 
-          const lookupEmail = initial.email;
-          if (lookupEmail) {
-            const lookupKey = sanitizeEmailLookupKey(lookupEmail);
+          if (user.email) {
+            const lookupKey = sanitizeEmailLookupKey(user.email);
             await setDoc(doc(db, 'userLookup', lookupKey), {
               uid: user.uid,
               displayName: initial.displayName.slice(0, 80),
@@ -698,6 +730,106 @@ export default function App() {
     }
   };
 
+  const handleSendPhoneOtp = async (
+    rawDigits: string,
+    recaptchaContainerId: string
+  ) => {
+    const cleanDigits = extractIndianTenDigits(rawDigits);
+    if (!isValidIndianTenDigits(cleanDigits)) {
+      const msg = 'Please enter a valid 10-digit +91 mobile number.';
+      setLoginError(msg);
+      throw new Error(msg);
+    }
+
+    setLoginLoading(true);
+    setLoginError(null);
+    clearPhoneRecaptcha();
+
+    try {
+      const verifier = new RecaptchaVerifier(auth, recaptchaContainerId, {
+        size: 'invisible',
+      });
+      recaptchaVerifierRef.current = verifier;
+      const confirmation = await signInWithPhoneNumber(
+        auth,
+        `+91${cleanDigits}`,
+        verifier
+      );
+      phoneConfirmationRef.current = confirmation;
+    } catch (err) {
+      clearPhoneRecaptcha();
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
+        setLoginError(
+          `Phone Sign-in is not enabled in Firebase Console yet. Enable Phone under Authentication → Sign-in method for project ${firebaseConfig.projectId}.`
+        );
+      } else if (code === 'auth/billing-not-enabled') {
+        setLoginError(
+          `Firebase SMS requires Blaze billing or a test phone number added in Firebase Console (Authentication → Sign-in method → Phone → Phone numbers for testing).`
+        );
+      } else if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        setLoginError(
+          `Domain "${host}" is not authorized yet. Add it in Firebase Console → Authentication → Settings → Authorized domains.`
+        );
+      } else if (code === 'auth/invalid-phone-number') {
+        setLoginError('Please enter a valid 10-digit +91 mobile number.');
+      } else if (code === 'auth/too-many-requests') {
+        setLoginError('Too many SMS attempts. Please wait a moment and try again.');
+      } else if (
+        code === 'auth/captcha-check-failed' ||
+        code === 'auth/missing-client-identifier'
+      ) {
+        setLoginError('Verification check failed. Please tap Send SMS OTP again.');
+      } else {
+        setLoginError(
+          err instanceof Error ? err.message : 'Unable to send mobile SMS OTP right now.'
+        );
+      }
+      throw err;
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleVerifyPhoneOtp = async (otpCode: string) => {
+    const cleanCode = otpCode.replace(/\D/g, '').slice(0, 6);
+    if (cleanCode.length !== 6) {
+      const msg = 'Please enter the 6-digit SMS OTP.';
+      setLoginError(msg);
+      throw new Error(msg);
+    }
+    if (!phoneConfirmationRef.current) {
+      const msg = 'OTP session expired. Please request a new SMS OTP.';
+      setLoginError(msg);
+      throw new Error(msg);
+    }
+
+    setLoginLoading(true);
+    setLoginError(null);
+    try {
+      await phoneConfirmationRef.current.confirm(cleanCode);
+      phoneConfirmationRef.current = null;
+      clearPhoneRecaptcha();
+      setPendingQrLogin(null);
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/invalid-verification-code') {
+        setLoginError('Incorrect 6-digit SMS OTP. Please check and try again.');
+      } else if (code === 'auth/code-expired' || code === 'auth/session-expired') {
+        phoneConfirmationRef.current = null;
+        setLoginError('SMS OTP expired. Tap Resend OTP to receive a new code.');
+      } else {
+        setLoginError(
+          err instanceof Error ? err.message : 'Unable to verify mobile OTP.'
+        );
+      }
+      throw err;
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
   const claimPhoneLookup = async (
     uid: string,
     newPhone: string,
@@ -759,7 +891,7 @@ export default function App() {
     email: string,
     profile: { displayName: string; about: string; photoURL: string }
   ) => {
-    if (!email) return;
+    if (!email || email.endsWith('@mingle.local')) return;
     const lookupKey = sanitizeEmailLookupKey(email);
     const lookupRef = doc(db, 'userLookup', lookupKey);
     const lookupSnap = await getDoc(lookupRef);
@@ -1971,6 +2103,8 @@ export default function App() {
         onEmailLogin={handleEmailLogin}
         onEmailSignup={handleEmailSignup}
         onForgotPassword={handleForgotPassword}
+        onSendPhoneOtp={handleSendPhoneOtp}
+        onVerifyPhoneOtp={handleVerifyPhoneOtp}
         onQrLogin={handleQrLogin}
         pendingQrLogin={pendingQrLogin}
         loading={loginLoading}
@@ -2143,7 +2277,7 @@ export default function App() {
                     await deleteDoc(doc(db, 'userLookup', pKey)).catch(() => undefined);
                   }
                 }
-                if (account.email) {
+                if (account.email && !account.email.endsWith('@mingle.local')) {
                   const eKey = sanitizeEmailLookupKey(account.email);
                   await deleteDoc(doc(db, 'userLookup', eKey)).catch(() => undefined);
                 }

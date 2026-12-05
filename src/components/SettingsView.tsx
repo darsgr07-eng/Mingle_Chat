@@ -556,7 +556,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div>
                   <div className="text-[15px] font-medium">Log out</div>
                   <div className="text-xs opacity-75">
-                    Sign out from {account.email}
+                    Sign out from{' '}
+                    {account.email.endsWith('@mingle.local')
+                      ? account.phone || 'your mobile account'
+                      : account.email}
                   </div>
                 </div>
               </button>
@@ -670,10 +673,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="p-4 space-y-4 max-w-lg mx-auto">
             <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-1">
               <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
-                Signed-in Email
+                {account.email.endsWith('@mingle.local')
+                  ? 'Signed-in Mobile Number'
+                  : 'Signed-in Email'}
               </div>
               <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
-                {account.email}
+                {account.email.endsWith('@mingle.local')
+                  ? account.phone || 'Mobile Sign-In'
+                  : account.email}
               </div>
             </div>
 
@@ -684,7 +691,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   Security notifications active
                 </div>
                 <p className="text-xs text-[#667781] dark:text-[#8696A0] mt-0.5">
-                  Your MingleWaveChat account is protected by Google or GitHub authentication and private Firestore rules.
+                  Your MingleWaveChat account is protected by Firebase authentication and private Firestore rules.
                 </p>
               </div>
             </div>

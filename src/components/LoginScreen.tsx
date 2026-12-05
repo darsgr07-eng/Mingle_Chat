@@ -130,6 +130,71 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     return true;
   };
 
+  const trySendOtpViaEmailJs = async (
+    cleanEmail: string,
+    purpose: 'login' | 'signup',
+    greetingName: string
+  ): Promise<{ sent: boolean; error?: string }> => {
+    const serviceId = (import.meta.env.VITE_EMAILJS_SERVICE_ID || '').trim();
+    const templateId = (import.meta.env.VITE_EMAILJS_TEMPLATE_ID || '').trim();
+    const publicKey = (import.meta.env.VITE_EMAILJS_PUBLIC_KEY || '').trim();
+    if (!serviceId || !templateId || !publicKey) {
+      return { sent: false };
+    }
+
+    const code = generateSecureSixDigitOtp();
+    try {
+      const resp = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          service_id: serviceId,
+          template_id: templateId,
+          user_id: publicKey,
+          template_params: {
+            to_email: cleanEmail,
+            email: cleanEmail,
+            user_email: cleanEmail,
+            reply_to: cleanEmail,
+            to_name: greetingName || cleanEmail.split('@')[0] || 'there',
+            from_name: 'MingleWaveChat',
+            app_name: 'MingleWaveChat',
+            purpose: purpose === 'login' ? 'email login' : 'account creation',
+            otp: code,
+            otp_code: code,
+            passcode: code,
+            code,
+          },
+        }),
+      });
+      if (!resp.ok) {
+        const errText = (await resp.text()).trim().slice(0, 140);
+        return { sent: false, error: errText || `EmailJS HTTP ${resp.status}` };
+      }
+
+      localOtpRef.current = {
+        email: cleanEmail,
+        purpose,
+        code,
+        expiresAtMs: Date.now() + 10 * 60 * 1000,
+        attempts: 0,
+      };
+      setStep('otp');
+      setResendSec(15);
+      setFallbackOtp(null);
+      setMailDiagNotice(null);
+      setOtpNotice(
+        `6-digit OTP sent to ${cleanEmail}. Check your inbox or spam folder.`
+      );
+      return { sent: true };
+    } catch (err) {
+      return {
+        sent: false,
+        error: err instanceof Error ? err.message : 'EmailJS request failed',
+      };
+    }
+  };
+
   const issueClientFallbackOtp = (cleanEmail: string, purpose: 'login' | 'signup') => {
     const code = generateSecureSixDigitOtp();
     localOtpRef.current = {
@@ -151,6 +216,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     if (!validateCredentialsForm()) return;
     const cleanEmail = email.trim().toLowerCase();
     const purpose: 'login' | 'signup' = authMode === 'signup' ? 'signup' : 'login';
+    const greetingName = fullName.trim() || cleanEmail.split('@')[0] || 'there';
 
     setOtpBusy(true);
     setLocalError(null);
@@ -158,6 +224,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setMailDiagNotice(null);
     setFallbackOtp(null);
     localOtpRef.current = null;
+
+    const fallbackToStaticEmailOrLocal = async () => {
+      const emailJsResult = await trySendOtpViaEmailJs(cleanEmail, purpose, greetingName);
+      if (emailJsResult.sent) return;
+
+      issueClientFallbackOtp(cleanEmail, purpose);
+      setMailDiagNotice(
+        emailJsResult.error
+          ? `EmailJS delivery failed (${emailJsResult.error}), so an instant OTP was generated locally.`
+          : 'GitHub Pages / static host cannot run the Node email backend without VITE_API_ORIGIN or EmailJS, so an instant OTP was generated locally.'
+      );
+    };
 
     try {
       const res = await fetch(getApiUrl('/api/auth/send-otp'), {
@@ -189,16 +267,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
       if (!data || (!res.ok && !data.error)) {
         // Non-JSON response or static-host error (e.g. GitHub Pages 404/HTML or cross-origin redirect)
-        issueClientFallbackOtp(cleanEmail, purpose);
-        setMailDiagNotice(
-          'Backend email server is unreachable from this static host, so an instant OTP was generated locally.'
-        );
+        await fallbackToStaticEmailOrLocal();
         return;
       }
 
       if (!res.ok) {
         setLocalError(data.error || 'Could not send OTP right now.');
         return;
+      }
+
+      if (data.delivery === 'in_app') {
+        const emailJsResult = await trySendOtpViaEmailJs(cleanEmail, purpose, greetingName);
+        if (emailJsResult.sent) return;
       }
 
       setStep('otp');
@@ -221,11 +301,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         );
       }
     } catch {
-      // Static hosts (e.g. GitHub Pages) cannot reach auth-protected preview APIs; issue local fallback OTP
-      issueClientFallbackOtp(cleanEmail, purpose);
-      setMailDiagNotice(
-        'Backend email server is unreachable from this host, so an instant OTP was generated locally.'
-      );
+      // Static hosts (e.g. GitHub Pages) cannot reach auth-protected preview APIs; try EmailJS or local fallback
+      await fallbackToStaticEmailOrLocal();
     } finally {
       setOtpBusy(false);
     }

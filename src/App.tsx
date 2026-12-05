@@ -1053,11 +1053,15 @@ export default function App() {
         lastMessageAtMs: now,
       };
 
-      await setDoc(doc(db, 'chats', chatId), {
-        ...newChat,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      try {
+        await setDoc(doc(db, 'chats', chatId), {
+          ...newChat,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // If document already exists or minor race condition, just open it
+      }
       setActiveTab('chats');
       setSettingsSection(null);
       setActiveChatId(chatId);

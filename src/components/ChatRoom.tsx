@@ -139,6 +139,77 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
+
+  // Detect mobile virtual keyboard via visualViewport
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const checkKeyboard = () => {
+      const vv = window.visualViewport;
+      if (!vv) return;
+      // If visual viewport is significantly shorter than window.innerHeight, keyboard is showing
+      const diff = window.innerHeight - vv.height;
+      const open = diff > 100;
+      setIsKeyboardOpen(open);
+
+      if (open) {
+        window.setTimeout(() => {
+          scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+        }, 80);
+      }
+    };
+
+    const vv = window.visualViewport;
+    if (vv) {
+      vv.addEventListener('resize', checkKeyboard);
+    }
+    window.addEventListener('resize', checkKeyboard);
+
+    return () => {
+      if (vv) {
+        vv.removeEventListener('resize', checkKeyboard);
+      }
+      window.removeEventListener('resize', checkKeyboard);
+    };
+  }, []);
+
+  // Dynamically auto-size textarea based on content
+  useEffect(() => {
+    if (composerInputRef.current) {
+      composerInputRef.current.style.height = 'auto';
+      composerInputRef.current.style.height = `${Math.min(
+        composerInputRef.current.scrollHeight,
+        120
+      )}px`;
+    }
+  }, [text]);
+
+  const handleComposerFocus = () => {
+    setShowEmoji(false);
+    setShowAttach(false);
+    window.setTimeout(() => {
+      scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }, 180);
+  };
+
+  const handleToggleEmoji = () => {
+    composerInputRef.current?.blur();
+    setShowEmoji((v) => !v);
+    setShowAttach(false);
+    window.setTimeout(() => {
+      scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }, 120);
+  };
+
+  const handleToggleAttach = () => {
+    composerInputRef.current?.blur();
+    setShowAttach((v) => !v);
+    setShowEmoji(false);
+    window.setTimeout(() => {
+      scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }, 120);
+  };
 
   useEffect(() => {
     return () => {
@@ -208,11 +279,13 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
       setEditingMsg(null);
       setText('');
       setShowEmoji(false);
+      if (composerInputRef.current) composerInputRef.current.style.height = 'auto';
       await onEditMessage(target, trimmed);
       return;
     }
     setText('');
     setShowEmoji(false);
+    if (composerInputRef.current) composerInputRef.current.style.height = 'auto';
     const r = replyTo;
     setReplyTo(null);
     await onSendMessage({
@@ -392,7 +465,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   const isMuted = chat.mutedBy.includes(currentUser.uid);
 
   return (
-    <div className="flex flex-col h-full w-full relative overflow-hidden">
+    <div className="flex flex-col h-full min-h-0 w-full relative overflow-hidden">
       {/* Top Chat Header */}
       <header className="h-14 px-2 md:px-4 flex items-center justify-between bg-[#008069] md:bg-[#F0F2F5] dark:bg-[#202C33] text-white md:text-[#111B21] md:dark:text-[#E9EDEF] border-b border-black/10 dark:border-white/10 shrink-0 z-20">
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -647,7 +720,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
       {/* Messages Canvas */}
       <div
         style={wallpaperStyle}
-        className="flex-1 overflow-y-auto px-3 sm:px-6 md:px-10 py-4 space-y-2.5 relative"
+        className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 md:px-10 py-4 space-y-2.5 relative overscroll-contain"
         onClick={() => setActiveMsgId(null)}
       >
         <div className="max-w-md mx-auto my-2 px-3.5 py-2 rounded-xl bg-[#FFEECD]/95 dark:bg-[#182229]/95 text-[#54656F] dark:text-[#FFD279] text-[11.5px] text-center shadow-xs flex items-center justify-center gap-1.5">
@@ -1144,14 +1217,15 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
           </button>
         </div>
       ) : (
-        <div className="px-2 sm:px-3 py-2 pb-safe bg-[#F0F2F5] dark:bg-[#202C33] flex items-end gap-2 z-20 shrink-0">
+        <div
+          className={`px-2 sm:px-3 pt-2 ${
+            isKeyboardOpen ? 'pb-2' : 'pb-safe pb-2'
+          } bg-[#F0F2F5] dark:bg-[#202C33] flex items-end gap-2 z-20 shrink-0 transition-[padding] duration-150`}
+        >
           <div className="flex-1 flex items-center bg-white dark:bg-[#2A3942] rounded-3xl px-2 py-1 shadow-xs min-w-0">
             <button
               type="button"
-              onClick={() => {
-                setShowEmoji((v) => !v);
-                setShowAttach(false);
-              }}
+              onClick={handleToggleEmoji}
               className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#54656F] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-white cursor-pointer shrink-0"
               aria-label="Emoji picker"
             >
@@ -1162,6 +1236,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
               dir="auto"
               rows={1}
               value={text}
+              onFocus={handleComposerFocus}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Escape' && editingMsg) {
@@ -1182,15 +1257,12 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                     ? 'Ask in Urdu, Hindi, or English...'
                     : 'Message'
               }
-              className="flex-1 min-w-0 max-h-28 px-2 py-2 bg-transparent text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none resize-none"
+              className="flex-1 min-w-0 max-h-28 px-2 py-2 bg-transparent text-base sm:text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none resize-none leading-5"
             />
             <button
               type="button"
-              onClick={() => {
-                setShowAttach((v) => !v);
-                setShowEmoji(false);
-              }}
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#54656F] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-white cursor-pointer"
+              onClick={handleToggleAttach}
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#54656F] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-white cursor-pointer shrink-0"
               aria-label="Attach media"
             >
               <Paperclip className="w-5 h-5" />
@@ -1199,7 +1271,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
               <button
                 type="button"
                 onClick={() => photoInputRef.current?.click()}
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#54656F] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-white cursor-pointer"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#54656F] dark:text-[#8696A0] hover:text-[#111B21] dark:hover:text-white cursor-pointer shrink-0"
                 aria-label="Send photo"
               >
                 <Camera className="w-5 h-5" />

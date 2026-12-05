@@ -356,7 +356,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
           <form
             onSubmit={handleCreateSubmit}
-            className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-2xl p-5 space-y-4 shadow-xl border border-black/10 dark:border-white/10"
+            className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-2xl p-5 space-y-4 shadow-xl border border-black/10 dark:border-white/10 max-h-[85vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
@@ -445,7 +445,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
           <form
             onSubmit={handleAddGroupSubmit}
-            className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-2xl p-5 space-y-4 shadow-xl border border-black/10 dark:border-white/10"
+            className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-2xl p-5 space-y-4 shadow-xl border border-black/10 dark:border-white/10 max-h-[85vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">

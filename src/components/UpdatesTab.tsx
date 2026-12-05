@@ -780,7 +780,10 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
 
       {/* Channel Feed View Overlay (Mobile & Desktop friendly) */}
       {activeChannel && (
-        <div className="fixed inset-0 z-40 md:absolute md:inset-0 bg-[#EFEAE2] dark:bg-[#0B141A] flex flex-col">
+        <div
+          style={{ height: 'var(--visual-viewport-height, 100dvh)' }}
+          className="fixed inset-0 z-40 md:absolute md:inset-0 md:h-full bg-[#EFEAE2] dark:bg-[#0B141A] flex flex-col min-h-0"
+        >
           <header className="h-14 px-2 sm:px-4 flex items-center justify-between bg-[#008069] dark:bg-[#202C33] text-white shrink-0">
             <div className="flex items-center gap-2 min-w-0 flex-1">
               <button
@@ -841,7 +844,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
             className="hidden"
           />
 
-          <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
             {channelError && (
               <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-500">
                 {channelError}
@@ -1114,8 +1117,11 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
       {/* Text Status Composer Overlay */}
       {(composerMode === 'text' || openComposerTrigger) && (
         <div
-          style={{ backgroundColor: STATUS_BG_COLORS[bgIndex] }}
-          className="fixed inset-0 z-50 flex flex-col justify-between p-6 text-white"
+          style={{
+            backgroundColor: STATUS_BG_COLORS[bgIndex],
+            height: 'var(--visual-viewport-height, 100dvh)',
+          }}
+          className="fixed inset-0 z-50 flex flex-col justify-between p-6 text-white min-h-0 overflow-hidden"
         >
           <div className="flex items-center justify-between">
             <button

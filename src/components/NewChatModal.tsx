@@ -180,7 +180,10 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
-      <div className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-2xl max-h-[90dvh] flex flex-col shadow-xl border border-black/10 dark:border-white/10 overflow-hidden">
+      <div
+        style={{ maxHeight: 'calc(var(--visual-viewport-height, 100dvh) - 24px)' }}
+        className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-2xl min-h-0 flex flex-col shadow-xl border border-black/10 dark:border-white/10 overflow-hidden"
+      >
         {/* Header */}
         <div className="px-4 py-3 flex items-center justify-between border-b border-black/10 dark:border-white/10 shrink-0">
           <h2 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
@@ -231,7 +234,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto px-4 pb-5 pt-2 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-5 pt-2 space-y-4 overscroll-contain">
           {mode === 'group' && (
             <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#182229] space-y-3">
               <div className="flex items-center gap-3">

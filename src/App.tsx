@@ -255,6 +255,44 @@ export default function App() {
     document.documentElement.classList.toggle('dark', isDark);
   }, [account?.theme]);
 
+  // Dynamic visual viewport handling for mobile virtual keyboard
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const updateViewportHeight = () => {
+      const vv = window.visualViewport;
+      const height = vv ? Math.round(vv.height) : window.innerHeight;
+      document.documentElement.style.setProperty(
+        '--visual-viewport-height',
+        `${height}px`
+      );
+
+      // On iOS Safari, if the page was scrolled when focusing an input, reset page scroll
+      if (window.scrollY > 0) {
+        window.scrollTo(0, 0);
+      }
+    };
+
+    updateViewportHeight();
+
+    const vv = window.visualViewport;
+    if (vv) {
+      vv.addEventListener('resize', updateViewportHeight);
+      vv.addEventListener('scroll', updateViewportHeight);
+    }
+    window.addEventListener('resize', updateViewportHeight);
+    window.addEventListener('orientationchange', updateViewportHeight);
+
+    return () => {
+      if (vv) {
+        vv.removeEventListener('resize', updateViewportHeight);
+        vv.removeEventListener('scroll', updateViewportHeight);
+      }
+      window.removeEventListener('resize', updateViewportHeight);
+      window.removeEventListener('orientationchange', updateViewportHeight);
+    };
+  }, []);
+
   // Register Service Worker & handle notification click navigation
   useEffect(() => {
     registerPushServiceWorker().catch(() => undefined);
@@ -2389,7 +2427,10 @@ export default function App() {
   const showMobileChat = activeTab === 'chats' && Boolean(activeChatId);
 
   return (
-    <div className="h-[100dvh] w-screen overflow-hidden bg-[#F0F2F5] dark:bg-[#0B141A] flex">
+    <div
+      style={{ height: 'var(--visual-viewport-height, 100dvh)' }}
+      className="fixed inset-0 w-full overflow-hidden bg-[#F0F2F5] dark:bg-[#0B141A] flex"
+    >
       {/* Tablet & Desktop Left Navigation Rail */}
       <aside className="hidden md:flex flex-col items-center justify-between w-[60px] lg:w-[68px] py-3 bg-[#F0F2F5] dark:bg-[#202C33] border-r border-black/10 dark:border-white/10 shrink-0">
         <div className="flex flex-col items-center gap-2">
@@ -2491,7 +2532,7 @@ export default function App() {
 
       {/* Left/Middle List Column */}
       <section
-        className={`w-full md:w-[300px] lg:w-[370px] xl:w-[410px] min-w-0 h-full border-r border-black/10 dark:border-white/10 shrink-0 flex-col bg-white dark:bg-[#111B21] ${
+        className={`w-full md:w-[300px] lg:w-[370px] xl:w-[410px] min-w-0 min-h-0 h-full border-r border-black/10 dark:border-white/10 shrink-0 flex-col bg-white dark:bg-[#111B21] ${
           showMobileChat ? 'hidden md:flex' : 'flex'
         }`}
       >
@@ -2760,7 +2801,7 @@ export default function App() {
 
       {/* Right Main Conversation Area */}
       <main
-        className={`flex-1 min-w-0 h-full flex-col bg-[#EFEAE2] dark:bg-[#0B141A] ${
+        className={`flex-1 min-w-0 min-h-0 h-full flex-col bg-[#EFEAE2] dark:bg-[#0B141A] ${
           showMobileChat ? 'flex' : 'hidden md:flex'
         }`}
       >

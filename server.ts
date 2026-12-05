@@ -1,8 +1,11 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { PushSubscription as WebPushSubscription } from 'web-push';
 import {
   GoogleGenAI,
   ThinkingLevel,
@@ -11,8 +14,15 @@ import {
   type Part,
 } from '@google/genai';
 
+const require = createRequire(import.meta.url);
+const webpush = require('web-push') as typeof import('web-push');
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const ADMIN_SUPPORT_EMAIL = 'support.nexxora.msd@gmail.com';
+const PUSH_STORE_PATH = path.join('/tmp', 'minglewavechat-push-store.json');
+const FIREBASE_CONFIG_PATH = path.resolve(__dirname, 'firebase-applet-config.json');
 
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
@@ -283,6 +293,149 @@ function stripMarkdownForSpeech(input: string): string {
     .trim();
 }
 
+interface PushStoreData {
+  vapidPublicKey: string;
+  vapidPrivateKey: string;
+  adminSubscriptions: WebPushSubscription[];
+}
+
+function getFirebaseWebApiKey(): string {
+  try {
+    const raw = fs.readFileSync(FIREBASE_CONFIG_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as { apiKey?: string };
+    return parsed.apiKey || '';
+  } catch {
+    return '';
+  }
+}
+
+function loadPushStore(): PushStoreData {
+  try {
+    if (fs.existsSync(PUSH_STORE_PATH)) {
+      const parsed = JSON.parse(
+        fs.readFileSync(PUSH_STORE_PATH, 'utf8')
+      ) as Partial<PushStoreData>;
+      if (parsed.vapidPublicKey && parsed.vapidPrivateKey) {
+        return {
+          vapidPublicKey: parsed.vapidPublicKey,
+          vapidPrivateKey: parsed.vapidPrivateKey,
+          adminSubscriptions: Array.isArray(parsed.adminSubscriptions)
+            ? parsed.adminSubscriptions
+            : [],
+        };
+      }
+    }
+  } catch {
+    // Regenerate store below
+  }
+
+  const keys =
+    process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY
+      ? {
+          publicKey: process.env.VAPID_PUBLIC_KEY,
+          privateKey: process.env.VAPID_PRIVATE_KEY,
+        }
+      : webpush.generateVAPIDKeys();
+
+  const initial: PushStoreData = {
+    vapidPublicKey: keys.publicKey,
+    vapidPrivateKey: keys.privateKey,
+    adminSubscriptions: [],
+  };
+  savePushStore(initial);
+  return initial;
+}
+
+function savePushStore(store: PushStoreData): void {
+  try {
+    fs.writeFileSync(PUSH_STORE_PATH, JSON.stringify(store, null, 2), 'utf8');
+  } catch {
+    // Non-fatal in read-only filesystems
+  }
+}
+
+const pushStore = loadPushStore();
+webpush.setVapidDetails(
+  `mailto:${ADMIN_SUPPORT_EMAIL}`,
+  pushStore.vapidPublicKey,
+  pushStore.vapidPrivateKey
+);
+
+async function verifyFirebaseIdToken(
+  authHeader: string | undefined
+): Promise<{ uid: string; email: string; emailVerified: boolean } | null> {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const idToken = authHeader.slice(7).trim();
+  const apiKey = getFirebaseWebApiKey();
+  if (!idToken || !apiKey) return null;
+
+  try {
+    const resp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      }
+    );
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as {
+      users?: Array<{
+        localId?: string;
+        email?: string;
+        emailVerified?: boolean;
+      }>;
+    };
+    const u = data.users?.[0];
+    if (!u?.localId) return null;
+    return {
+      uid: u.localId,
+      email: (u.email || '').trim().toLowerCase(),
+      emailVerified: Boolean(u.emailVerified),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function broadcastAdminPush(payload: {
+  title: string;
+  body: string;
+  reportId?: string;
+  tag?: string;
+  url?: string;
+}): Promise<{ sent: number; removed: number }> {
+  if (pushStore.adminSubscriptions.length === 0) {
+    return { sent: 0, removed: 0 };
+  }
+  const message = JSON.stringify(payload);
+  let sent = 0;
+  const expiredEndpoints = new Set<string>();
+
+  await Promise.all(
+    pushStore.adminSubscriptions.map(async (sub) => {
+      try {
+        await webpush.sendNotification(sub, message);
+        sent += 1;
+      } catch (err) {
+        const statusCode = (err as { statusCode?: number })?.statusCode;
+        if (statusCode === 404 || statusCode === 410) {
+          expiredEndpoints.add(sub.endpoint);
+        }
+      }
+    })
+  );
+
+  if (expiredEndpoints.size > 0) {
+    pushStore.adminSubscriptions = pushStore.adminSubscriptions.filter(
+      (s) => !expiredEndpoints.has(s.endpoint)
+    );
+    savePushStore(pushStore);
+  }
+
+  return { sent, removed: expiredEndpoints.size };
+}
+
 async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
@@ -299,7 +452,7 @@ async function startServer() {
     ) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     }
     if (req.method === 'OPTIONS') {
       return res.sendStatus(204);
@@ -309,6 +462,87 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, hasKey: Boolean(process.env.GEMINI_API_KEY) });
+  });
+
+  app.get('/api/push/vapid-public-key', (_req, res) => {
+    res.json({ publicKey: pushStore.vapidPublicKey });
+  });
+
+  app.post('/api/push/subscribe', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified || !verified.emailVerified || verified.email !== ADMIN_SUPPORT_EMAIL) {
+      return res.status(403).json({
+        error: `Admin account (${ADMIN_SUPPORT_EMAIL}) required for admin push subscriptions.`,
+      });
+    }
+    const { subscription } = req.body as { subscription?: WebPushSubscription };
+    if (!subscription?.endpoint || !subscription.keys?.p256dh || !subscription.keys?.auth) {
+      return res.status(400).json({ error: 'Invalid push subscription payload.' });
+    }
+    const existsIdx = pushStore.adminSubscriptions.findIndex(
+      (s) => s.endpoint === subscription.endpoint
+    );
+    if (existsIdx >= 0) {
+      pushStore.adminSubscriptions[existsIdx] = subscription;
+    } else {
+      pushStore.adminSubscriptions.push(subscription);
+    }
+    savePushStore(pushStore);
+    return res.json({ ok: true, count: pushStore.adminSubscriptions.length });
+  });
+
+  app.post('/api/push/unsubscribe', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified || !verified.emailVerified || verified.email !== ADMIN_SUPPORT_EMAIL) {
+      return res.status(403).json({ error: 'Admin account required.' });
+    }
+    const { endpoint } = req.body as { endpoint?: string };
+    if (endpoint) {
+      pushStore.adminSubscriptions = pushStore.adminSubscriptions.filter(
+        (s) => s.endpoint !== endpoint
+      );
+      savePushStore(pushStore);
+    }
+    return res.json({ ok: true, count: pushStore.adminSubscriptions.length });
+  });
+
+  app.post('/api/push/test', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified || !verified.emailVerified || verified.email !== ADMIN_SUPPORT_EMAIL) {
+      return res.status(403).json({ error: 'Admin account required.' });
+    }
+    const result = await broadcastAdminPush({
+      title: 'MingleWaveChat Admin Test Alert',
+      body: 'Background push notifications are active for support.nexxora.msd@gmail.com.',
+      tag: 'admin-test-push',
+      url: './?section=report_bug',
+    });
+    return res.json({ ok: true, sent: result.sent });
+  });
+
+  app.post('/api/push/bug-report', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    const body = req.body as {
+      reportId?: string;
+      title?: string;
+      category?: string;
+      reporterName?: string;
+    };
+    const title = (body.title || 'New bug reported').slice(0, 120);
+    const category = (body.category || 'Bug').slice(0, 60);
+    const reporter = (body.reporterName || verified.email || 'A user').slice(0, 80);
+
+    const result = await broadcastAdminPush({
+      title: 'New Bug Report — MingleWaveChat',
+      body: `${reporter} (${category}): ${title}`,
+      reportId: (body.reportId || '').slice(0, 128),
+      tag: `bug_${(body.reportId || Date.now()).toString()}`,
+      url: './?section=report_bug',
+    });
+    return res.json({ ok: true, sent: result.sent });
   });
 
   app.post('/api/assistant/chat', async (req, res) => {
@@ -516,7 +750,7 @@ async function startServer() {
                   },
                 },
               }),
-            1
+            2
           );
 
           const inline = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
@@ -546,7 +780,11 @@ async function startServer() {
 
       if (!audioBase64) {
         if (lastTtsError) throw lastTtsError;
-        return res.status(500).json({ error: 'Speech generation returned empty audio.' });
+        return res.json({
+          audioBase64: '',
+          fallbackToBrowser: true,
+          notice: 'Using device speech synthesis.',
+        });
       }
 
       return res.json({
@@ -556,6 +794,14 @@ async function startServer() {
       });
     } catch (err) {
       const { status, message } = extractErrorDetails(err);
+      if (status === 429 || status === 503) {
+        console.warn('TTS temporary high demand, client will use browser speech:', message);
+        return res.json({
+          audioBase64: '',
+          fallbackToBrowser: true,
+          notice: message,
+        });
+      }
       console.error('TTS error:', message);
       return res.status(status).json({ error: message });
     }

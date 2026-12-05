@@ -33,6 +33,12 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'support.nexxora.msd@gmail.com';
+    }
+
     function isStringBounded(val, minLen, maxLen) {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
@@ -469,7 +475,11 @@ service cloud.firestore {
     match /chats/{chatId} {
       allow get: if isValidId(chatId)
         && isVerifiedUser()
-        && (request.auth.uid in existing().participantIds || existing().type == 'community');
+        && (
+          resource == null
+          || request.auth.uid in existing().participantIds
+          || existing().type == 'community'
+        );
 
       allow list: if isVerifiedUser()
         && request.auth.uid in existing().participantIds;
@@ -489,7 +499,12 @@ service cloud.firestore {
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && request.auth.uid in incoming().participantIds;
+        && (
+          (request.auth.uid in existing().participantIds
+            && request.auth.uid in incoming().participantIds)
+          || (existing().type == 'community'
+            && request.auth.uid in incoming().participantIds)
+        );
 
       allow delete: if isValidId(chatId)
         && isVerifiedUser()
@@ -819,10 +834,10 @@ service cloud.firestore {
     match /bugReports/{reportId} {
       allow get: if isValidId(reportId)
         && isVerifiedUser()
-        && (existing().ownerId == request.auth.uid || request.auth.token.email == 'support.nexxora.msd@gmail.com');
+        && (existing().ownerId == request.auth.uid || isAdmin());
 
       allow list: if isVerifiedUser()
-        && (existing().ownerId == request.auth.uid || request.auth.token.email == 'support.nexxora.msd@gmail.com');
+        && (existing().ownerId == request.auth.uid || isAdmin());
 
       allow create: if isValidId(reportId)
         && isVerifiedUser()
@@ -833,7 +848,18 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update, delete: if false;
+      allow update: if isValidId(reportId)
+        && isAdmin()
+        && isValidBugReport(incoming())
+        && incoming().reportId == existing().reportId
+        && incoming().ownerId == existing().ownerId
+        && incoming().reporterName == existing().reporterName
+        && incoming().reporterEmail == existing().reporterEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if false;
     }
   }
 }

@@ -10,6 +10,12 @@ export const googleProvider = new GoogleAuthProvider();
 export const githubProvider = new GithubAuthProvider();
 githubProvider.addScope('user:email');
 
+export const ADMIN_SUPPORT_EMAIL = 'support.nexxora.msd@gmail.com';
+
+export function isAdminEmail(email?: string | null): boolean {
+  return (email || '').trim().toLowerCase() === ADMIN_SUPPORT_EMAIL;
+}
+
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',

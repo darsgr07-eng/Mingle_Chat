@@ -4,10 +4,16 @@ import {
   ArrowUpRight,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
+  Cpu,
+  Globe,
   Layers,
   Loader2,
   Mail,
+  MessageSquare,
+  ShieldCheck,
+  Smartphone,
 } from 'lucide-react';
 import { ASSETS } from '../lib/seedData';
 
@@ -125,11 +131,121 @@ const PROCESS_STEPS = [
   },
 ];
 
+const TECH_STACK = [
+  {
+    icon: Smartphone,
+    title: 'Frontend & Mobile Web',
+    items: ['React 19 & TypeScript', 'Tailwind Design Systems', 'PWA & Service Workers', '60fps Touch Interfaces'],
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Realtime Data & Security',
+    items: ['Firebase Auth & Google/GitHub SSO', 'Strict RBAC Security Rules', 'Cloud Firestore Live Sync', 'Encrypted Media Pipelines'],
+  },
+  {
+    icon: Cpu,
+    title: 'Multilingual AI & Voice',
+    items: ['Gemini Multimodal Q&A', 'Urdu, Hindi & English Speech', 'Audio Transcription Pipelines', 'Web Push Background Alerts'],
+  },
+  {
+    icon: Globe,
+    title: 'Cloud & Edge Delivery',
+    items: ['Node.js & Express APIs', 'Cloud Run Auto-Scaling', 'GitHub Pages & CDN Builds', 'Custom Domain & SSL Setup'],
+  },
+];
+
+const PRICING_TIERS = [
+  {
+    id: 'mvp',
+    name: 'MVP Launch Sprint',
+    timeline: '2–3 Weeks',
+    priceRange: '$1,500 – $3,000',
+    scopeValue: 'Web Platform & SaaS',
+    summary: 'Ideal for founders launching a focused web app, booking portal, or customer workspace.',
+    features: [
+      'Core user authentication & database schema',
+      'Mobile-responsive UI in light & dark mode',
+      'Live preview & custom domain deployment',
+      '14 days post-launch bug & tuning support',
+    ],
+  },
+  {
+    id: 'growth',
+    name: 'Growth Product Suite',
+    timeline: '4–6 Weeks',
+    priceRange: '$3,500 – $7,500',
+    scopeValue: 'AI & Voice Automation',
+    featured: true,
+    summary: 'Complete multi-role platform with AI automation, real-time messaging, or push notifications.',
+    features: [
+      'Full RBAC admin console & user management',
+      'Multilingual AI assistant, voice or vision workflows',
+      'Background Web Push & real-time sync listeners',
+      'Security rules audit & performance hardening',
+    ],
+  },
+  {
+    id: 'retainer',
+    name: 'Engineering Partner',
+    timeline: 'Monthly Retainer',
+    priceRange: '$2,200 / month',
+    scopeValue: 'Cloud Setup & Custom Domain',
+    summary: 'Ongoing feature velocity, infrastructure maintenance, and dedicated technical support.',
+    features: [
+      'Weekly feature releases & UI refinements',
+      '24h priority bug resolution & uptime checks',
+      'Database optimization & quota tuning',
+      'Direct engineering channel with NexxoraMSD',
+    ],
+  },
+];
+
+const TESTIMONIALS = [
+  {
+    quote:
+      'NexxoraMSD turned our messy spreadsheet workflow into a fast B2B ordering portal in under three weeks. Orders doubled within the first quarter.',
+    author: 'Tariq Mahmood',
+    role: 'Operations Director · Kestrel Supply Co.',
+  },
+  {
+    quote:
+      'Their field dispatch companion works reliably on low-signal tablets and syncs every inspection photo without losing a single record.',
+    author: 'Elena Vance',
+    role: 'VP Field Operations · Meridian Field Ops',
+  },
+  {
+    quote:
+      'Clean architecture, strict database security, and multilingual voice support that our customers actually enjoy using every day.',
+    author: 'Dr. Aarav Mehta',
+    role: 'Founder · Verve Care Clinics',
+  },
+];
+
+const FAQS = [
+  {
+    q: 'Do we own 100% of the source code and cloud accounts?',
+    a: 'Yes. Every repository, Firebase/Cloud project, domain DNS, and build asset belongs completely to your organization from day one.',
+  },
+  {
+    q: 'How fast can NexxoraMSD ship a working first version?',
+    a: 'You receive a live test URL within the first 5–7 days, with complete MVP launches typically shipping in 14–21 days.',
+  },
+  {
+    q: 'Can you integrate AI voice, Urdu/Hindi/English support, or WhatsApp-style messaging?',
+    a: 'Yes — our MingleWaveChat platform demonstrates our real-time messaging, multilingual voice Q&A, channels, and background push notification stack.',
+  },
+  {
+    q: 'How does support work after launch?',
+    a: 'All builds include a warranty window for bug fixes, and our support team at support.nexxora.msd@gmail.com handles ongoing updates or retainers.',
+  },
+];
+
 export const NexxoraWebsite: React.FC<NexxoraWebsiteProps> = ({ onBack }) => {
   const [workFilter, setWorkFilter] = useState<WorkCategory>('all');
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [showcaseImgFailed, setShowcaseImgFailed] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
 
   const [leadName, setLeadName] = useState('');
   const [leadEmail, setLeadEmail] = useState('');
@@ -308,7 +424,17 @@ export const NexxoraWebsite: React.FC<NexxoraWebsiteProps> = ({ onBack }) => {
             <span>NexxoraMSD</span>
           </a>
 
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#475569] dark:text-[#94A3B8]">
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#475569] dark:text-[#94A3B8]">
+            <a
+              href="#nexxora-product"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection('nexxora-product');
+              }}
+              className="hover:text-[#0F172A] dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              Products
+            </a>
             <a
               href="#nexxora-capabilities"
               onClick={(e) => {
@@ -330,14 +456,24 @@ export const NexxoraWebsite: React.FC<NexxoraWebsiteProps> = ({ onBack }) => {
               Case Studies
             </a>
             <a
-              href="#nexxora-process"
+              href="#nexxora-pricing"
               onClick={(e) => {
                 e.preventDefault();
-                scrollToSection('nexxora-process');
+                scrollToSection('nexxora-pricing');
               }}
               className="hover:text-[#0F172A] dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
-              Process
+              Pricing
+            </a>
+            <a
+              href="#nexxora-faq"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection('nexxora-faq');
+              }}
+              className="hover:text-[#0F172A] dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              FAQ
             </a>
             <a
               href="#nexxora-contact"
@@ -454,6 +590,68 @@ export const NexxoraWebsite: React.FC<NexxoraWebsiteProps> = ({ onBack }) => {
               </div>
               <div className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-1">
                 Countries served globally
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Flagship Product Spotlight: MingleWaveChat */}
+        <section
+          id="nexxora-product"
+          className="max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-10"
+        >
+          <div className="rounded-2xl bg-gradient-to-br from-[#0F766E] to-[#0B4F4A] text-white p-6 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center shadow-sm">
+            <div className="lg:col-span-7 space-y-4">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#99F6E4]">
+                <MessageSquare className="w-4 h-4" />
+                <span>Flagship Live Product</span>
+              </div>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-balance">
+                MingleWaveChat — Real-Time Messaging, Calls & Multilingual AI Voice.
+              </h2>
+              <p className="text-sm text-[#CCFBF1] leading-relaxed max-w-2xl">
+                Built in-house by NexxoraMSD, MingleWaveChat combines instant encrypted messaging, HD voice and video calls, Channels, Communities, Status updates, and an Urdu/Hindi/English AI Assistant in one mobile-first platform.
+              </p>
+              <div className="flex flex-wrap gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onBack) {
+                      onBack();
+                    } else {
+                      window.location.href = `${window.location.origin}${window.location.pathname}`;
+                    }
+                  }}
+                  className="min-h-[44px] py-2.5 px-5 rounded-lg bg-white text-[#0F766E] hover:bg-[#F0FDFA] text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <span>{onBack ? 'Return to MingleWaveChat' : 'Open MingleWaveChat App'}</span>
+                  <ArrowUpRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollToSection('nexxora-pricing')}
+                  className="min-h-[44px] py-2.5 px-4 rounded-lg border border-white/30 text-white hover:bg-white/10 text-sm font-medium transition-colors cursor-pointer"
+                >
+                  Build Something Similar
+                </button>
+              </div>
+            </div>
+            <div className="lg:col-span-5 grid grid-cols-2 gap-3 text-xs">
+              <div className="p-4 rounded-xl bg-white/10 border border-white/15 space-y-1">
+                <div className="font-semibold text-sm">Urdu · Hindi · EN</div>
+                <div className="text-[#CCFBF1]">Natural AI voice Q&A and instant audio replies</div>
+              </div>
+              <div className="p-4 rounded-xl bg-white/10 border border-white/15 space-y-1">
+                <div className="font-semibold text-sm">Real-Time Sync</div>
+                <div className="text-[#CCFBF1]">Direct chats, groups, communities & channels</div>
+              </div>
+              <div className="p-4 rounded-xl bg-white/10 border border-white/15 space-y-1">
+                <div className="font-semibold text-sm">Background Push</div>
+                <div className="text-[#CCFBF1]">Instant Service Worker alerts even offline</div>
+              </div>
+              <div className="p-4 rounded-xl bg-white/10 border border-white/15 space-y-1">
+                <div className="font-semibold text-sm">Strict Privacy</div>
+                <div className="text-[#CCFBF1]">Verified OAuth + RBAC Firestore rules</div>
               </div>
             </div>
           </div>
@@ -621,6 +819,188 @@ export const NexxoraWebsite: React.FC<NexxoraWebsiteProps> = ({ onBack }) => {
                 </p>
               </div>
             ))}
+          </div>
+        </section>
+
+        {/* Technology Stack & Architecture */}
+        <section className="bg-white dark:bg-[#0E131A] border-y border-black/[0.07] dark:border-white/[0.08]">
+          <div className="max-w-6xl mx-auto px-4 sm:px-8 py-12 sm:py-16 space-y-8">
+            <div className="max-w-2xl">
+              <p className="text-xs font-medium text-[#0F766E] dark:text-[#2DD4BF] mb-2">
+                Technology Stack
+              </p>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
+                Modern production foundations built for reliability and speed.
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {TECH_STACK.map((group) => {
+                const Icon = group.icon;
+                return (
+                  <div
+                    key={group.title}
+                    className="p-5 rounded-2xl bg-[#FAFAFA] dark:bg-[#121820] border border-black/[0.07] dark:border-white/[0.08] space-y-3"
+                  >
+                    <Icon className="w-5 h-5 text-[#0F766E] dark:text-[#2DD4BF]" />
+                    <h3 className="font-display text-base font-bold text-[#0F172A] dark:text-white">
+                      {group.title}
+                    </h3>
+                    <ul className="space-y-1.5 text-xs text-[#475569] dark:text-[#CBD5E1]">
+                      {group.items.map((item) => (
+                        <li key={item} className="flex items-start gap-2">
+                          <Check className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0 mt-0.5" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* Engagement Packages & Pricing */}
+        <section
+          id="nexxora-pricing"
+          className="max-w-6xl mx-auto px-4 sm:px-8 py-12 sm:py-16 space-y-8"
+        >
+          <div className="max-w-2xl">
+            <p className="text-xs font-medium text-[#0F766E] dark:text-[#2DD4BF] mb-2">
+              Engagement Packages
+            </p>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
+              Transparent build scopes tailored to your launch stage.
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {PRICING_TIERS.map((tier) => (
+              <div
+                key={tier.id}
+                className={`p-6 rounded-2xl flex flex-col justify-between gap-6 border ${
+                  tier.featured
+                    ? 'bg-white dark:bg-[#121820] border-[#0F766E] ring-1 ring-[#0F766E]/30 shadow-sm'
+                    : 'bg-white dark:bg-[#121820] border-black/[0.07] dark:border-white/[0.08]'
+                }`}
+              >
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
+                      {tier.timeline}
+                    </span>
+                    {tier.featured && (
+                      <span className="px-2 py-0.5 rounded-md bg-[#0F766E]/10 text-[#0F766E] dark:text-[#2DD4BF] font-semibold">
+                        Most Popular
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="font-display text-xl font-bold text-[#0F172A] dark:text-white">
+                    {tier.name}
+                  </h3>
+                  <div className="font-display text-2xl font-bold text-[#0F172A] dark:text-white tabular-nums">
+                    {tier.priceRange}
+                  </div>
+                  <p className="text-xs text-[#475569] dark:text-[#CBD5E1] leading-relaxed">
+                    {tier.summary}
+                  </p>
+                  <ul className="space-y-2 pt-2 text-xs text-[#475569] dark:text-[#CBD5E1]">
+                    {tier.features.map((feat) => (
+                      <li key={feat} className="flex items-start gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0 mt-0.5" />
+                        <span>{feat}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLeadScope(tier.scopeValue);
+                    if (!leadMessage.trim()) {
+                      setLeadMessage(`Interested in the ${tier.name} package (${tier.timeline}).`);
+                    }
+                    scrollToSection('nexxora-contact');
+                  }}
+                  className={`w-full min-h-[42px] py-2 px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    tier.featured
+                      ? 'bg-[#0F766E] hover:bg-[#0D635C] text-white'
+                      : 'border border-black/15 dark:border-white/15 text-[#0F172A] dark:text-white hover:bg-black/[0.03] dark:hover:bg-white/[0.05]'
+                  }`}
+                >
+                  Select {tier.name}
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Client Reviews & Interactive FAQ */}
+        <section
+          id="nexxora-faq"
+          className="max-w-6xl mx-auto px-4 sm:px-8 pb-12 sm:pb-16 space-y-12"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {TESTIMONIALS.map((item) => (
+              <blockquote
+                key={item.author}
+                className="p-6 rounded-2xl bg-white dark:bg-[#121820] border border-black/[0.07] dark:border-white/[0.08] flex flex-col justify-between gap-4"
+              >
+                <p className="text-sm text-[#334155] dark:text-[#CBD5E1] leading-relaxed">
+                  &ldquo;{item.quote}&rdquo;
+                </p>
+                <footer>
+                  <div className="text-sm font-semibold text-[#0F172A] dark:text-white">
+                    {item.author}
+                  </div>
+                  <div className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                    {item.role}
+                  </div>
+                </footer>
+              </blockquote>
+            ))}
+          </div>
+
+          <div className="max-w-3xl space-y-4">
+            <div>
+              <p className="text-xs font-medium text-[#0F766E] dark:text-[#2DD4BF] mb-1">
+                Frequently Asked Questions
+              </p>
+              <h2 className="font-display text-2xl font-bold tracking-tight text-[#0F172A] dark:text-white">
+                Common questions before starting your build.
+              </h2>
+            </div>
+
+            <div className="divide-y divide-black/[0.07] dark:divide-white/[0.08] border-y border-black/[0.07] dark:border-white/[0.08]">
+              {FAQS.map((faq, idx) => {
+                const open = openFaqIdx === idx;
+                return (
+                  <div key={faq.q} className="py-4">
+                    <button
+                      type="button"
+                      onClick={() => setOpenFaqIdx(open ? null : idx)}
+                      className="w-full flex items-center justify-between gap-4 text-left cursor-pointer"
+                    >
+                      <span className="text-sm font-semibold text-[#0F172A] dark:text-white">
+                        {faq.q}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-[#64748B] shrink-0 transition-transform ${
+                          open ? 'rotate-180 text-[#0F766E] dark:text-[#2DD4BF]' : ''
+                        }`}
+                      />
+                    </button>
+                    {open && (
+                      <p className="mt-2.5 text-sm text-[#475569] dark:text-[#CBD5E1] leading-relaxed">
+                        {faq.a}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </section>
 

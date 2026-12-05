@@ -239,7 +239,12 @@ export async function speakAssistantText(
       return { ok: false, source: 'cancelled' };
     }
     if (res.ok) {
-      const data = (await res.json()) as { audioBase64?: string; mimeType?: string };
+      const data = (await res.json()) as {
+        audioBase64?: string;
+        mimeType?: string;
+        fallbackToBrowser?: boolean;
+        notice?: string;
+      };
       if (myToken !== speechToken) {
         finish();
         return { ok: false, source: 'cancelled' };
@@ -274,6 +279,9 @@ export async function speakAssistantText(
         };
         await audio.play();
         return { ok: true, source: 'gemini' };
+      }
+      if (data.notice) {
+        ttsError = data.notice;
       }
     } else {
       const errData = (await res.json().catch(() => ({}))) as { error?: string };

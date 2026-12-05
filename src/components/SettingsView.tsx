@@ -40,6 +40,14 @@ import {
   type PreferredLanguage,
 } from '../lib/sound';
 import {
+  getExistingPushSubscription,
+  getNotificationPermissionState,
+  isPushSupported,
+  sendTestPushNotification,
+  subscribeAdminToBackgroundPush,
+  unsubscribeAdminFromBackgroundPush,
+} from '../lib/push';
+import {
   extractIndianTenDigits,
   formatIndianPhone,
   isValidIndianTenDigits,
@@ -75,6 +83,7 @@ export type SettingsSection =
 
 interface SettingsViewProps {
   account: UserAccount;
+  isAdmin?: boolean;
   starredMessages: { chatTitle: string; message: ChatMessage }[];
   bugReports: BugReport[];
   totalMessagesCount: number;
@@ -94,6 +103,8 @@ interface SettingsViewProps {
     description: string;
     screenshotUrl: string;
   }) => Promise<void>;
+  onUpdateBugStatus?: (reportId: string, nextStatus: 'open' | 'resolved') => Promise<void>;
+  onGetIdToken?: () => Promise<string>;
   onOpenChat: (chatId: string) => void;
   onOpenNexxoraSite: () => void;
   onQrLogin: (payload: MingleQrPayload) => Promise<void>;
@@ -112,6 +123,7 @@ const BUG_CATEGORIES = [
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   account,
+  isAdmin = false,
   starredMessages,
   bugReports,
   totalMessagesCount,
@@ -126,6 +138,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onClose,
   onUpdateAccount,
   onSubmitBugReport,
+  onUpdateBugStatus,
+  onGetIdToken,
   onOpenChat,
   onOpenNexxoraSite,
   onQrLogin,
@@ -150,10 +164,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [bugScreenshot, setBugScreenshot] = useState('');
   const [bugSubmitting, setBugSubmitting] = useState(false);
   const [bugError, setBugError] = useState('');
+  const [bugFilter, setBugFilter] = useState<'open' | 'resolved' | 'all'>('open');
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushPermission, setPushPermission] = useState(() =>
+    getNotificationPermissionState()
+  );
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushStatusMsg, setPushStatusMsg] = useState('');
+  const [updatingReportId, setUpdatingReportId] = useState<string | null>(null);
 
   useEffect(() => {
     setSection(initialSection);
   }, [initialSection]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    setPushPermission(getNotificationPermissionState());
+    getExistingPushSubscription().then((sub) => {
+      setPushSubscribed(Boolean(sub));
+    });
+  }, [isAdmin, section]);
 
   useEffect(() => {
     setNameInput(account.displayName);
@@ -271,6 +301,53 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     flashSaved('Account report downloaded');
   };
 
+  const handleEnableAdminPush = async () => {
+    if (!onGetIdToken || pushBusy) return;
+    setPushBusy(true);
+    setPushStatusMsg('');
+    try {
+      const token = await onGetIdToken();
+      const result = await subscribeAdminToBackgroundPush(token);
+      setPushPermission(result.permission);
+      setPushSubscribed(result.backgroundPushActive);
+      setPushStatusMsg(result.message);
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleDisableAdminPush = async () => {
+    if (!onGetIdToken || pushBusy) return;
+    setPushBusy(true);
+    try {
+      const token = await onGetIdToken();
+      await unsubscribeAdminFromBackgroundPush(token);
+      setPushSubscribed(false);
+      setPushStatusMsg('Background push disabled on this device.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleSendTestPush = async () => {
+    if (!onGetIdToken || pushBusy) return;
+    setPushBusy(true);
+    setPushStatusMsg('');
+    try {
+      const token = await onGetIdToken();
+      const res = await sendTestPushNotification(token);
+      if (res.ok) {
+        setPushStatusMsg(`Test push dispatched to ${res.sent} admin device(s).`);
+      } else {
+        setPushStatusMsg(res.error || 'Could not send test push.');
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const openBugCount = bugReports.filter((b) => b.status === 'open').length;
+
   const sectionTitle: Record<SettingsSection, string> = {
     main: 'Settings',
     profile: 'Profile',
@@ -281,7 +358,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     storage: 'Storage and data',
     devices: 'Linked devices',
     starred: 'Starred messages',
-    report_bug: 'Report a bug',
+    report_bug: isAdmin ? 'Admin Bug Console' : 'Report a bug',
     help: 'Help',
   };
 
@@ -399,8 +476,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   {
                     id: 'report_bug',
                     icon: Bug,
-                    title: 'Report a bug',
-                    sub: 'Report issues or glitches directly from settings',
+                    title: isAdmin ? 'Admin Bug Console' : 'Report a bug',
+                    sub: isAdmin
+                      ? `${openBugCount} open · Background push alerts (${account.email})`
+                      : 'Report issues or glitches directly from settings',
+                    badge: isAdmin && openBugCount > 0 ? openBugCount : 0,
                   },
                   {
                     id: 'help',
@@ -408,7 +488,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     title: 'Help',
                     sub: 'About MingleWaveChat Assistant',
                   },
-                ] as const
+                ] as ReadonlyArray<{
+                  id: SettingsSection;
+                  icon: typeof User;
+                  title: string;
+                  sub: string;
+                  badge?: number;
+                }>
               ).map((item) => {
                 const Icon = item.icon;
                 return (
@@ -420,8 +506,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   >
                     <Icon className="w-5 h-5 text-[#667781] dark:text-[#8696A0] shrink-0" />
                     <div className="flex-1 min-w-0">
-                      <div className="text-[15px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
-                        {item.title}
+                      <div className="flex items-center gap-2">
+                        <span className="text-[15px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                          {item.title}
+                        </span>
+                        {item.badge && item.badge > 0 ? (
+                          <span className="px-2 py-0.5 rounded-full bg-[#00A884] text-white text-[10px] font-bold tabular-nums">
+                            {item.badge}
+                          </span>
+                        ) : null}
                       </div>
                       <div className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
                         {item.sub}
@@ -1095,6 +1188,86 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {section === 'report_bug' && (
           <div className="p-4 max-w-lg mx-auto space-y-5">
+            {isAdmin && (
+              <div className="p-4 rounded-2xl bg-[#00A884]/10 dark:bg-[#00A884]/15 border border-[#00A884]/30 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <Shield className="w-5 h-5 text-[#008069] dark:text-[#25D366] shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                        Admin Support · {account.email}
+                      </div>
+                      <p className="text-xs text-[#54656F] dark:text-[#AEBAC1] mt-0.5">
+                        Receive instant background push notifications whenever a user submits a bug report — even when MingleWaveChat is closed.
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
+                      pushSubscribed
+                        ? 'bg-[#25D366]/20 text-[#008069] dark:text-[#25D366]'
+                        : pushPermission === 'granted'
+                          ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                          : 'bg-black/10 dark:bg-white/10 text-[#667781] dark:text-[#8696A0]'
+                    }`}
+                  >
+                    {pushSubscribed
+                      ? 'Background Push On'
+                      : pushPermission === 'granted'
+                        ? 'Tab Alerts On'
+                        : pushPermission === 'denied'
+                          ? 'Blocked'
+                          : 'Off'}
+                  </span>
+                </div>
+
+                {pushStatusMsg && (
+                  <div className="p-2.5 rounded-xl bg-white/80 dark:bg-[#111B21]/70 text-xs text-[#111B21] dark:text-[#E9EDEF]">
+                    {pushStatusMsg}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-2">
+                  {isPushSupported() && (
+                    <button
+                      type="button"
+                      disabled={pushBusy}
+                      onClick={
+                        pushSubscribed ? handleDisableAdminPush : handleEnableAdminPush
+                      }
+                      className={`px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                        pushSubscribed
+                          ? 'bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] border border-black/10 dark:border-white/15'
+                          : 'bg-[#00A884] hover:bg-[#008F72] text-white'
+                      }`}
+                    >
+                      {pushBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Bell className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {pushSubscribed
+                          ? 'Disable Background Push'
+                          : 'Enable Background Push'}
+                      </span>
+                    </button>
+                  )}
+
+                  {pushSubscribed && (
+                    <button
+                      type="button"
+                      disabled={pushBusy}
+                      onClick={handleSendTestPush}
+                      className="px-3.5 py-2 rounded-full bg-white dark:bg-[#202C33] text-[#008069] dark:text-[#00A884] border border-[#00A884]/30 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      Send Test Notification
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             <form
               onSubmit={handleBugSubmit}
               className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-4"
@@ -1216,38 +1389,123 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </form>
 
-            <div className="space-y-2.5">
-              <div className="text-xs font-semibold uppercase tracking-wide text-[#008069] dark:text-[#00A884] px-1">
-                Your Submitted Reports ({bugReports.length})
-              </div>
-              {bugReports.length === 0 ? (
-                <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] text-xs text-[#667781] dark:text-[#8696A0] text-center">
-                  No bug reports submitted yet.
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <div className="text-xs font-semibold uppercase tracking-wide text-[#008069] dark:text-[#00A884]">
+                  {isAdmin
+                    ? `All User Bug Reports (${bugReports.length})`
+                    : `Your Submitted Reports (${bugReports.length})`}
                 </div>
-              ) : (
-                bugReports.map((rep) => (
+                {isAdmin && (
+                  <div className="flex items-center gap-1 bg-[#F0F2F5] dark:bg-[#202C33] p-0.5 rounded-full">
+                    {(['open', 'resolved', 'all'] as const).map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setBugFilter(tab)}
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase cursor-pointer ${
+                          bugFilter === tab
+                            ? 'bg-[#00A884] text-white'
+                            : 'text-[#667781] dark:text-[#8696A0]'
+                        }`}
+                      >
+                        {tab}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {(() => {
+                const visibleReports = isAdmin
+                  ? bugReports.filter((r) => bugFilter === 'all' || r.status === bugFilter)
+                  : bugReports;
+
+                if (visibleReports.length === 0) {
+                  return (
+                    <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] text-xs text-[#667781] dark:text-[#8696A0] text-center">
+                      {isAdmin
+                        ? `No ${bugFilter === 'all' ? '' : `${bugFilter} `}bug reports right now.`
+                        : 'No bug reports submitted yet.'}
+                    </div>
+                  );
+                }
+
+                return visibleReports.map((rep) => (
                   <div
                     key={rep.reportId}
-                    className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-1.5 border border-black/5 dark:border-white/5"
+                    className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2 border border-black/5 dark:border-white/5"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
                         {rep.title}
                       </span>
-                      <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#00A884] shrink-0 uppercase">
+                      <span
+                        className={`text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 uppercase ${
+                          rep.status === 'resolved'
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
                         {rep.status}
                       </span>
                     </div>
+
                     <div className="flex items-center justify-between text-[11px] text-[#667781] dark:text-[#8696A0]">
                       <span>{rep.category}</span>
                       <span className="tabular-nums">{formatShortTime(rep.createdAtMs)}</span>
                     </div>
+
+                    {isAdmin && (
+                      <div className="text-[11px] text-[#008069] dark:text-[#00A884] font-medium truncate">
+                        From: {rep.reporterName} ({rep.reporterEmail})
+                      </div>
+                    )}
+
                     <p className="text-xs text-[#54656F] dark:text-[#AEBAC1] whitespace-pre-wrap">
                       {rep.description}
                     </p>
+
+                    {rep.screenshotUrl && (
+                      <img
+                        src={rep.screenshotUrl}
+                        alt={`Screenshot for ${rep.title}`}
+                        className="w-full max-h-48 object-contain rounded-xl border border-black/10 dark:border-white/10 bg-black/5"
+                      />
+                    )}
+
+                    {isAdmin && onUpdateBugStatus && (
+                      <div className="pt-1 flex items-center justify-between gap-2 border-t border-black/5 dark:border-white/10">
+                        <span className="text-[10px] text-[#667781] dark:text-[#8696A0] truncate max-w-[180px]">
+                          {rep.deviceInfo || 'Web Browser'}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={updatingReportId === rep.reportId}
+                          onClick={async () => {
+                            setUpdatingReportId(rep.reportId);
+                            try {
+                              await onUpdateBugStatus(
+                                rep.reportId,
+                                rep.status === 'open' ? 'resolved' : 'open'
+                              );
+                            } finally {
+                              setUpdatingReportId(null);
+                            }
+                          }}
+                          className="px-3 py-1 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+                        >
+                          {updatingReportId === rep.reportId
+                            ? 'Updating...'
+                            : rep.status === 'open'
+                              ? 'Mark Resolved'
+                              : 'Reopen'}
+                        </button>
+                      </div>
+                    )}
                   </div>
-                ))
-              )}
+                ));
+              })()}
             </div>
           </div>
         )}

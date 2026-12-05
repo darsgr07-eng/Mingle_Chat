@@ -38,6 +38,7 @@ import {
   githubProvider,
   googleProvider,
   handleFirestoreError,
+  isAdminEmail,
   OperationType,
   sanitizeEmailLookupKey,
   sanitizeId,
@@ -45,6 +46,11 @@ import {
 } from './lib/firebase';
 import firebaseConfig from '../firebase-applet-config.json';
 import { getApiUrl } from './lib/api';
+import {
+  notifyServerOfBugReport,
+  registerPushServiceWorker,
+  showSystemBugNotification,
+} from './lib/push';
 import {
   isAssistantVoiceId,
   playReceivePop,
@@ -163,9 +169,11 @@ export default function App() {
   const [newChatModalMode, setNewChatModalMode] = useState<'direct' | 'group' | null>(null);
   const [showChatInfo, setShowChatInfo] = useState(false);
   const [lightbox, setLightbox] = useState<{ url: string; caption?: string } | null>(null);
+  const [adminBugAlert, setAdminBugAlert] = useState<BugReport | null>(null);
 
   const callConnectTimerRef = useRef<number | null>(null);
   const ensuredWorkspaceRef = useRef(false);
+  const seenBugIdsRef = useRef<Set<string> | null>(null);
 
   const handleChangeLanguage = useCallback((lang: PreferredLanguage) => {
     setPreferredLanguage(lang);
@@ -198,6 +206,34 @@ export default function App() {
     const isDark = account?.theme === 'dark';
     document.documentElement.classList.toggle('dark', isDark);
   }, [account?.theme]);
+
+  // Register Service Worker & handle notification click navigation
+  useEffect(() => {
+    registerPushServiceWorker().catch(() => undefined);
+
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('section') === 'report_bug') {
+        setSettingsSection('report_bug');
+      }
+    } catch {
+      // Ignore query parse error
+    }
+
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      const handleSwMessage = (event: MessageEvent) => {
+        if (event.data?.type === 'OPEN_ADMIN_BUG_REPORTS') {
+          setSettingsSection('report_bug');
+          setAdminBugAlert(null);
+        }
+      };
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+      return () => {
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      };
+    }
+    return undefined;
+  }, []);
 
   // Listen to Firebase Auth
   useEffect(() => {
@@ -393,8 +429,11 @@ export default function App() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'communities')
     );
 
+    const adminSession = isAdminEmail(account.email);
+    seenBugIdsRef.current = null;
+
     const unsubBugReports = onSnapshot(
-      account.email === 'support.nexxora.msd@gmail.com'
+      adminSession
         ? query(collection(db, 'bugReports'))
         : query(collection(db, 'bugReports'), where('ownerId', '==', uid)),
       (snap) => {
@@ -402,6 +441,28 @@ export default function App() {
           .map((d) => d.data() as BugReport)
           .sort((a, b) => b.createdAtMs - a.createdAtMs);
         setBugReports(list);
+
+        if (adminSession) {
+          if (seenBugIdsRef.current === null) {
+            seenBugIdsRef.current = new Set(list.map((r) => r.reportId));
+          } else {
+            const seen = seenBugIdsRef.current;
+            const fresh = list.filter(
+              (r) => !seen.has(r.reportId) && r.status === 'open'
+            );
+            list.forEach((r) => seen.add(r.reportId));
+            if (fresh.length > 0) {
+              const latest = fresh[0];
+              setAdminBugAlert(latest);
+              playReceivePop(account.notificationsEnabled);
+              showSystemBugNotification(
+                'New Bug Report — MingleWaveChat',
+                `${latest.reporterName} (${latest.category}): ${latest.title}`,
+                latest.reportId
+              ).catch(() => undefined);
+            }
+          }
+        }
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'bugReports')
     );
@@ -414,7 +475,7 @@ export default function App() {
       unsubCommunities();
       unsubBugReports();
     };
-  }, [firebaseUser, account?.onboarded, account?.displayName]);
+  }, [firebaseUser, account?.onboarded, account?.displayName, account?.email, account?.notificationsEnabled]);
 
   // Listen to messages for user's Mingle Assistant chat
   const chatIdsKey = useMemo(
@@ -1024,24 +1085,34 @@ export default function App() {
 
       const sortedPair = [account.uid, target.uid].sort();
       const chatId = sanitizeId(`dir_${sortedPair[0]}_${sortedPair[1]}`);
-      const existingSnap = await getDoc(doc(db, 'chats', chatId));
-      if (existingSnap.exists()) {
-        setActiveTab('chats');
-        setSettingsSection(null);
-        setActiveChatId(chatId);
-        return;
+
+      try {
+        const existingSnap = await getDoc(doc(db, 'chats', chatId));
+        if (existingSnap.exists()) {
+          setActiveTab('chats');
+          setSettingsSection(null);
+          setActiveChatId(chatId);
+          return;
+        }
+      } catch {
+        // Proceed to create direct chat thread if pre-check fails
       }
 
       const now = Date.now();
+      const safeTitle =
+        (target.displayName || 'MingleWaveChat User').trim().slice(0, 100) ||
+        'MingleWaveChat User';
+      const safeMyName =
+        (account.displayName || 'User').trim().slice(0, 80) || 'User';
       const newChat: ChatThread = {
         chatId,
         ownerId: account.uid,
         type: 'direct',
-        title: target.displayName,
-        subtitle: target.about || 'MingleWaveChat user',
-        avatar: target.photoURL || '',
+        title: safeTitle,
+        subtitle: (target.about || 'MingleWaveChat user').slice(0, 140),
+        avatar: (target.photoURL || '').slice(0, 50000),
         participantIds: [account.uid, target.uid],
-        participantNames: [account.displayName, target.displayName],
+        participantNames: [safeMyName, safeTitle.slice(0, 80)],
         pinnedBy: [],
         archivedBy: [],
         mutedBy: [],
@@ -1059,8 +1130,13 @@ export default function App() {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-      } catch {
-        // If document already exists or minor race condition, just open it
+      } catch (err) {
+        const verifySnap = await getDoc(doc(db, 'chats', chatId)).catch(() => null);
+        if (!verifySnap?.exists()) {
+          throw err instanceof Error
+            ? err
+            : new Error('Unable to start chat right now.');
+        }
       }
       setActiveTab('chats');
       setSettingsSection(null);
@@ -1140,7 +1216,7 @@ export default function App() {
       description: string;
       screenshotUrl: string;
     }) => {
-      if (!account) return;
+      if (!account || !firebaseUser) return;
       const reportId = generateId('bug');
       const now = Date.now();
       const reportDoc: BugReport = {
@@ -1159,6 +1235,29 @@ export default function App() {
       await setDoc(doc(db, 'bugReports', reportId), {
         ...reportDoc,
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      try {
+        const idToken = await firebaseUser.getIdToken();
+        await notifyServerOfBugReport(idToken, {
+          reportId,
+          title: reportDoc.title,
+          category: reportDoc.category,
+          reporterName: reportDoc.reporterName,
+        });
+      } catch {
+        // Non-blocking background push trigger
+      }
+    },
+    [account, firebaseUser]
+  );
+
+  const handleUpdateBugStatus = useCallback(
+    async (reportId: string, nextStatus: 'open' | 'resolved') => {
+      if (!account || !isAdminEmail(account.email)) return;
+      await updateDoc(doc(db, 'bugReports', reportId), {
+        status: nextStatus,
         updatedAt: serverTimestamp(),
       });
     },
@@ -1679,6 +1778,7 @@ export default function App() {
         {settingsSection !== null || activeTab === 'settings' ? (
           <SettingsView
             account={account}
+            isAdmin={isAdminEmail(account.email)}
             starredMessages={starredMessages}
             bugReports={bugReports}
             totalMessagesCount={totalMessagesCount}
@@ -1696,6 +1796,8 @@ export default function App() {
             }}
             onUpdateAccount={handleUpdateAccount}
             onSubmitBugReport={handleSubmitBugReport}
+            onUpdateBugStatus={handleUpdateBugStatus}
+            onGetIdToken={async () => (firebaseUser ? firebaseUser.getIdToken() : '')}
             onOpenChat={(cid) => {
               setActiveTab('chats');
               handleSelectChat(cid);
@@ -2128,6 +2230,40 @@ export default function App() {
             });
           }}
         />
+      )}
+
+      {adminBugAlert && isAdminEmail(account.email) && (
+        <div className="fixed top-3 right-3 left-3 sm:left-auto sm:max-w-sm z-50 rounded-2xl bg-[#111B21] dark:bg-[#202C33] text-white p-3.5 shadow-xl border border-[#00A884]/50 flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="text-[11px] font-bold uppercase tracking-wide text-[#25D366]">
+              New Bug Report · Admin Alert
+            </div>
+            <div className="text-sm font-semibold truncate">{adminBugAlert.title}</div>
+            <div className="text-xs text-[#AEBAC1] truncate">
+              {adminBugAlert.reporterName} · {adminBugAlert.category}
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsSection('report_bug');
+                setAdminBugAlert(null);
+              }}
+              className="px-3 py-1.5 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white text-xs font-semibold cursor-pointer"
+            >
+              View
+            </button>
+            <button
+              type="button"
+              onClick={() => setAdminBugAlert(null)}
+              className="px-2 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs cursor-pointer"
+              aria-label="Dismiss alert"
+            >
+              ×
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );

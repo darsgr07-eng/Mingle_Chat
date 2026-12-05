@@ -394,7 +394,9 @@ export default function App() {
     );
 
     const unsubBugReports = onSnapshot(
-      query(collection(db, 'bugReports'), where('ownerId', '==', uid)),
+      account.email === 'support.nexxora.msd@gmail.com'
+        ? query(collection(db, 'bugReports'))
+        : query(collection(db, 'bugReports'), where('ownerId', '==', uid)),
       (snap) => {
         const list = snap.docs
           .map((d) => d.data() as BugReport)

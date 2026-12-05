@@ -851,14 +851,14 @@ service cloud.firestore {
         && existing().ownerId == request.auth.uid;
     }
 
-    // 10. Bug Reports (Owner-Isolated)
+    // 10. Bug Reports (Owner-Isolated + Admin Support Account)
     match /bugReports/{reportId} {
       allow get: if isValidId(reportId)
         && isVerifiedUser()
-        && existing().ownerId == request.auth.uid;
+        && (existing().ownerId == request.auth.uid || request.auth.token.email == 'support.nexxora.msd@gmail.com');
 
       allow list: if isVerifiedUser()
-        && existing().ownerId == request.auth.uid;
+        && (existing().ownerId == request.auth.uid || request.auth.token.email == 'support.nexxora.msd@gmail.com');
 
       allow create: if isValidId(reportId)
         && isVerifiedUser()

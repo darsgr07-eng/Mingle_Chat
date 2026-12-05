@@ -7,18 +7,14 @@ import {
   Copy,
   ExternalLink,
   HelpCircle,
-  Info,
   MapPin,
   Mic,
-  MicOff,
-  Navigation,
   RefreshCw,
   ShieldCheck,
   Smartphone,
   Sparkles,
   Tv2,
   Video,
-  VideoOff,
   Volume2,
   X,
 } from 'lucide-react';
@@ -47,7 +43,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
     requestGeolocation,
     requestAllPermissions,
   } = useAppPermissions();
-  const { isInstallable, isInstalled, isIOS, isAndroid, install } = usePWAInstall();
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
 
   const [testingMic, setTestingMic] = useState(false);
   const [micAudioLevel, setMicAudioLevel] = useState(0);
@@ -74,7 +70,6 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
     }
   }, [isOpen, initialTab, checkPermissions]);
 
-  // Clean up streams on unmount
   useEffect(() => {
     return () => {
       stopCameraTest();
@@ -214,7 +209,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                 Mobile Permissions & APK Setup
               </h2>
               <p className="text-xs text-white/80 leading-tight">
-                موبائل اجازتیں اور اینڈرائیڈ APK انسٹالر
+                Manage mobile device access & install Android APK
               </p>
             </div>
           </div>
@@ -240,7 +235,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
             }`}
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>App Permissions (اجازتیں)</span>
+            <span>App Permissions</span>
           </button>
           <button
             type="button"
@@ -252,7 +247,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
             }`}
           >
             <ArrowDownToLine className="w-4 h-4" />
-            <span>Install & APK (ایپ ڈاؤنلوڈ)</span>
+            <span>Install & APK</span>
           </button>
         </div>
 
@@ -282,8 +277,8 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                     </div>
                     <div className="text-xs opacity-80 mt-0.5">
                       {permissions.allGranted
-                        ? 'Microphone, Camera, and Notifications are ready for voice and video calls.'
-                        : 'Tap below to activate all phone features in one click.'}
+                        ? 'Microphone, Camera, Location, and Notifications are ready for calls and messaging.'
+                        : 'Tap Allow All to enable all mobile hardware permissions in one go.'}
                     </div>
                   </div>
                 </div>
@@ -314,7 +309,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                     </div>
                     <div>
                       <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] flex items-center gap-2">
-                        <span>Microphone (مائیکروفون)</span>
+                        <span>Microphone</span>
                         <span
                           className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
                             permissions.microphone === 'granted'
@@ -385,7 +380,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                     </div>
                     <div>
                       <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] flex items-center gap-2">
-                        <span>Camera (کیمرہ)</span>
+                        <span>Camera</span>
                         <span
                           className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
                             permissions.camera === 'granted'
@@ -456,7 +451,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                   </div>
                   <div>
                     <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] flex items-center gap-2">
-                      <span>Notifications (اطلاعات)</span>
+                      <span>Notifications</span>
                       <span
                         className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
                           permissions.notifications === 'granted'
@@ -498,7 +493,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                   </div>
                   <div>
                     <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] flex items-center gap-2">
-                      <span>Location (مقام / لوکیشن)</span>
+                      <span>Location</span>
                       <span
                         className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
                           permissions.geolocation === 'granted'
@@ -540,10 +535,10 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                   </div>
                   <div>
                     <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
-                      Speaker & Ringtone (اسپیکر ٹیسٹ)
+                      Speaker & Ringtone
                     </div>
                     <div className="text-xs text-[#54656F] dark:text-[#8696A0]">
-                      Test WhatsApp call ringing audio output on your mobile speaker.
+                      Test call ringtone audio output on your mobile speaker.
                     </div>
                   </div>
                 </div>
@@ -566,13 +561,13 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
               <div className="p-4 rounded-2xl bg-blue-50 dark:bg-blue-950/20 border border-blue-500/20 text-xs text-blue-900 dark:text-blue-200 space-y-2">
                 <div className="font-bold flex items-center gap-1.5 text-blue-700 dark:text-blue-300">
                   <HelpCircle className="w-4 h-4" />
-                  <span>اگر فون براؤزر میں کوئی اجازت بلاک (Blocked) دکھائے تو:</span>
+                  <span>If any permission shows as Blocked on your phone browser:</span>
                 </div>
                 <ol className="list-decimal list-inside space-y-1 opacity-90 pl-1 leading-relaxed">
-                  <li>فون براؤزر کی ایڈریس بار میں <strong>🔒 تالے یا ٹیون آئیکن</strong> پر کلک کریں۔</li>
-                  <li><strong>Permissions / Site settings</strong> منتخب کریں۔</li>
-                  <li><strong>Microphone</strong> اور <strong>Camera</strong> کو <strong>Allow (اجازت دیں)</strong> پر سیٹ کریں۔</li>
-                  <li>صفحہ ریفریش (Refresh) کریں، تمام کالز اور وائس پیغامات چلنے لگیں گے۔</li>
+                  <li>Tap the <strong>Lock or Tune icon</strong> in your browser address bar.</li>
+                  <li>Open <strong>Permissions / Site settings</strong>.</li>
+                  <li>Set <strong>Microphone</strong>, <strong>Camera</strong>, and <strong>Notifications</strong> to <strong>Allow</strong>.</li>
+                  <li>Refresh the page so calls, voice messages, and camera features work smoothly.</li>
                 </ol>
               </div>
             </>
@@ -587,10 +582,10 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                   </div>
                   <div>
                     <div className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF]">
-                      طریقہ 1: براہِ راست موبائل ایپ (Official Android WebAPK)
+                      Option 1: Direct Mobile App Install (Android WebAPK)
                     </div>
                     <div className="text-xs text-[#54656F] dark:text-[#8696A0] mt-1 leading-relaxed">
-                      اینڈرائیڈ کروم (Chrome) خود بخود آپ کے فون پر MingleWaveChat کا دیسی APK بنا کر انسٹال کر دیتا ہے۔ فل اسکرین، بغیر براؤزر بار کے بالکل اصل واٹس ایپ کی طرح چلتا ہے۔
+                      Android Chrome automatically packages MingleWaveChat into a native WebAPK and installs it on your phone with full-screen app mode and no browser bar.
                     </div>
                   </div>
                 </div>
@@ -598,7 +593,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                 {isInstalled ? (
                   <div className="p-3 rounded-xl bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>MingleWaveChat آپ کے فون پر پہلے سے انسٹال شدہ ہے!</span>
+                    <span>MingleWaveChat is already installed on your phone!</span>
                   </div>
                 ) : isInstallable ? (
                   <button
@@ -612,18 +607,18 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                 ) : isIOS ? (
                   <div className="p-3 rounded-xl bg-white dark:bg-[#202C33] text-xs text-[#111B21] dark:text-[#E9EDEF] space-y-1">
                     <div className="font-semibold text-[#00A884]">
-                      iPhone / iPad کے لیے:
+                      For iPhone / iPad (Safari):
                     </div>
-                    <div>1. سفاری (Safari) میں نیچے <strong>Share ⎋</strong> بٹن دبائیں۔</div>
-                    <div>2. نیچے اسکرول کر کے <strong>Add to Home Screen ⊕</strong> پر کلک کریں۔</div>
+                    <div>1. Tap the <strong>Share</strong> button at the bottom of Safari.</div>
+                    <div>2. Scroll down and tap <strong>Add to Home Screen</strong>.</div>
                   </div>
                 ) : (
                   <div className="p-3 rounded-xl bg-white dark:bg-[#202C33] text-xs text-[#54656F] dark:text-[#8696A0] space-y-1">
                     <div className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">
-                      اینڈرائیڈ فون پر انسٹال کرنے کا طریقہ:
+                      How to install on Android Chrome:
                     </div>
                     <div>
-                      کروم کے اوپر دائیں کونے میں <strong>تین نقطوں (⋮)</strong> پر ٹیپ کریں اور <strong>"Install app"</strong> یا <strong>"Add to Home screen"</strong> منتخب کریں۔
+                      Tap the browser <strong>3-dots menu (⋮)</strong> at the top-right corner of Chrome and select <strong>"Install app"</strong> or <strong>"Add to Home screen"</strong>.
                     </div>
                   </div>
                 )}
@@ -637,21 +632,21 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                   </div>
                   <div>
                     <div className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF]">
-                      طریقہ 2: PWABuilder سے سنگل کلک APK ڈاؤنلوڈ کریں
+                      Option 2: Download Signed .APK File via PWABuilder
                     </div>
                     <div className="text-xs text-[#54656F] dark:text-[#8696A0] mt-1 leading-relaxed">
-                      مائیکروسافٹ کی آفیشل PWABuilder سروس آپ کی اس ایپ کو سائنڈ <strong>.apk</strong> فائل میں پیکج کر کے ڈاؤنلوڈ کے لیے فراہم کرتی ہے۔
+                      Microsoft's official PWABuilder packages this app into a downloadable <strong>.apk</strong> installer file that you can share or install directly on Android devices.
                     </div>
                   </div>
                 </div>
 
                 <div className="p-3 rounded-xl bg-white dark:bg-[#2A3942] text-xs text-[#111B21] dark:text-[#E9EDEF] space-y-1.5">
                   <div className="font-semibold text-indigo-600 dark:text-indigo-400">
-                    آسان 3 مراحل میں APK ڈاؤنلوڈ:
+                    3 Simple Steps to Download Your APK:
                   </div>
-                  <div>1. نیچے والے بٹن <strong>"Open PWABuilder APK Creator"</strong> پر کلک کریں۔</div>
-                  <div>2. <strong>"Package for Android"</strong> پر ٹیپ کریں۔</div>
-                  <div>3. <strong>"Download APK"</strong> فائل اپنے فون میں سیو کر کے اوپن کر لیں۔</div>
+                  <div>1. Click <strong>"Open PWABuilder APK Creator"</strong> below (use your GitHub Pages URL).</div>
+                  <div>2. Click <strong>"Package for Stores"</strong> and select <strong>Android</strong>.</div>
+                  <div>3. Download the generated zip and install the <strong>.apk</strong> file on your phone.</div>
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-2">
@@ -687,17 +682,17 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                   </div>
                   <div>
                     <div className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF]">
-                      طریقہ 3: گٹ ہب ریپو کا خودکار APK بلڈر
+                      Option 3: Automated GitHub Actions APK Build
                     </div>
                     <div className="text-xs text-[#54656F] dark:text-[#8696A0] mt-0.5">
-                      ہم نے آپ کے گٹ ہب ریپو میں <code>.github/workflows/build-apk.yml</code> سیٹ کر دیا ہے۔
+                      Workflow configured at <code>.github/workflows/build-apk.yml</code>.
                     </div>
                   </div>
                 </div>
 
                 <div className="p-3 rounded-xl bg-white dark:bg-[#2A3942] text-xs text-[#54656F] dark:text-[#AEBAC1] space-y-1">
                   <div>
-                    جب بھی آپ اپنی کوڈ کی تبدیلیاں اپنے گٹ ہب ریپو (<code>darsgr07-eng/Mingle_Chat</code>) پر پش کریں گے، گٹ ہب ایکشنز خود بخود انڈروئیڈ APK کمپائل کر کے <strong>Actions / Releases</strong> میں اٹیچ کر دے گا۔
+                    Whenever you push updates to your GitHub repo (<code>darsgr07-eng/Mingle_Chat</code>), GitHub Actions automatically compiles the Android APK artifact under the <strong>Actions</strong> tab.
                   </div>
                 </div>
               </div>
@@ -715,7 +710,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
             onClick={onClose}
             className="px-5 py-2 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white text-xs font-bold cursor-pointer"
           >
-            Done (مکمل)
+            Done
           </button>
         </div>
       </div>

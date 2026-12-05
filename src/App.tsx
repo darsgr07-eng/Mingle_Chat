@@ -1161,12 +1161,34 @@ export default function App() {
     }
   };
 
+  const RINGING_TTL_MS = 120_000;
+
+  const isCallActiveWindow = useCallback((c: CallLog, nowMs = Date.now()) => {
+    if (c.status === 'connected') return true;
+    if (c.status === 'ringing') {
+      return nowMs - (c.createdAtMs || 0) < RINGING_TTL_MS;
+    }
+    return false;
+  }, []);
+
   const handleStartCall = async (
     callType: CallType,
     target?: { uid: string; name: string; avatar?: string }
   ) => {
     if (!account) return;
-    if (calls.some((c) => c.status === 'ringing' || c.status === 'connected')) {
+    const nowCheck = Date.now();
+    // Auto-expire any stale unanswered ringing calls so they never block new calls
+    calls
+      .filter((c) => c.status === 'ringing' && nowCheck - (c.createdAtMs || 0) >= RINGING_TTL_MS)
+      .forEach((stale) => {
+        updateDoc(doc(db, 'calls', stale.callId), {
+          status: 'missed',
+          durationSec: 0,
+          updatedAt: serverTimestamp(),
+        }).catch(() => undefined);
+      });
+
+    if (calls.some((c) => isCallActiveWindow(c, nowCheck))) {
       return;
     }
 
@@ -1758,12 +1780,54 @@ export default function App() {
     return list;
   }, [chats, account]);
 
-  const activeCall = useMemo(
-    () =>
-      calls.find((c) => c.status === 'ringing' || c.status === 'connected') ||
-      null,
-    [calls]
-  );
+  const activeCall = useMemo(() => {
+    const nowMs = Date.now();
+    const candidates = calls
+      .filter((c) => isCallActiveWindow(c, nowMs))
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+    return candidates[0] || null;
+  }, [calls, isCallActiveWindow]);
+
+  // Automatically expire unanswered ringing calls after 2 minutes
+  useEffect(() => {
+    if (!account) return;
+    const nowMs = Date.now();
+    const ringingCalls = calls.filter((c) => c.status === 'ringing');
+    if (ringingCalls.length === 0) return;
+
+    const expired = ringingCalls.filter(
+      (c) => nowMs - (c.createdAtMs || 0) >= RINGING_TTL_MS
+    );
+    expired.forEach((c) => {
+      updateDoc(doc(db, 'calls', c.callId), {
+        status: 'missed',
+        durationSec: 0,
+        updatedAt: serverTimestamp(),
+      }).catch(() => undefined);
+    });
+
+    const activeRinging = ringingCalls.filter(
+      (c) => nowMs - (c.createdAtMs || 0) < RINGING_TTL_MS
+    );
+    if (activeRinging.length === 0) return;
+
+    const nextExpiryMs = Math.min(
+      ...activeRinging.map((c) =>
+        Math.max(1000, RINGING_TTL_MS - (nowMs - (c.createdAtMs || 0)) + 250)
+      )
+    );
+    const timer = window.setTimeout(() => {
+      activeRinging.forEach((c) => {
+        updateDoc(doc(db, 'calls', c.callId), {
+          status: 'missed',
+          durationSec: 0,
+          updatedAt: serverTimestamp(),
+        }).catch(() => undefined);
+      });
+    }, nextExpiryMs);
+
+    return () => window.clearTimeout(timer);
+  }, [account, calls]);
 
   // Listen to WebRTC signaling messages for active user-to-user call
   useEffect(() => {
@@ -1799,17 +1863,21 @@ export default function App() {
     async (type: CallSignalType, payload: string) => {
       if (!account || !activeCall) return;
       const signalId = generateId('sig');
-      await setDoc(doc(db, 'calls', activeCall.callId, 'signals', signalId), {
-        signalId,
-        callId: activeCall.callId,
-        senderId: account.uid,
-        participantIds: activeCall.participantIds,
-        type,
-        payload: payload.slice(0, 19900),
-        createdAtMs: Date.now(),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      try {
+        await setDoc(doc(db, 'calls', activeCall.callId, 'signals', signalId), {
+          signalId,
+          callId: activeCall.callId,
+          senderId: account.uid,
+          participantIds: activeCall.participantIds,
+          type,
+          payload: payload.slice(0, 19900),
+          createdAtMs: Date.now(),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Call may have ended before candidate flushed
+      }
     },
     [account, activeCall]
   );

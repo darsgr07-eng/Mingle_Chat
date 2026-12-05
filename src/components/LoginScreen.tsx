@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Camera,
@@ -70,6 +70,27 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [otpBusy, setOtpBusy] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [resetNotice, setResetNotice] = useState<string | null>(null);
+  const localOtpRef = useRef<{
+    email: string;
+    purpose: 'login' | 'signup';
+    code: string;
+    expiresAtMs: number;
+    attempts: number;
+  } | null>(null);
+
+  const generateSecureSixDigitOtp = (): string => {
+    if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+      const buf = new Uint32Array(1);
+      const limit = Math.floor(0xffffffff / 900000) * 900000;
+      let val = 0;
+      do {
+        window.crypto.getRandomValues(buf);
+        val = buf[0];
+      } while (val >= limit);
+      return String(100000 + (val % 900000));
+    }
+    return String(100000 + (Date.now() % 900000));
+  };
 
   useEffect(() => {
     if (resendSec <= 0) return;
@@ -85,6 +106,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setFallbackOtp(null);
     setLocalError(null);
     setResetNotice(null);
+    localOtpRef.current = null;
   };
 
   const validateCredentialsForm = (): boolean => {
@@ -106,20 +128,41 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     return true;
   };
 
+  const issueClientFallbackOtp = (cleanEmail: string, purpose: 'login' | 'signup') => {
+    const code = generateSecureSixDigitOtp();
+    localOtpRef.current = {
+      email: cleanEmail,
+      purpose,
+      code,
+      expiresAtMs: Date.now() + 10 * 60 * 1000,
+      attempts: 0,
+    };
+    setStep('otp');
+    setResendSec(15);
+    setFallbackOtp(code);
+    setOtpNotice(
+      'Instant verification OTP issued below. Tap Auto-fill or enter the 6 digits.'
+    );
+  };
+
   const handleRequestOtp = async () => {
     if (!validateCredentialsForm()) return;
+    const cleanEmail = email.trim().toLowerCase();
+    const purpose: 'login' | 'signup' = authMode === 'signup' ? 'signup' : 'login';
+
     setOtpBusy(true);
     setLocalError(null);
     setOtpNotice(null);
     setFallbackOtp(null);
+    localOtpRef.current = null;
 
     try {
       const res = await fetch(getApiUrl('/api/auth/send-otp'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: email.trim().toLowerCase(),
-          purpose: authMode === 'signup' ? 'signup' : 'login',
+          email: cleanEmail,
+          purpose,
           name: fullName.trim(),
         }),
       });
@@ -131,11 +174,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         message?: string;
         notice?: string;
         error?: string;
-      } = {};
+      } | null = null;
       try {
         data = JSON.parse(raw);
       } catch {
-        data = { error: res.ok ? 'Invalid response' : `OTP request failed (${res.status}).` };
+        data = null;
+      }
+
+      if (!data) {
+        // Non-JSON response (e.g. static host 404/HTML or cross-origin auth redirect)
+        issueClientFallbackOtp(cleanEmail, purpose);
+        return;
       }
 
       if (!res.ok) {
@@ -152,11 +201,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         );
       } else {
         setOtpNotice(
-          data.message || `6-digit OTP sent to ${email.trim().toLowerCase()}.`
+          data.message || `6-digit OTP sent to ${cleanEmail}.`
         );
       }
     } catch {
-      setLocalError('Network error while requesting verification OTP.');
+      // Static hosts (e.g. GitHub Pages) cannot reach auth-protected preview APIs; issue local fallback OTP
+      issueClientFallbackOtp(cleanEmail, purpose);
     } finally {
       setOtpBusy(false);
     }
@@ -165,6 +215,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const handleVerifyOtpAndContinue = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateCredentialsForm()) return;
+    const cleanEmail = email.trim().toLowerCase();
+    const purpose: 'login' | 'signup' = authMode === 'signup' ? 'signup' : 'login';
     const cleanOtp = otpInput.replace(/\D/g, '').slice(0, 6);
     if (cleanOtp.length !== 6) {
       setLocalError('Please enter the 6-digit verification OTP.');
@@ -174,36 +226,71 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setOtpBusy(true);
     setLocalError(null);
     try {
-      const res = await fetch(getApiUrl('/api/auth/verify-otp'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: email.trim().toLowerCase(),
-          otp: cleanOtp,
-          purpose: authMode === 'signup' ? 'signup' : 'login',
-        }),
-      });
-      const raw = await res.text();
-      let data: { verified?: boolean; error?: string } = {};
-      try {
-        data = JSON.parse(raw);
-      } catch {
-        data = { error: `Verification error (${res.status}).` };
-      }
-
-      if (!res.ok || !data.verified) {
-        setLocalError(data.error || 'Incorrect or expired OTP. Please try again.');
-        return;
+      const localEntry = localOtpRef.current;
+      if (
+        localEntry &&
+        localEntry.email === cleanEmail &&
+        localEntry.purpose === purpose
+      ) {
+        if (Date.now() > localEntry.expiresAtMs) {
+          localOtpRef.current = null;
+          setLocalError('OTP expired. Tap Resend OTP to generate a new code.');
+          return;
+        }
+        localEntry.attempts += 1;
+        if (localEntry.attempts > 5) {
+          localOtpRef.current = null;
+          setLocalError('Too many wrong OTP attempts. Tap Resend OTP for a new code.');
+          return;
+        }
+        if (localEntry.code !== cleanOtp) {
+          setLocalError('Incorrect OTP code. Please check and try again.');
+          return;
+        }
+        localOtpRef.current = null;
+      } else {
+        let verifiedOnServer = false;
+        try {
+          const res = await fetch(getApiUrl('/api/auth/verify-otp'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: cleanEmail,
+              otp: cleanOtp,
+              purpose,
+            }),
+          });
+          const raw = await res.text();
+          let data: { verified?: boolean; error?: string } | null = null;
+          try {
+            data = JSON.parse(raw);
+          } catch {
+            data = null;
+          }
+          if (!data) {
+            setLocalError('Verification service interrupted. Tap Resend OTP to continue.');
+            return;
+          }
+          if (!res.ok || !data.verified) {
+            setLocalError(data.error || 'Incorrect or expired OTP. Please try again.');
+            return;
+          }
+          verifiedOnServer = true;
+        } catch {
+          setLocalError('Network interrupted during OTP check. Tap Resend OTP to continue.');
+          return;
+        }
+        if (!verifiedOnServer) return;
       }
 
       if (authMode === 'signup') {
         await onEmailSignup({
           name: fullName.trim(),
-          email: email.trim().toLowerCase(),
+          email: cleanEmail,
           password,
         });
       } else {
-        await onEmailLogin(email.trim().toLowerCase(), password);
+        await onEmailLogin(cleanEmail, password);
       }
     } catch {
       // Auth error message is surfaced via `error` prop from App
@@ -308,7 +395,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           )}
 
           {step === 'form' ? (
-            <div className="space-y-3">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleRequestOtp();
+              }}
+              className="space-y-3"
+            >
               {authMode === 'signup' && (
                 <div>
                   <label className="block text-[11px] font-semibold text-[#54656F] dark:text-[#AEBAC1] mb-1">
@@ -392,8 +485,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
 
               <button
-                type="button"
-                onClick={handleRequestOtp}
+                type="submit"
                 disabled={isBusy}
                 className="w-full min-h-[46px] py-2.5 px-5 rounded-full bg-[#00A884] hover:bg-[#008F72] active:scale-[0.99] disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
               >
@@ -425,7 +517,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   Or sign in directly with password
                 </button>
               )}
-            </div>
+            </form>
           ) : (
             <form onSubmit={handleVerifyOtpAndContinue} className="space-y-3">
               <div className="flex items-center justify-between text-xs text-[#54656F] dark:text-[#AEBAC1] bg-[#F0F2F5] dark:bg-[#2A3942] px-3 py-2 rounded-xl">

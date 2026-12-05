@@ -138,6 +138,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   const audioElemRef = useRef<HTMLAudioElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
+  const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     return () => {
@@ -891,6 +892,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                             setEditingMsg(null);
                             setReplyTo(msg);
                             setActiveMsgId(null);
+                            window.setTimeout(() => composerInputRef.current?.focus(), 0);
                           }}
                           className="px-2.5 py-1.5 rounded-lg hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-1.5 cursor-pointer"
                         >
@@ -905,6 +907,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                               setEditingMsg(msg);
                               setText(msg.text);
                               setActiveMsgId(null);
+                              window.setTimeout(() => composerInputRef.current?.focus(), 0);
                             }}
                             className="px-2.5 py-1.5 rounded-lg hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-1.5 cursor-pointer"
                           >
@@ -1155,17 +1158,30 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
               <Smile className="w-5 h-5" />
             </button>
             <textarea
+              ref={composerInputRef}
               dir="auto"
               rows={1}
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
+                if (e.key === 'Escape' && editingMsg) {
+                  e.preventDefault();
+                  setEditingMsg(null);
+                  setText('');
+                  return;
+                }
                 if (e.key === 'Enter' && !e.shiftKey && currentUser.enterToSend) {
                   e.preventDefault();
                   handleSendText();
                 }
               }}
-              placeholder={isAssistantChat ? 'Ask in Urdu, Hindi, or English...' : 'Message'}
+              placeholder={
+                editingMsg
+                  ? 'Edit message (Esc to cancel)...'
+                  : isAssistantChat
+                    ? 'Ask in Urdu, Hindi, or English...'
+                    : 'Message'
+              }
               className="flex-1 min-w-0 max-h-28 px-2 py-2 bg-transparent text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none resize-none"
             />
             <button

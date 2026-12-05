@@ -440,8 +440,7 @@ service cloud.firestore {
 
     // 3. Exact-key User Lookup & Unique Phone Registry (No list queries allowed)
     match /userLookup/{lookupId} {
-      allow get: if isValidId(lookupId) && isVerifiedUser();
-      allow list: if false;
+      allow get, list: if isVerifiedUser();
 
       allow create: if isValidId(lookupId)
         && isVerifiedUser()

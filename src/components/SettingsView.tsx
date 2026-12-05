@@ -22,6 +22,8 @@ import {
   ScanLine,
   Send,
   Shield,
+  ShieldCheck,
+  Smartphone,
   Star,
   Sun,
   Trash2,
@@ -31,6 +33,7 @@ import {
 } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { QrCodeModal, type MingleQrPayload } from './QrCodeModal';
+import { PermissionsAndApkModal } from './PermissionsAndApkModal';
 import {
   ASSISTANT_VOICES,
   getAssistantVoiceOption,
@@ -75,6 +78,7 @@ export type SettingsSection =
   | 'privacy'
   | 'chats'
   | 'notifications'
+  | 'permissions'
   | 'storage'
   | 'devices'
   | 'starred'
@@ -358,6 +362,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     privacy: 'Privacy',
     chats: 'Chats',
     notifications: 'Voice & Notifications',
+    permissions: 'App Permissions & APK',
     storage: 'Storage and data',
     devices: 'Linked devices',
     starred: 'Starred messages',
@@ -457,6 +462,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     icon: Bell,
                     title: 'Voice & Notifications',
                     sub: 'Auto-speak answers, message & call tones',
+                  },
+                  {
+                    id: 'permissions',
+                    icon: ShieldCheck,
+                    title: 'App Permissions & APK',
+                    sub: 'Microphone, Camera, Notifications & Android APK installer',
                   },
                   {
                     id: 'storage',
@@ -1068,6 +1079,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
           </div>
+        )}
+
+        {section === 'permissions' && (
+          <PermissionsAndApkModal
+            isOpen={true}
+            onClose={() => setSection('main')}
+          />
         )}
 
         {section === 'storage' && (

@@ -452,3 +452,18 @@ export function startRingtone(type: 'outgoing' | 'incoming', enabled = true): ()
     window.clearInterval(interval);
   };
 }
+
+let activeIncomingRingtoneStopper: (() => void) | null = null;
+
+export function playIncomingRingtone(): void {
+  if (activeIncomingRingtoneStopper) return;
+  activeIncomingRingtoneStopper = startRingtone('incoming', true);
+}
+
+export function stopIncomingRingtone(): void {
+  if (activeIncomingRingtoneStopper) {
+    activeIncomingRingtoneStopper();
+    activeIncomingRingtoneStopper = null;
+  }
+}
+

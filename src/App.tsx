@@ -32,6 +32,7 @@ import {
   Moon,
   Phone,
   Settings,
+  ShieldCheck,
   Star,
   Sun,
   Users,
@@ -2506,11 +2507,25 @@ export default function App() {
 
           <button
             type="button"
+            onClick={() => setSettingsSection('permissions')}
+            title="App Permissions & APK"
+            aria-label="App Permissions & APK"
+            className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer ${
+              settingsSection === 'permissions'
+                ? 'bg-[#D9FDD3] dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'
+                : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10'
+            }`}
+          >
+            <ShieldCheck className="w-5 h-5 text-[#00A884]" />
+          </button>
+
+          <button
+            type="button"
             onClick={() => setSettingsSection('main')}
             title="Settings"
             aria-label="Settings"
             className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer ${
-              settingsSection !== null && settingsSection !== 'starred'
+              settingsSection !== null && settingsSection !== 'starred' && settingsSection !== 'permissions'
                 ? 'bg-[#D9FDD3] dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'
                 : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10'
             }`}
@@ -2611,6 +2626,7 @@ export default function App() {
             onOpenSettings={() => setSettingsSection('main')}
             onOpenStarred={() => setSettingsSection('starred')}
             onOpenLinkedDevices={() => setSettingsSection('devices')}
+            onOpenPermissions={() => setSettingsSection('permissions')}
             onQuickCameraStatus={() => {
               setActiveTab('updates');
               setOpenStatusComposer(true);

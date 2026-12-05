@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Archive,
+  ArrowDownToLine,
   ArrowLeft,
   BellOff,
   Camera,
@@ -13,6 +14,7 @@ import {
   Pin,
   Search,
   Settings,
+  ShieldCheck,
   Star,
   Timer,
   Users,
@@ -40,6 +42,7 @@ interface ChatListPaneProps {
   onOpenSettings: () => void;
   onOpenStarred: () => void;
   onOpenLinkedDevices: () => void;
+  onOpenPermissions?: () => void;
   onQuickCameraStatus: () => void;
   onTogglePin: (chat: ChatThread) => void;
   onToggleArchive: (chat: ChatThread) => void;
@@ -58,6 +61,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
   onOpenSettings,
   onOpenStarred,
   onOpenLinkedDevices,
+  onOpenPermissions,
   onQuickCameraStatus,
   onTogglePin,
   onToggleArchive,
@@ -209,6 +213,17 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                   type="button"
                   onClick={() => {
                     setMenuOpen(false);
+                    onOpenPermissions?.();
+                  }}
+                  className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer text-[#00A884]"
+                >
+                  <ShieldCheck className="w-4 h-4 text-[#00A884]" />
+                  <span>Permissions & APK</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
                     onOpenSettings();
                   }}
                   className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer"
@@ -274,6 +289,33 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
 
       {/* Scrollable Assistant Thread */}
       <div className="flex-1 overflow-y-auto pb-20 md:pb-4">
+        {/* Quick Mobile Permissions & APK Banner */}
+        <div className="px-3 pt-2 pb-1.5">
+          <button
+            type="button"
+            onClick={onOpenPermissions}
+            className="w-full px-3 py-2 rounded-xl bg-gradient-to-r from-[#00A884]/15 to-[#00A884]/5 dark:from-[#00A884]/25 dark:to-transparent border border-[#00A884]/30 hover:border-[#00A884]/50 flex items-center justify-between text-left cursor-pointer transition-all group"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-7 h-7 rounded-lg bg-[#00A884] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <ShieldCheck className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-[#111B21] dark:text-[#E9EDEF] flex items-center gap-1.5">
+                  <span>Mobile Permissions & APK</span>
+                  <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-[#00A884]/20 text-[#008069] dark:text-[#00A884] font-semibold">
+                    Setup
+                  </span>
+                </div>
+                <div className="text-[11px] text-[#54656F] dark:text-[#8696A0] truncate">
+                  Mic, Camera, Notifications & 1-tap APK
+                </div>
+              </div>
+            </div>
+            <ArrowDownToLine className="w-4 h-4 text-[#00A884] shrink-0 group-hover:translate-y-0.5 transition-transform" />
+          </button>
+        </div>
+
         {!showArchived && archivedChats.length > 0 && (
           <button
             type="button"

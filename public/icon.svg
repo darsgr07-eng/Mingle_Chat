@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00C49F" />
+      <stop offset="50%" stop-color="#00A884" />
+      <stop offset="100%" stop-color="#007A5E" />
+    </linearGradient>
+    <linearGradient id="inner" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#E9EDEF" />
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="125%" height="125%">
+      <feDropShadow dx="0" dy="16" stdDeviation="20" flood-color="#003B2D" flood-opacity="0.35" />
+    </filter>
+  </defs>
+
+  <!-- Background Base -->
+  <rect width="512" height="512" rx="115" fill="url(#bg)" />
+
+  <!-- Outer Ring Accent -->
+  <circle cx="256" cy="256" r="230" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="6" />
+
+  <!-- Chat Bubble with Tail -->
+  <g filter="url(#shadow)">
+    <!-- Main Chat Bubble Body -->
+    <path
+      d="M256 100 C167.6 100 96 171.6 96 260 C96 295.4 107.5 328.2 127.2 355 L106 418 C103.8 424.5 109.5 430.2 116 428 L179 406.8 C202.8 421.5 228.6 420 256 420 C344.4 420 416 348.4 416 260 C416 171.6 344.4 100 256 100 Z"
+      fill="url(#inner)"
+    />
+
+    <!-- Emerald Inner Badge Ring -->
+    <circle cx="256" cy="260" r="102" fill="#00A884" />
+
+    <!-- Sound Wave / Voice Waveform Lines inside Chat Bubble -->
+    <rect x="194" y="240" width="12" height="40" rx="6" fill="#FFFFFF" />
+    <rect x="218" y="218" width="12" height="84" rx="6" fill="#FFFFFF" />
+    <rect x="242" y="196" width="12" height="128" rx="6" fill="#FFFFFF" />
+    <rect x="266" y="206" width="12" height="108" rx="6" fill="#FFFFFF" />
+    <rect x="290" y="226" width="12" height="68" rx="6" fill="#FFFFFF" />
+    <rect x="314" y="244" width="12" height="32" rx="6" fill="#FFFFFF" />
+  </g>
+</svg>

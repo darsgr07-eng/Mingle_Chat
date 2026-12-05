@@ -490,41 +490,7 @@ service cloud.firestore {
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (
-          (
-            request.auth.uid in existing().participantIds && (
-              // Action: Update last message metadata
-              incoming().diff(existing()).affectedKeys().hasOnly([
-                'lastMessageText', 'lastMessageSenderId', 'lastMessageStatus',
-                'unreadCount', 'lastMessageAtMs', 'updatedAt'
-              ])
-              ||
-              // Action: Update pin, archive, mute, unread count, or disappearing timer
-              incoming().diff(existing()).affectedKeys().hasOnly([
-                'pinnedBy', 'archivedBy', 'mutedBy', 'unreadCount', 'disappearingMode', 'updatedAt'
-              ])
-              ||
-              // Action: Group/Community owner edits title/subtitle/avatar/participants
-              (existing().ownerId == request.auth.uid
-                && request.auth.uid in incoming().participantIds
-                && incoming().diff(existing()).affectedKeys().hasOnly([
-                  'title', 'subtitle', 'avatar', 'participantIds', 'participantNames', 'updatedAt'
-                ]))
-            )
-          )
-          ||
-          // Action: Join community-linked chat thread (self-join only)
-          (
-            existing().type == 'community'
-            && request.auth.uid in incoming().participantIds
-            && !(request.auth.uid in existing().participantIds)
-            && incoming().participantIds.hasAll(existing().participantIds)
-            && incoming().participantIds.size() == existing().participantIds.size() + 1
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'participantIds', 'participantNames', 'updatedAt'
-            ])
-          )
-        );
+        && request.auth.uid in incoming().participantIds;
 
       allow delete: if isValidId(chatId)
         && isVerifiedUser()

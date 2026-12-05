@@ -65,6 +65,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   const [otpInput, setOtpInput] = useState('');
   const [otpNotice, setOtpNotice] = useState<string | null>(null);
+  const [mailDiagNotice, setMailDiagNotice] = useState<string | null>(null);
   const [fallbackOtp, setFallbackOtp] = useState<string | null>(null);
   const [resendSec, setResendSec] = useState(0);
   const [otpBusy, setOtpBusy] = useState(false);
@@ -103,6 +104,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setStep('form');
     setOtpInput('');
     setOtpNotice(null);
+    setMailDiagNotice(null);
     setFallbackOtp(null);
     setLocalError(null);
     setResetNotice(null);
@@ -153,6 +155,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setOtpBusy(true);
     setLocalError(null);
     setOtpNotice(null);
+    setMailDiagNotice(null);
     setFallbackOtp(null);
     localOtpRef.current = null;
 
@@ -170,6 +173,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       let data: {
         ok?: boolean;
         delivery?: 'email' | 'in_app';
+        provider?: string;
+        mailReason?: 'not_configured' | 'send_failed';
+        mailError?: string;
         fallbackCode?: string;
         message?: string;
         notice?: string;
@@ -184,6 +190,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       if (!data || (!res.ok && !data.error)) {
         // Non-JSON response or static-host error (e.g. GitHub Pages 404/HTML or cross-origin redirect)
         issueClientFallbackOtp(cleanEmail, purpose);
+        setMailDiagNotice(
+          'Backend email server is unreachable from this static host, so an instant OTP was generated locally.'
+        );
         return;
       }
 
@@ -194,11 +203,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
       setStep('otp');
       setResendSec(15);
-      if (data.fallbackCode) {
+      if (data.delivery === 'email' && !data.fallbackCode) {
+        setOtpNotice(
+          data.message || `6-digit OTP sent to ${cleanEmail}. Check your inbox or spam folder.`
+        );
+      } else if (data.fallbackCode) {
         setFallbackOtp(data.fallbackCode);
         setOtpNotice(
           data.notice || 'Instant verification OTP issued below. Tap Auto-fill or enter it.'
         );
+        if (data.mailReason === 'send_failed' && data.mailError) {
+          setMailDiagNotice(`Email error: ${data.mailError}`);
+        }
       } else {
         setOtpNotice(
           data.message || `6-digit OTP sent to ${cleanEmail}.`
@@ -207,6 +223,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     } catch {
       // Static hosts (e.g. GitHub Pages) cannot reach auth-protected preview APIs; issue local fallback OTP
       issueClientFallbackOtp(cleanEmail, purpose);
+      setMailDiagNotice(
+        'Backend email server is unreachable from this host, so an instant OTP was generated locally.'
+      );
     } finally {
       setOtpBusy(false);
     }
@@ -293,7 +312,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         await onEmailLogin(cleanEmail, password);
       }
     } catch {
-      // Auth error message is surfaced via `error` prop from App
+      // Return to credentials form so user can fix email/password and see the auth error clearly
+      setStep('form');
+      setOtpInput('');
+      setFallbackOtp(null);
     } finally {
       setOtpBusy(false);
     }
@@ -541,7 +563,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <div className="p-3 rounded-xl bg-[#00A884]/10 border border-[#00A884]/30 text-xs text-[#008069] dark:text-[#25D366] space-y-2">
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{otpNotice}</span>
+                    <div className="space-y-1">
+                      <span className="block">{otpNotice}</span>
+                      {mailDiagNotice && (
+                        <span className="block text-[11px] opacity-85">
+                          {mailDiagNotice}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   {fallbackOtp && (
                     <div className="flex items-center justify-between gap-2 bg-white dark:bg-[#202C33] rounded-lg px-3 py-2 border border-[#00A884]/30">

@@ -457,38 +457,233 @@ function hashOtp(email: string, purpose: OtpPurpose, code: string): string {
     .digest('hex');
 }
 
-function createEmailTransporter(): {
-  transporter: ReturnType<typeof nodemailer.createTransport>;
-  fromAddress: string;
-} | null {
-  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
-    const port = Number(process.env.SMTP_PORT) || 587;
-    return {
-      transporter: nodemailer.createTransport({
-        host: process.env.SMTP_HOST,
+type EmailProviderName = 'resend' | 'brevo' | 'sendgrid' | 'smtp' | 'gmail';
+
+interface EmailSendAttemptResult {
+  sent: boolean;
+  provider?: EmailProviderName;
+  reason?: 'not_configured' | 'send_failed';
+  errorDetail?: string;
+}
+
+function sanitizeHeaderText(value: string, maxLen = 120): string {
+  return value.replace(/[\r\n<>"]/g, ' ').trim().slice(0, maxLen);
+}
+
+function sanitizeMailError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err || 'Email delivery error');
+  return raw
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/(re_[A-Za-z0-9_]+|xkeysib-[A-Za-z0-9-]+|SG\.[A-Za-z0-9._-]+)/g, '[REDACTED]')
+    .trim()
+    .slice(0, 160);
+}
+
+function hasAnyEmailProviderConfigured(): boolean {
+  const hasResend = Boolean((process.env.RESEND_API_KEY || '').trim());
+  const hasBrevo = Boolean((process.env.BREVO_API_KEY || '').trim());
+  const hasSendGrid = Boolean((process.env.SENDGRID_API_KEY || '').trim());
+  const hasSmtp = Boolean(
+    (process.env.SMTP_HOST || '').trim() &&
+      (process.env.SMTP_USER || '').trim() &&
+      (process.env.SMTP_PASS || '').trim()
+  );
+  const hasGmail = Boolean(
+    (process.env.GMAIL_USER || '').trim() &&
+      (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '')
+  );
+  return hasResend || hasBrevo || hasSendGrid || hasSmtp || hasGmail;
+}
+
+async function sendOtpEmail(params: {
+  to: string;
+  code: string;
+  purpose: OtpPurpose;
+  greetingName: string;
+}): Promise<EmailSendAttemptResult> {
+  const { to, code, purpose, greetingName } = params;
+  const safeName = sanitizeHeaderText(greetingName || 'there', 80) || 'there';
+  const htmlSafeName = safeName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const subject = `${code} is your MingleWaveChat verification OTP`;
+  const textBody = `Hi ${safeName},\n\nYour 6-digit MingleWaveChat OTP code is: ${code}\n\nThis code expires in 10 minutes. Do not share it with anyone.`;
+  const htmlBody = `<div style="font-family:sans-serif;max-width:480px;margin:auto;padding:24px;border:1px solid #e5e7eb;border-radius:16px;"><h2 style="color:#008069;margin-top:0;">MingleWaveChat Verification</h2><p>Hi ${htmlSafeName},</p><p>Use this 6-digit OTP to continue your ${purpose === 'login' ? 'email login' : 'account creation'}:</p><div style="font-size:32px;font-weight:700;letter-spacing:8px;color:#111B21;background:#F0F2F5;padding:16px;text-align:center;border-radius:12px;margin:20px 0;">${code}</div><p style="color:#667781;font-size:12px;">Valid for 10 minutes. Do not share this code with anyone.</p></div>`;
+
+  let configuredCount = 0;
+  let lastError = '';
+
+  const resendKey = (process.env.RESEND_API_KEY || '').trim();
+  if (resendKey) {
+    configuredCount += 1;
+    try {
+      const fromAddr =
+        (process.env.RESEND_FROM || process.env.SMTP_FROM || '').trim() ||
+        'MingleWaveChat <onboarding@resend.dev>';
+      const resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromAddr,
+          to: [to],
+          subject,
+          text: textBody,
+          html: htmlBody,
+        }),
+      });
+      if (resp.ok) {
+        return { sent: true, provider: 'resend' };
+      }
+      const errBody = await resp.text();
+      lastError = sanitizeMailError(errBody || `Resend HTTP ${resp.status}`);
+    } catch (err) {
+      lastError = sanitizeMailError(err);
+    }
+  }
+
+  const brevoKey = (process.env.BREVO_API_KEY || '').trim();
+  if (brevoKey) {
+    configuredCount += 1;
+    try {
+      const senderEmail =
+        (
+          process.env.BREVO_FROM ||
+          process.env.SMTP_FROM ||
+          process.env.GMAIL_USER ||
+          ADMIN_SUPPORT_EMAIL
+        ).trim();
+      const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': brevoKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: 'MingleWaveChat', email: senderEmail },
+          to: [{ email: to, name: safeName }],
+          subject,
+          textContent: textBody,
+          htmlContent: htmlBody,
+        }),
+      });
+      if (resp.ok) {
+        return { sent: true, provider: 'brevo' };
+      }
+      const errBody = await resp.text();
+      lastError = sanitizeMailError(errBody || `Brevo HTTP ${resp.status}`);
+    } catch (err) {
+      lastError = sanitizeMailError(err);
+    }
+  }
+
+  const sendgridKey = (process.env.SENDGRID_API_KEY || '').trim();
+  if (sendgridKey) {
+    configuredCount += 1;
+    try {
+      const senderEmail =
+        (
+          process.env.SENDGRID_FROM ||
+          process.env.SMTP_FROM ||
+          process.env.GMAIL_USER ||
+          ADMIN_SUPPORT_EMAIL
+        ).trim();
+      const resp = await fetch('https://api.sendgrid.com/v3/mail/send', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${sendgridKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          personalizations: [{ to: [{ email: to, name: safeName }] }],
+          from: { email: senderEmail, name: 'MingleWaveChat' },
+          subject,
+          content: [
+            { type: 'text/plain', value: textBody },
+            { type: 'text/html', value: htmlBody },
+          ],
+        }),
+      });
+      if (resp.ok) {
+        return { sent: true, provider: 'sendgrid' };
+      }
+      const errBody = await resp.text();
+      lastError = sanitizeMailError(errBody || `SendGrid HTTP ${resp.status}`);
+    } catch (err) {
+      lastError = sanitizeMailError(err);
+    }
+  }
+
+  const smtpHost = (process.env.SMTP_HOST || '').trim();
+  const smtpUser = (process.env.SMTP_USER || '').trim();
+  const smtpPass = (process.env.SMTP_PASS || '').trim();
+  if (smtpHost && smtpUser && smtpPass) {
+    configuredCount += 1;
+    try {
+      const port = Number(process.env.SMTP_PORT) || 587;
+      const fromAddr = (process.env.SMTP_FROM || smtpUser).trim();
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
         port,
         secure: port === 465,
-        auth: {
-          user: process.env.SMTP_USER,
-          pass: process.env.SMTP_PASS,
-        },
-      }),
-      fromAddress: process.env.SMTP_FROM || process.env.SMTP_USER,
-    };
+        auth: { user: smtpUser, pass: smtpPass },
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
+      });
+      await transporter.sendMail({
+        from: `"MingleWaveChat" <${fromAddr}>`,
+        to,
+        subject,
+        text: textBody,
+        html: htmlBody,
+      });
+      return { sent: true, provider: 'smtp' };
+    } catch (err) {
+      lastError = sanitizeMailError(err);
+    }
   }
-  if (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD) {
-    return {
-      transporter: nodemailer.createTransport({
-        service: 'gmail',
-        auth: {
-          user: process.env.GMAIL_USER,
-          pass: process.env.GMAIL_APP_PASSWORD,
-        },
-      }),
-      fromAddress: process.env.GMAIL_USER,
-    };
+
+  const gmailUser = (process.env.GMAIL_USER || '').trim();
+  const gmailPass = (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '');
+  if (gmailUser && gmailPass) {
+    configuredCount += 1;
+    for (const cfg of [
+      { port: 465, secure: true },
+      { port: 587, secure: false },
+    ]) {
+      try {
+        const transporter = nodemailer.createTransport({
+          host: 'smtp.gmail.com',
+          port: cfg.port,
+          secure: cfg.secure,
+          auth: { user: gmailUser, pass: gmailPass },
+          connectionTimeout: 10000,
+          greetingTimeout: 10000,
+          socketTimeout: 15000,
+        });
+        await transporter.sendMail({
+          from: `"MingleWaveChat" <${gmailUser}>`,
+          to,
+          subject,
+          text: textBody,
+          html: htmlBody,
+        });
+        return { sent: true, provider: 'gmail' };
+      } catch (err) {
+        lastError = sanitizeMailError(err);
+      }
+    }
   }
-  return null;
+
+  if (configuredCount === 0) {
+    return { sent: false, reason: 'not_configured' };
+  }
+  return {
+    sent: false,
+    reason: 'send_failed',
+    errorDetail: lastError || 'SMTP/email provider rejected the request.',
+  };
 }
 
 async function startServer() {
@@ -516,7 +711,11 @@ async function startServer() {
   });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, hasKey: Boolean(process.env.GEMINI_API_KEY) });
+    res.json({
+      ok: true,
+      hasKey: Boolean(process.env.GEMINI_API_KEY),
+      emailConfigured: hasAnyEmailProviderConfigured(),
+    });
   });
 
   app.get('/api/push/vapid-public-key', (_req, res) => {
@@ -633,35 +832,39 @@ async function startServer() {
       lastSentAtMs: now,
     });
 
-    const mailCfg = createEmailTransporter();
-    if (mailCfg) {
-      try {
-        const greetingName = (body.name || cleanEmail.split('@')[0] || 'there').trim().slice(0, 80);
-        await mailCfg.transporter.sendMail({
-          from: `"MingleWaveChat" <${mailCfg.fromAddress}>`,
-          to: cleanEmail,
-          subject: `${code} is your MingleWaveChat verification OTP`,
-          text: `Hi ${greetingName},\n\nYour 6-digit MingleWaveChat OTP code is: ${code}\n\nThis code expires in 10 minutes. Do not share it with anyone.`,
-          html: `<div style="font-family:sans-serif;max-width:480px;margin:auto;padding:24px;border:1px solid #e5e7eb;border-radius:16px;"><h2 style="color:#008069;margin-top:0;">MingleWaveChat Verification</h2><p>Hi ${greetingName.replace(/[<>&"]/g, '')},</p><p>Use this 6-digit OTP to continue your ${purpose === 'login' ? 'email login' : 'account creation'}:</p><div style="font-size:32px;font-weight:700;letter-spacing:8px;color:#111B21;background:#F0F2F5;padding:16px;text-align:center;border-radius:12px;margin:20px 0;">${code}</div><p style="color:#667781;font-size:12px;">Valid for 10 minutes.</p></div>`,
-        });
-        return res.json({
-          ok: true,
-          delivery: 'email',
-          expiresInSec: 600,
-          message: `6-digit OTP sent to ${cleanEmail}. Check your inbox or spam folder.`,
-        });
-      } catch (mailErr) {
-        console.warn('OTP email delivery failed, issuing instant in-app fallback OTP:', mailErr);
-      }
+    const greetingName = (body.name || cleanEmail.split('@')[0] || 'there').trim().slice(0, 80);
+    const mailResult = await sendOtpEmail({
+      to: cleanEmail,
+      code,
+      purpose,
+      greetingName,
+    });
+
+    if (mailResult.sent) {
+      return res.json({
+        ok: true,
+        delivery: 'email',
+        provider: mailResult.provider,
+        expiresInSec: 600,
+        message: `6-digit OTP sent to ${cleanEmail}. Check your inbox or spam folder.`,
+      });
+    }
+
+    if (mailResult.reason === 'send_failed') {
+      console.warn('OTP email delivery failed, issuing instant fallback OTP:', mailResult.errorDetail);
     }
 
     return res.json({
       ok: true,
       delivery: 'in_app',
+      mailReason: mailResult.reason || 'not_configured',
+      mailError: mailResult.errorDetail || undefined,
       fallbackCode: code,
       expiresInSec: 600,
       notice:
-        'Instant OTP generated! Enter or tap Auto-fill below to verify your email.',
+        mailResult.reason === 'send_failed'
+          ? 'Email provider could not deliver to inbox right now. Instant OTP generated below so you can still sign in.'
+          : 'Instant OTP generated below. To receive OTP in your email inbox, add GMAIL_USER + GMAIL_APP_PASSWORD (or BREVO_API_KEY / RESEND_API_KEY / SMTP_*) in Settings > Secrets.',
     });
   });
 

@@ -121,9 +121,16 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
   };
 
   const handleJoin = async (community: Community) => {
+    setErrorMsg('');
     setJoiningId(community.communityId);
     try {
       await onJoinCommunity(community);
+      return true;
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to join community right now.'
+      );
+      return false;
     } finally {
       setJoiningId(null);
     }
@@ -149,6 +156,11 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
       </header>
 
       <div className="flex-1 overflow-y-auto pb-24 md:pb-6 space-y-2.5">
+        {errorMsg && !showCreateModal && !addGroupCommunity && (
+          <div className="mx-4 mt-3 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
+            {errorMsg}
+          </div>
+        )}
         {/* WhatsApp-style "New community" Card */}
         <div className="bg-white dark:bg-[#111B21] border-b border-black/5 dark:border-white/5">
           <button
@@ -255,7 +267,8 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
                   type="button"
                   onClick={async () => {
                     if (!isMember) {
-                      await handleJoin(community);
+                      const ok = await handleJoin(community);
+                      if (!ok) return;
                     }
                     onOpenChat(community.announcementChatId);
                   }}

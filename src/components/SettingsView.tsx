@@ -558,7 +558,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div className="text-xs opacity-75">
                     Sign out from{' '}
                     {account.email.endsWith('@mingle.local')
-                      ? account.phone || 'your mobile account'
+                      ? account.displayName
                       : account.email}
                   </div>
                 </div>
@@ -673,13 +673,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="p-4 space-y-4 max-w-lg mx-auto">
             <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-1">
               <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
-                {account.email.endsWith('@mingle.local')
-                  ? 'Signed-in Mobile Number'
-                  : 'Signed-in Email'}
+                Signed-in Email
               </div>
               <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
                 {account.email.endsWith('@mingle.local')
-                  ? account.phone || 'Mobile Sign-In'
+                  ? account.displayName
                   : account.email}
               </div>
             </div>

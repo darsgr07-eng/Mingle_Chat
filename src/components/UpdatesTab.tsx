@@ -210,15 +210,20 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
   const handlePublishText = async () => {
     if (!statusText.trim()) return;
     const textVal = statusText.trim();
+    setStatusError('');
     setStatusText('');
     setComposerMode('none');
     onCloseComposerTrigger?.();
-    await onCreateStatus({
-      type: 'text',
-      text: textVal,
-      bgColor: STATUS_BG_COLORS[bgIndex],
-      mediaUrl: '',
-    });
+    try {
+      await onCreateStatus({
+        type: 'text',
+        text: textVal,
+        bgColor: STATUS_BG_COLORS[bgIndex],
+        mediaUrl: '',
+      });
+    } catch (err) {
+      setStatusError(err instanceof Error ? err.message : 'Could not publish status.');
+    }
   };
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -310,12 +315,20 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
     followedChannelIds.has(channel.channelId);
 
   const handleFollowToggle = async (channel: Channel) => {
-    await onToggleFollowChannel(channel, followedChannelIds.has(channel.channelId));
+    setChannelError('');
+    try {
+      await onToggleFollowChannel(channel, followedChannelIds.has(channel.channelId));
+    } catch (err) {
+      setChannelError(
+        err instanceof Error ? err.message : 'Could not update channel follow status.'
+      );
+    }
   };
 
   const handlePublishChannelText = async () => {
     if (!activeChannel || !postText.trim() || postSubmitting) return;
     setPostSubmitting(true);
+    setChannelError('');
     try {
       const created = await onCreateChannelPost(activeChannel, {
         type: 'text',
@@ -324,6 +337,8 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
       });
       setChannelPosts((prev) => [...prev, created]);
       setPostText('');
+    } catch (err) {
+      setChannelError(err instanceof Error ? err.message : 'Could not send post.');
     } finally {
       setPostSubmitting(false);
     }
@@ -852,10 +867,17 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                           <button
                             type="button"
                             onClick={async () => {
-                              await onDeleteChannelPost(activeChannel.channelId, post.postId);
-                              setChannelPosts((prev) =>
-                                prev.filter((p) => p.postId !== post.postId)
-                              );
+                              setChannelError('');
+                              try {
+                                await onDeleteChannelPost(activeChannel.channelId, post.postId);
+                                setChannelPosts((prev) =>
+                                  prev.filter((p) => p.postId !== post.postId)
+                                );
+                              } catch (err) {
+                                setChannelError(
+                                  err instanceof Error ? err.message : 'Could not delete post.'
+                                );
+                              }
                             }}
                             className="p-1 text-red-500 hover:bg-red-500/10 rounded-full cursor-pointer"
                             aria-label="Delete post"
@@ -908,7 +930,21 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                                 : p
                             )
                           );
-                          await onReactChannelPost(activeChannel.channelId, post, delta);
+                          try {
+                            await onReactChannelPost(activeChannel.channelId, post, delta);
+                          } catch {
+                            setLikedPostIds((prev) => ({
+                              ...prev,
+                              [post.postId]: liked,
+                            }));
+                            setChannelPosts((prev) =>
+                              prev.map((p) =>
+                                p.postId === post.postId
+                                  ? { ...p, reactionCount: post.reactionCount }
+                                  : p
+                              )
+                            );
+                          }
                         }}
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
                           liked

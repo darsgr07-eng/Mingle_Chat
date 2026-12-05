@@ -10,7 +10,6 @@ import {
   Lock,
   Mail,
   MessageCircle,
-  Phone,
   QrCode,
   RefreshCw,
   ShieldCheck,
@@ -38,15 +37,11 @@ interface LoginScreenProps {
     password: string;
   }) => Promise<void>;
   onForgotPassword: (email: string) => Promise<void>;
-  onSendPhoneOtp: (phoneDigits: string, recaptchaContainerId: string) => Promise<void>;
-  onVerifyPhoneOtp: (otp: string) => Promise<void>;
   onQrLogin: (payload: MingleQrPayload) => Promise<void>;
   pendingQrLogin?: MingleQrPayload | null;
   loading: boolean;
   error: string | null;
 }
-
-const PHONE_RECAPTCHA_CONTAINER_ID = 'mingle-phone-recaptcha';
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
   onGoogleLogin,
@@ -54,20 +49,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   onEmailLogin,
   onEmailSignup,
   onForgotPassword,
-  onSendPhoneOtp,
-  onVerifyPhoneOtp,
   onQrLogin,
   pendingQrLogin,
   loading,
   error,
 }) => {
   const [showQrScanner, setShowQrScanner] = useState(false);
-  const [authMode, setAuthMode] = useState<'signin' | 'signup' | 'mobile'>('signin');
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [step, setStep] = useState<'form' | 'otp'>('form');
-  const [mobileStep, setMobileStep] = useState<'phone' | 'otp'>('phone');
-  const [mobileDigits, setMobileDigits] = useState('');
-  const [mobileOtpInput, setMobileOtpInput] = useState('');
-  const [mobileNotice, setMobileNotice] = useState<string | null>(null);
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -109,50 +98,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     return () => window.clearTimeout(t);
   }, [resendSec]);
 
-  const switchMode = (next: 'signin' | 'signup' | 'mobile') => {
+  const switchMode = (next: 'signin' | 'signup') => {
     setAuthMode(next);
     setStep('form');
-    setMobileStep('phone');
     setOtpInput('');
-    setMobileOtpInput('');
     setOtpNotice(null);
-    setMobileNotice(null);
     setFallbackOtp(null);
     setLocalError(null);
     setResetNotice(null);
     localOtpRef.current = null;
-  };
-
-  const handleSendSmsOtp = async () => {
-    setLocalError(null);
-    setMobileNotice(null);
-    if (!isValidIndianTenDigits(mobileDigits)) {
-      setLocalError('Please enter a valid 10-digit +91 mobile number.');
-      return;
-    }
-    try {
-      await onSendPhoneOtp(mobileDigits, PHONE_RECAPTCHA_CONTAINER_ID);
-      setMobileStep('otp');
-      setResendSec(30);
-      setMobileNotice(`6-digit SMS OTP sent to +91 ${mobileDigits}.`);
-    } catch {
-      // Handled by parent `error` prop
-    }
-  };
-
-  const handleVerifySmsOtpSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLocalError(null);
-    const clean = mobileOtpInput.replace(/\D/g, '').slice(0, 6);
-    if (clean.length !== 6) {
-      setLocalError('Please enter the 6-digit SMS OTP.');
-      return;
-    }
-    try {
-      await onVerifyPhoneOtp(clean);
-    } catch {
-      // Handled by parent `error` prop
-    }
   };
 
   const validateCredentialsForm = (): boolean => {
@@ -227,8 +181,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         data = null;
       }
 
-      if (!data) {
-        // Non-JSON response (e.g. static host 404/HTML or cross-origin auth redirect)
+      if (!data || (!res.ok && !data.error)) {
+        // Non-JSON response or static-host error (e.g. GitHub Pages 404/HTML or cross-origin redirect)
         issueClientFallbackOtp(cleanEmail, purpose);
         return;
       }
@@ -400,25 +354,25 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
           )}
 
-          {/* Email Login / Create Email / Mobile OTP Mode Tabs */}
-          <div className="grid grid-cols-3 p-1 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] gap-1">
+          {/* Email Login / Create Email Mode Tabs */}
+          <div className="grid grid-cols-2 p-1 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] gap-1">
             <button
               type="button"
               onClick={() => switchMode('signin')}
               disabled={isBusy}
-              className={`py-2 px-2 rounded-xl text-[11.5px] sm:text-xs font-semibold transition-all cursor-pointer truncate ${
+              className={`py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 authMode === 'signin'
                   ? 'bg-white dark:bg-[#202C33] text-[#008069] dark:text-[#25D366] shadow-xs'
                   : 'text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white'
               }`}
             >
-              Email Login
+              Login with Email
             </button>
             <button
               type="button"
               onClick={() => switchMode('signup')}
               disabled={isBusy}
-              className={`py-2 px-2 rounded-xl text-[11.5px] sm:text-xs font-semibold transition-all cursor-pointer truncate ${
+              className={`py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 authMode === 'signup'
                   ? 'bg-white dark:bg-[#202C33] text-[#008069] dark:text-[#25D366] shadow-xs'
                   : 'text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white'
@@ -426,22 +380,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             >
               Create Email
             </button>
-            <button
-              type="button"
-              onClick={() => switchMode('mobile')}
-              disabled={isBusy}
-              className={`py-2 px-2 rounded-xl text-[11.5px] sm:text-xs font-semibold transition-all cursor-pointer truncate ${
-                authMode === 'mobile'
-                  ? 'bg-white dark:bg-[#202C33] text-[#008069] dark:text-[#25D366] shadow-xs'
-                  : 'text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white'
-              }`}
-            >
-              Mobile OTP
-            </button>
           </div>
-
-          {/* Invisible reCAPTCHA container for Firebase Phone Auth */}
-          <div id={PHONE_RECAPTCHA_CONTAINER_ID} />
 
           {displayError && (
             <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400 leading-relaxed">
@@ -455,141 +394,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
           )}
 
-          {authMode === 'mobile' ? (
-            mobileStep === 'phone' ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  handleSendSmsOtp();
-                }}
-                className="space-y-3"
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-[11px] font-semibold text-[#54656F] dark:text-[#AEBAC1]">
-                      Mobile Number (+91)
-                    </label>
-                    <span className="text-[11px] tabular-nums text-[#667781] dark:text-[#8696A0]">
-                      {mobileDigits.length}/10
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 bg-[#F0F2F5] dark:bg-[#2A3942] rounded-xl px-3 py-2.5 focus-within:ring-2 focus-within:ring-[#00A884]">
-                    <Phone className="w-4 h-4 text-[#00A884] shrink-0" />
-                    <span className="text-sm font-semibold text-[#008069] dark:text-[#00A884] shrink-0 select-none">
-                      +91
-                    </span>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      maxLength={10}
-                      autoComplete="tel-national"
-                      value={mobileDigits}
-                      onChange={(e) => {
-                        setLocalError(null);
-                        setMobileDigits(extractIndianTenDigits(e.target.value));
-                      }}
-                      placeholder="10-digit mobile number"
-                      className="w-full bg-transparent text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none tabular-nums"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isBusy || !isValidIndianTenDigits(mobileDigits)}
-                  className="w-full min-h-[46px] py-2.5 px-5 rounded-full bg-[#00A884] hover:bg-[#008F72] active:scale-[0.99] disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
-                >
-                  {loading ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Sending SMS OTP...</span>
-                    </>
-                  ) : (
-                    <>
-                      <KeyRound className="w-4 h-4" />
-                      <span>Send SMS OTP</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </>
-                  )}
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={handleVerifySmsOtpSubmit} className="space-y-3">
-                <div className="flex items-center justify-between text-xs text-[#54656F] dark:text-[#AEBAC1] bg-[#F0F2F5] dark:bg-[#2A3942] px-3 py-2 rounded-xl">
-                  <span className="truncate font-medium tabular-nums">
-                    Number: +91 {mobileDigits}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileStep('phone');
-                      setMobileOtpInput('');
-                      setMobileNotice(null);
-                      setLocalError(null);
-                    }}
-                    className="text-[#008069] dark:text-[#00A884] font-semibold ml-2 shrink-0 cursor-pointer"
-                  >
-                    Change
-                  </button>
-                </div>
-
-                {mobileNotice && (
-                  <div className="p-3 rounded-xl bg-[#00A884]/10 border border-[#00A884]/30 text-xs text-[#008069] dark:text-[#25D366] flex items-start gap-2">
-                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{mobileNotice}</span>
-                  </div>
-                )}
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-semibold text-[#54656F] dark:text-[#AEBAC1]">
-                      Enter 6-Digit SMS OTP
-                    </label>
-                    <button
-                      type="button"
-                      disabled={isBusy || resendSec > 0}
-                      onClick={handleSendSmsOtp}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#008069] dark:text-[#00A884] disabled:opacity-50 cursor-pointer"
-                    >
-                      <RefreshCw className="w-3 h-3" />
-                      <span>{resendSec > 0 ? `Resend (${resendSec}s)` : 'Resend OTP'}</span>
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    autoFocus
-                    value={mobileOtpInput}
-                    onChange={(e) => {
-                      setLocalError(null);
-                      setMobileOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6));
-                    }}
-                    placeholder="••••••"
-                    className="w-full px-4 py-3 text-center text-lg font-mono font-bold tracking-[0.4em] bg-[#F0F2F5] dark:bg-[#2A3942] rounded-xl text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#8696A0] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isBusy || mobileOtpInput.replace(/\D/g, '').length !== 6}
-                  className="w-full min-h-[46px] py-2.5 px-5 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer shadow-sm"
-                >
-                  {loading ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Verifying SMS OTP...</span>
-                    </>
-                  ) : (
-                    <>
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>Verify OTP &amp; Sign In</span>
-                    </>
-                  )}
-                </button>
-              </form>
-            )
-          ) : step === 'form' ? (
+          {step === 'form' ? (
             <form
               onSubmit={(e) => {
                 e.preventDefault();

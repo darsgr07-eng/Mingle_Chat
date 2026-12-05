@@ -3,15 +3,12 @@ import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
   onAuthStateChanged,
-  RecaptchaVerifier,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
-  signInWithPhoneNumber,
   signInWithPopup,
   signOut,
   updateProfile,
-  type ConfirmationResult,
   type User as FirebaseUser,
 } from 'firebase/auth';
 import {
@@ -42,14 +39,11 @@ import {
 import {
   auth,
   db,
-  extractIndianTenDigits,
-  formatIndianPhone,
   generateId,
   githubProvider,
   googleProvider,
   handleFirestoreError,
   isAdminEmail,
-  isValidIndianTenDigits,
   OperationType,
   sanitizeEmailLookupKey,
   sanitizeId,
@@ -189,29 +183,6 @@ export default function App() {
   const ensuredWorkspaceRef = useRef(false);
   const seenBugIdsRef = useRef<Set<string> | null>(null);
   const pendingSignupNameRef = useRef<string | null>(null);
-  const phoneConfirmationRef = useRef<ConfirmationResult | null>(null);
-  const recaptchaVerifierRef = useRef<RecaptchaVerifier | null>(null);
-
-  const clearPhoneRecaptcha = useCallback(() => {
-    if (recaptchaVerifierRef.current) {
-      try {
-        recaptchaVerifierRef.current.clear();
-      } catch {
-        // Ignore cleanup failure
-      }
-      recaptchaVerifierRef.current = null;
-    }
-    if (typeof document !== 'undefined') {
-      const container = document.getElementById('mingle-phone-recaptcha');
-      if (container) container.innerHTML = '';
-    }
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      clearPhoneRecaptcha();
-    };
-  }, [clearPhoneRecaptcha]);
 
   const handleChangeLanguage = useCallback((lang: PreferredLanguage) => {
     setPreferredLanguage(lang);
@@ -300,21 +271,23 @@ export default function App() {
         if (!snap.exists()) {
           const preferredName = pendingSignupNameRef.current?.trim();
           pendingSignupNameRef.current = null;
-          const initialPhone = user.phoneNumber
-            ? formatIndianPhone(user.phoneNumber)
-            : '';
-          const initial: UserAccount = {
-            uid: user.uid,
-            email: user.email || `${user.uid}@mingle.local`,
-            displayName:
+          const cleanEmail = (user.email || `${user.uid}@mingle.local`).trim().slice(0, 200);
+          const cleanDisplayName =
+            (
               preferredName ||
               user.displayName ||
-              initialPhone ||
               user.email?.split('@')[0] ||
-              'MingleWaveChat User',
-            phone: initialPhone,
+              'MingleWaveChat User'
+            )
+              .trim()
+              .slice(0, 80) || 'MingleWaveChat User';
+          const initial: UserAccount = {
+            uid: user.uid,
+            email: cleanEmail,
+            displayName: cleanDisplayName,
+            phone: '',
             about: 'Hey there! I am using MingleWaveChat.',
-            photoURL: user.photoURL || '',
+            photoURL: (user.photoURL || '').slice(0, 50000),
             theme: 'light',
             wallpaper: 'default',
             readReceipts: true,
@@ -332,20 +305,28 @@ export default function App() {
             updatedAt: serverTimestamp(),
           });
 
-          if (user.email) {
-            const lookupKey = sanitizeEmailLookupKey(user.email);
-            await setDoc(doc(db, 'userLookup', lookupKey), {
-              uid: user.uid,
-              displayName: initial.displayName.slice(0, 80),
-              about: initial.about.slice(0, 140),
-              photoURL: initial.photoURL.slice(0, 50000),
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
+          if (user.email && !user.email.endsWith('@mingle.local')) {
+            try {
+              const lookupKey = sanitizeEmailLookupKey(user.email);
+              const lookupRef = doc(db, 'userLookup', lookupKey);
+              const existingLookup = await getDoc(lookupRef);
+              if (!existingLookup.exists()) {
+                await setDoc(lookupRef, {
+                  uid: user.uid,
+                  displayName: initial.displayName,
+                  about: initial.about.slice(0, 140),
+                  photoURL: initial.photoURL,
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                });
+              }
+            } catch {
+              // Non-fatal if email lookup doc is already claimed
+            }
           }
         }
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
+        console.error('Failed to initialize user profile:', err);
       }
       setAuthReady(true);
     });
@@ -730,106 +711,6 @@ export default function App() {
     }
   };
 
-  const handleSendPhoneOtp = async (
-    rawDigits: string,
-    recaptchaContainerId: string
-  ) => {
-    const cleanDigits = extractIndianTenDigits(rawDigits);
-    if (!isValidIndianTenDigits(cleanDigits)) {
-      const msg = 'Please enter a valid 10-digit +91 mobile number.';
-      setLoginError(msg);
-      throw new Error(msg);
-    }
-
-    setLoginLoading(true);
-    setLoginError(null);
-    clearPhoneRecaptcha();
-
-    try {
-      const verifier = new RecaptchaVerifier(auth, recaptchaContainerId, {
-        size: 'invisible',
-      });
-      recaptchaVerifierRef.current = verifier;
-      const confirmation = await signInWithPhoneNumber(
-        auth,
-        `+91${cleanDigits}`,
-        verifier
-      );
-      phoneConfirmationRef.current = confirmation;
-    } catch (err) {
-      clearPhoneRecaptcha();
-      const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
-        setLoginError(
-          `Phone Sign-in is not enabled in Firebase Console yet. Enable Phone under Authentication → Sign-in method for project ${firebaseConfig.projectId}.`
-        );
-      } else if (code === 'auth/billing-not-enabled') {
-        setLoginError(
-          `Firebase SMS requires Blaze billing or a test phone number added in Firebase Console (Authentication → Sign-in method → Phone → Phone numbers for testing).`
-        );
-      } else if (code === 'auth/unauthorized-domain') {
-        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
-        setLoginError(
-          `Domain "${host}" is not authorized yet. Add it in Firebase Console → Authentication → Settings → Authorized domains.`
-        );
-      } else if (code === 'auth/invalid-phone-number') {
-        setLoginError('Please enter a valid 10-digit +91 mobile number.');
-      } else if (code === 'auth/too-many-requests') {
-        setLoginError('Too many SMS attempts. Please wait a moment and try again.');
-      } else if (
-        code === 'auth/captcha-check-failed' ||
-        code === 'auth/missing-client-identifier'
-      ) {
-        setLoginError('Verification check failed. Please tap Send SMS OTP again.');
-      } else {
-        setLoginError(
-          err instanceof Error ? err.message : 'Unable to send mobile SMS OTP right now.'
-        );
-      }
-      throw err;
-    } finally {
-      setLoginLoading(false);
-    }
-  };
-
-  const handleVerifyPhoneOtp = async (otpCode: string) => {
-    const cleanCode = otpCode.replace(/\D/g, '').slice(0, 6);
-    if (cleanCode.length !== 6) {
-      const msg = 'Please enter the 6-digit SMS OTP.';
-      setLoginError(msg);
-      throw new Error(msg);
-    }
-    if (!phoneConfirmationRef.current) {
-      const msg = 'OTP session expired. Please request a new SMS OTP.';
-      setLoginError(msg);
-      throw new Error(msg);
-    }
-
-    setLoginLoading(true);
-    setLoginError(null);
-    try {
-      await phoneConfirmationRef.current.confirm(cleanCode);
-      phoneConfirmationRef.current = null;
-      clearPhoneRecaptcha();
-      setPendingQrLogin(null);
-    } catch (err) {
-      const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/invalid-verification-code') {
-        setLoginError('Incorrect 6-digit SMS OTP. Please check and try again.');
-      } else if (code === 'auth/code-expired' || code === 'auth/session-expired') {
-        phoneConfirmationRef.current = null;
-        setLoginError('SMS OTP expired. Tap Resend OTP to receive a new code.');
-      } else {
-        setLoginError(
-          err instanceof Error ? err.message : 'Unable to verify mobile OTP.'
-        );
-      }
-      throw err;
-    } finally {
-      setLoginLoading(false);
-    }
-  };
-
   const claimPhoneLookup = async (
     uid: string,
     newPhone: string,
@@ -948,10 +829,19 @@ export default function App() {
 
   const handleUpdateAccount = async (updates: Partial<UserAccount>) => {
     if (!account) return;
+    const safeDisplayName =
+      (updates.displayName ?? account.displayName).trim().slice(0, 80) ||
+      'MingleWaveChat User';
     const nextProfile = {
-      displayName: updates.displayName ?? account.displayName,
-      about: updates.about ?? account.about,
-      photoURL: updates.photoURL ?? account.photoURL,
+      displayName: safeDisplayName,
+      about: (updates.about ?? account.about).trim().slice(0, 140),
+      photoURL: (updates.photoURL ?? account.photoURL).slice(0, 50000),
+    };
+    const sanitizedUpdates: Partial<UserAccount> = {
+      ...updates,
+      ...(updates.displayName !== undefined ? { displayName: safeDisplayName } : {}),
+      ...(updates.about !== undefined ? { about: nextProfile.about } : {}),
+      ...(updates.photoURL !== undefined ? { photoURL: nextProfile.photoURL } : {}),
     };
 
     if (updates.phone !== undefined) {
@@ -960,7 +850,7 @@ export default function App() {
 
     try {
       await updateDoc(doc(db, 'users', account.uid), {
-        ...updates,
+        ...sanitizedUpdates,
         updatedAt: serverTimestamp(),
       });
       if (
@@ -968,9 +858,11 @@ export default function App() {
         updates.about !== undefined ||
         updates.photoURL !== undefined
       ) {
-        await syncEmailLookup(account.uid, account.email, nextProfile);
+        await syncEmailLookup(account.uid, account.email, nextProfile).catch(() => undefined);
         if (updates.phone === undefined && account.phone) {
-          await claimPhoneLookup(account.uid, account.phone, account.phone, nextProfile);
+          await claimPhoneLookup(account.uid, account.phone, account.phone, nextProfile).catch(
+            () => undefined
+          );
         }
       }
     } catch (err) {
@@ -1331,17 +1223,19 @@ export default function App() {
 
     const calleeId = isPeerTarget ? target!.uid : MINGLE_ASSISTANT_ID;
     const calleeName = isPeerTarget
-      ? (target!.name || 'MingleWaveChat User').slice(0, 80)
+      ? (target!.name || '').trim().slice(0, 80) || 'MingleWaveChat User'
       : MINGLE_ASSISTANT_NAME;
     const calleeAvatar = isPeerTarget ? (target!.avatar || '').slice(0, 50000) : '';
+    const safeCallerName =
+      (account.displayName || '').trim().slice(0, 80) || 'User';
 
     const callId = generateId('call');
     const now = Date.now();
     const callDoc: CallLog = {
       callId,
       callerId: account.uid,
-      callerName: account.displayName.slice(0, 80) || 'User',
-      callerAvatar: account.photoURL.slice(0, 50000),
+      callerName: safeCallerName,
+      callerAvatar: (account.photoURL || '').slice(0, 50000),
       calleeId,
       calleeName,
       calleeAvatar,
@@ -1665,12 +1559,24 @@ export default function App() {
       if (!account) return;
       const followerRef = doc(db, 'channels', channel.channelId, 'followers', account.uid);
       const channelRef = doc(db, 'channels', channel.channelId);
-      if (currentlyFollowing) {
-        await deleteDoc(followerRef);
-        await updateDoc(channelRef, {
-          followerCount: Math.max(0, channel.followerCount - 1),
-          updatedAt: serverTimestamp(),
-        });
+      const [followerSnap, channelSnap] = await Promise.all([
+        getDoc(followerRef),
+        getDoc(channelRef),
+      ]);
+      const liveChannel = channelSnap.exists() ? (channelSnap.data() as Channel) : channel;
+      const liveCount = Math.max(0, Number(liveChannel.followerCount) || 0);
+      const isFollowingInDb = followerSnap.exists();
+
+      if (currentlyFollowing || isFollowingInDb) {
+        if (isFollowingInDb) {
+          await deleteDoc(followerRef);
+          if (liveCount > 0) {
+            await updateDoc(channelRef, {
+              followerCount: liveCount - 1,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
         setFollowedChannelIds((prev) => {
           const next = new Set(prev);
           next.delete(channel.channelId);
@@ -1680,13 +1586,13 @@ export default function App() {
         await setDoc(followerRef, {
           followerId: account.uid,
           channelId: channel.channelId,
-          channelOwnerId: channel.ownerId,
-          followerName: account.displayName.slice(0, 80) || 'Follower',
+          channelOwnerId: liveChannel.ownerId,
+          followerName: (account.displayName || '').trim().slice(0, 80) || 'Follower',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
         await updateDoc(channelRef, {
-          followerCount: channel.followerCount + 1,
+          followerCount: liveCount + 1,
           updatedAt: serverTimestamp(),
         });
         setFollowedChannelIds((prev) => new Set(prev).add(channel.channelId));
@@ -1721,7 +1627,7 @@ export default function App() {
         postId,
         channelId: channel.channelId,
         ownerId: account.uid,
-        authorName: account.displayName.slice(0, 80) || channel.name,
+        authorName: (account.displayName || '').trim().slice(0, 80) || channel.name,
         type: payload.type,
         text: payload.text.slice(0, 2000),
         mediaUrl: payload.mediaUrl.slice(0, 800000),
@@ -1752,8 +1658,15 @@ export default function App() {
 
   const handleReactChannelPost = useCallback(
     async (channelId: string, post: ChannelPost, delta: 1 | -1) => {
-      await updateDoc(doc(db, 'channels', channelId, 'posts', post.postId), {
-        reactionCount: Math.max(0, post.reactionCount + delta),
+      const postRef = doc(db, 'channels', channelId, 'posts', post.postId);
+      const snap = await getDoc(postRef);
+      const liveCount = snap.exists()
+        ? Math.max(0, Number((snap.data() as ChannelPost).reactionCount) || 0)
+        : Math.max(0, post.reactionCount);
+      const nextCount = delta === -1 ? Math.max(0, liveCount - 1) : liveCount + 1;
+      if (nextCount === liveCount) return;
+      await updateDoc(postRef, {
+        reactionCount: nextCount,
         updatedAt: serverTimestamp(),
       });
     },
@@ -1766,6 +1679,8 @@ export default function App() {
       const communityId = generateId('comm');
       const announcementChatId = generateId('comm_ann');
       const now = Date.now();
+      const safeOwnerName =
+        (account.displayName || '').trim().slice(0, 80) || 'Admin';
 
       const announcementChat: ChatThread = {
         chatId: announcementChatId,
@@ -1775,7 +1690,7 @@ export default function App() {
         subtitle: payload.description.slice(0, 140),
         avatar: payload.avatar.slice(0, 50000),
         participantIds: [account.uid],
-        participantNames: [account.displayName],
+        participantNames: [safeOwnerName],
         pinnedBy: [],
         archivedBy: [],
         mutedBy: [],
@@ -1790,7 +1705,7 @@ export default function App() {
       const communityDoc: Community = {
         communityId,
         ownerId: account.uid,
-        ownerName: account.displayName.slice(0, 80) || 'Admin',
+        ownerName: safeOwnerName,
         name: payload.name.slice(0, 80),
         description: payload.description.slice(0, 300),
         avatar: payload.avatar.slice(0, 50000),
@@ -1818,21 +1733,32 @@ export default function App() {
   const handleJoinCommunity = useCallback(
     async (community: Community) => {
       if (!account) return;
-      if (!community.memberIds.includes(account.uid)) {
-        await updateDoc(doc(db, 'communities', community.communityId), {
-          memberIds: [...community.memberIds, account.uid].slice(0, 50),
+      const commRef = doc(db, 'communities', community.communityId);
+      const commSnap = await getDoc(commRef);
+      const liveComm = commSnap.exists() ? (commSnap.data() as Community) : community;
+      if (!liveComm.memberIds.includes(account.uid)) {
+        if (liveComm.memberIds.length >= 50) {
+          throw new Error('This community has reached its 50-member limit.');
+        }
+        await updateDoc(commRef, {
+          memberIds: [...liveComm.memberIds, account.uid],
           updatedAt: serverTimestamp(),
         });
       }
 
-      const annRef = doc(db, 'chats', community.announcementChatId);
+      const annRef = doc(db, 'chats', liveComm.announcementChatId);
       const annSnap = await getDoc(annRef);
       if (annSnap.exists()) {
         const annData = annSnap.data() as ChatThread;
-        if (!annData.participantIds.includes(account.uid)) {
+        if (
+          !annData.participantIds.includes(account.uid) &&
+          annData.participantIds.length < 25
+        ) {
+          const safeName =
+            (account.displayName || '').trim().slice(0, 80) || 'Member';
           await updateDoc(annRef, {
-            participantIds: [...annData.participantIds, account.uid].slice(0, 25),
-            participantNames: [...annData.participantNames, account.displayName].slice(0, 25),
+            participantIds: [...annData.participantIds, account.uid],
+            participantNames: [...annData.participantNames, safeName].slice(0, 25),
             updatedAt: serverTimestamp(),
           });
         }
@@ -2103,8 +2029,6 @@ export default function App() {
         onEmailLogin={handleEmailLogin}
         onEmailSignup={handleEmailSignup}
         onForgotPassword={handleForgotPassword}
-        onSendPhoneOtp={handleSendPhoneOtp}
-        onVerifyPhoneOtp={handleVerifyPhoneOtp}
         onQrLogin={handleQrLogin}
         pendingQrLogin={pendingQrLogin}
         loading={loginLoading}
@@ -2420,9 +2344,20 @@ export default function App() {
             contacts={callContacts}
             onStartCall={handleStartCall}
             onClearCalls={async () => {
-              const batch = writeBatch(db);
-              calls.forEach((c) => batch.delete(doc(db, 'calls', c.callId)));
-              await batch.commit();
+              const deletable = calls.filter(
+                (c) => c.callerId === account.uid || c.calleeId === account.uid
+              );
+              try {
+                for (let i = 0; i < deletable.length; i += 400) {
+                  const batch = writeBatch(db);
+                  deletable.slice(i, i + 400).forEach((c) => {
+                    batch.delete(doc(db, 'calls', c.callId));
+                  });
+                  await batch.commit();
+                }
+              } catch (err) {
+                console.error('Failed to clear call log:', err);
+              }
             }}
           />
         )}
@@ -2509,46 +2444,62 @@ export default function App() {
               const next = msg.starredBy.includes(account.uid)
                 ? msg.starredBy.filter((id) => id !== account.uid)
                 : [...msg.starredBy, account.uid];
-              await updateDoc(
-                doc(db, 'chats', msg.chatId, 'messages', msg.messageId),
-                {
-                  starredBy: next,
-                  updatedAt: serverTimestamp(),
-                }
-              );
+              try {
+                await updateDoc(
+                  doc(db, 'chats', msg.chatId, 'messages', msg.messageId),
+                  {
+                    starredBy: next,
+                    updatedAt: serverTimestamp(),
+                  }
+                );
+              } catch (err) {
+                console.error('Failed to toggle star:', err);
+              }
             }}
             onReactMessage={async (msg, emoji) => {
-              await updateDoc(
-                doc(db, 'chats', msg.chatId, 'messages', msg.messageId),
-                {
-                  reactionEmoji: emoji,
-                  updatedAt: serverTimestamp(),
-                }
-              );
+              try {
+                await updateDoc(
+                  doc(db, 'chats', msg.chatId, 'messages', msg.messageId),
+                  {
+                    reactionEmoji: emoji,
+                    updatedAt: serverTimestamp(),
+                  }
+                );
+              } catch (err) {
+                console.error('Failed to react to message:', err);
+              }
             }}
             onDeleteMessage={async (msg, forEveryone) => {
               const msgRef = doc(db, 'chats', msg.chatId, 'messages', msg.messageId);
-              if (forEveryone && msg.senderId === account.uid) {
-                await updateDoc(msgRef, {
-                  isDeletedForEveryone: true,
-                  text: '',
-                  mediaUrl: '',
-                  updatedAt: serverTimestamp(),
-                });
-              } else {
-                await updateDoc(msgRef, {
-                  deletedFor: Array.from(new Set([...msg.deletedFor, account.uid])),
-                  updatedAt: serverTimestamp(),
-                });
+              try {
+                if (forEveryone && msg.senderId === account.uid) {
+                  await updateDoc(msgRef, {
+                    isDeletedForEveryone: true,
+                    text: '',
+                    mediaUrl: '',
+                    updatedAt: serverTimestamp(),
+                  });
+                } else {
+                  await updateDoc(msgRef, {
+                    deletedFor: Array.from(new Set([...msg.deletedFor, account.uid])),
+                    updatedAt: serverTimestamp(),
+                  });
+                }
+              } catch (err) {
+                console.error('Failed to delete message:', err);
               }
             }}
             onOpenChatInfo={() => setShowChatInfo(true)}
             onToggleMute={() => handleToggleChatArrayField(activeChat, 'mutedBy')}
             onSetDisappearing={async (mode: DisappearingMode) => {
-              await updateDoc(doc(db, 'chats', activeChat.chatId), {
-                disappearingMode: mode,
-                updatedAt: serverTimestamp(),
-              });
+              try {
+                await updateDoc(doc(db, 'chats', activeChat.chatId), {
+                  disappearingMode: mode,
+                  updatedAt: serverTimestamp(),
+                });
+              } catch (err) {
+                console.error('Failed to update disappearing mode:', err);
+              }
             }}
             onClearChat={() => handleClearChat(activeChat)}
             onViewImage={(url, caption) => setLightbox({ url, caption })}
@@ -2615,83 +2566,101 @@ export default function App() {
           callSignals={callSignals}
           onSendSignal={handleSendCallSignal}
           onAccept={async () => {
-            await updateDoc(doc(db, 'calls', activeCall.callId), {
-              status: 'connected',
-              updatedAt: serverTimestamp(),
-            });
+            try {
+              await updateDoc(doc(db, 'calls', activeCall.callId), {
+                status: 'connected',
+                updatedAt: serverTimestamp(),
+              });
+            } catch {
+              // Call may have already ended or timed out
+            }
           }}
           onDecline={async () => {
             if (callConnectTimerRef.current) window.clearTimeout(callConnectTimerRef.current);
-            await updateDoc(doc(db, 'calls', activeCall.callId), {
-              status: 'declined',
-              durationSec: 0,
-              updatedAt: serverTimestamp(),
-            });
+            try {
+              await updateDoc(doc(db, 'calls', activeCall.callId), {
+                status: 'declined',
+                durationSec: 0,
+                updatedAt: serverTimestamp(),
+              });
+            } catch {
+              // Call may already have reached a terminal status
+            }
           }}
           onEnd={async (durationSec) => {
             if (callConnectTimerRef.current) window.clearTimeout(callConnectTimerRef.current);
-            await updateDoc(doc(db, 'calls', activeCall.callId), {
-              status: activeCall.status === 'connected' ? 'ended' : 'missed',
-              durationSec,
-              updatedAt: serverTimestamp(),
-            });
+            try {
+              await updateDoc(doc(db, 'calls', activeCall.callId), {
+                status: activeCall.status === 'connected' ? 'ended' : 'missed',
+                durationSec,
+                updatedAt: serverTimestamp(),
+              });
+            } catch {
+              // Peer may already have ended or declined concurrently
+            }
           }}
           onSaveVoiceQa={async (question, answer) => {
             if (!activeChat) return;
             const now = Date.now();
             const qId = generateId('msg');
             const aId = generateId('msg');
-            await setDoc(doc(db, 'chats', activeChat.chatId, 'messages', qId), {
-              messageId: qId,
-              chatId: activeChat.chatId,
-              senderId: account.uid,
-              senderName: account.displayName,
-              participantIds: activeChat.participantIds,
-              type: 'text',
-              text: question.slice(0, 4000),
-              mediaUrl: '',
-              audioDurationSec: 0,
-              replyToId: '',
-              replyToSender: '',
-              replyToText: '',
-              reactionEmoji: '',
-              starredBy: [],
-              deletedFor: [],
-              isDeletedForEveryone: false,
-              status: 'read',
-              createdAtMs: now,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-            await setDoc(doc(db, 'chats', activeChat.chatId, 'messages', aId), {
-              messageId: aId,
-              chatId: activeChat.chatId,
-              senderId: MINGLE_ASSISTANT_ID,
-              senderName: MINGLE_ASSISTANT_NAME,
-              participantIds: activeChat.participantIds,
-              type: 'text',
-              text: answer.slice(0, 4000),
-              mediaUrl: '',
-              audioDurationSec: 0,
-              replyToId: '',
-              replyToSender: '',
-              replyToText: '',
-              reactionEmoji: '',
-              starredBy: [],
-              deletedFor: [],
-              isDeletedForEveryone: false,
-              status: 'read',
-              createdAtMs: now + 1,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-            await updateDoc(doc(db, 'chats', activeChat.chatId), {
-              lastMessageText: answer.slice(0, 500),
-              lastMessageSenderId: MINGLE_ASSISTANT_ID,
-              lastMessageStatus: 'read',
-              lastMessageAtMs: now + 1,
-              updatedAt: serverTimestamp(),
-            });
+            const safeSender =
+              (account.displayName || '').trim().slice(0, 80) || 'User';
+            try {
+              await setDoc(doc(db, 'chats', activeChat.chatId, 'messages', qId), {
+                messageId: qId,
+                chatId: activeChat.chatId,
+                senderId: account.uid,
+                senderName: safeSender,
+                participantIds: activeChat.participantIds,
+                type: 'text',
+                text: question.slice(0, 4000),
+                mediaUrl: '',
+                audioDurationSec: 0,
+                replyToId: '',
+                replyToSender: '',
+                replyToText: '',
+                reactionEmoji: '',
+                starredBy: [],
+                deletedFor: [],
+                isDeletedForEveryone: false,
+                status: 'read',
+                createdAtMs: now,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+              await setDoc(doc(db, 'chats', activeChat.chatId, 'messages', aId), {
+                messageId: aId,
+                chatId: activeChat.chatId,
+                senderId: MINGLE_ASSISTANT_ID,
+                senderName: MINGLE_ASSISTANT_NAME,
+                participantIds: activeChat.participantIds,
+                type: 'text',
+                text: answer.slice(0, 4000),
+                mediaUrl: '',
+                audioDurationSec: 0,
+                replyToId: '',
+                replyToSender: '',
+                replyToText: '',
+                reactionEmoji: '',
+                starredBy: [],
+                deletedFor: [],
+                isDeletedForEveryone: false,
+                status: 'read',
+                createdAtMs: now + 1,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+              await updateDoc(doc(db, 'chats', activeChat.chatId), {
+                lastMessageText: answer.slice(0, 450),
+                lastMessageSenderId: MINGLE_ASSISTANT_ID,
+                lastMessageStatus: 'read',
+                lastMessageAtMs: now + 1,
+                updatedAt: serverTimestamp(),
+              });
+            } catch {
+              // Ignore secondary chat log failure during call
+            }
           }}
         />
       )}

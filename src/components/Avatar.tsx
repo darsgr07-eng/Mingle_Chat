@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Users, Megaphone } from 'lucide-react';
 
 interface AvatarProps {
@@ -36,7 +36,12 @@ export const Avatar: React.FC<AvatarProps> = ({
   isOnline = false,
   statusRing = 'none',
 }) => {
+  const cleanSrc = (src || '').trim();
   const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [cleanSrc]);
 
   const initials = (name || 'U')
     .split(' ')
@@ -58,9 +63,9 @@ export const Avatar: React.FC<AvatarProps> = ({
 
   return (
     <div className={`relative inline-flex shrink-0 ${SIZE_MAP[size]} rounded-full ${ringClass}`}>
-      {src && !imgFailed ? (
+      {cleanSrc && !imgFailed ? (
         <img
-          src={src}
+          src={cleanSrc}
           alt={name}
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}

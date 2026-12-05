@@ -24,6 +24,8 @@ import {
   compressImageToDataUrl,
   compressVideoToDataUrl,
   formatShortTime,
+  formatStatusExpiryRemaining,
+  isStatusActive,
   STATUS_BG_COLORS,
 } from '../lib/seedData';
 import type {
@@ -131,6 +133,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
       statuses
         .filter(
           (s) =>
+            isStatusActive(s) &&
             s.ownerId === currentUser.uid &&
             s.authorDisplayId === currentUser.uid
         )
@@ -143,6 +146,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
       statuses
         .filter(
           (s) =>
+            isStatusActive(s) &&
             !(
               s.ownerId === currentUser.uid &&
               s.authorDisplayId === currentUser.uid
@@ -156,6 +160,13 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
     () => [...myStatuses, ...otherStatuses],
     [myStatuses, otherStatuses]
   );
+
+  useEffect(() => {
+    if (viewerIndex !== null && (viewerIndex < 0 || viewerIndex >= allViewable.length)) {
+      setViewerIndex(null);
+      setShowViewsDrawer(false);
+    }
+  }, [viewerIndex, allViewable.length]);
 
   const allChannels = useMemo(
     () => [...channels].sort((a, b) => b.lastPostAtMs - a.lastPostAtMs),
@@ -278,11 +289,14 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setChannelError('');
     try {
-      const dataUrl = await compressImageToDataUrl(file, 320, 0.72);
+      const dataUrl = await compressImageToDataUrl(file, 320, 0.72, 45000);
       setNewChannelAvatar(dataUrl);
-    } catch {
-      // Ignore
+    } catch (err) {
+      setChannelError(
+        err instanceof Error ? err.message : 'Unable to process channel photo.'
+      );
     }
   };
 
@@ -460,9 +474,14 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
         )}
 
         <div className="px-4 pt-4 pb-2 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
-            Status
-          </h2>
+          <div>
+            <h2 className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+              Status
+            </h2>
+            <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+              Valid for 24 hours
+            </p>
+          </div>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
@@ -515,8 +534,8 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
               </div>
               <div className="text-xs text-[#667781] dark:text-[#8696A0]">
                 {myStatuses.length > 0
-                  ? `${myStatuses.length} update${myStatuses.length > 1 ? 's' : ''} · ${formatShortTime(myStatuses[0].createdAtMs)}`
-                  : 'Tap to add text, photo, or video status'}
+                  ? `${myStatuses.length} update${myStatuses.length > 1 ? 's' : ''} · ${formatShortTime(myStatuses[0].createdAtMs)} · ${formatStatusExpiryRemaining(myStatuses[0].createdAtMs)}`
+                  : 'Tap to add text, photo, or video status (24h)'}
               </div>
             </div>
           </button>
@@ -557,7 +576,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                     </div>
                     <div className="text-xs text-[#667781] dark:text-[#8696A0]">
                       {st.type === 'video' ? 'Video · ' : ''}
-                      {formatShortTime(st.createdAtMs)}
+                      {formatShortTime(st.createdAtMs)} · {formatStatusExpiryRemaining(st.createdAtMs)}
                     </div>
                   </div>
                 </button>
@@ -1216,7 +1235,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                       : activeViewing.authorName}
                   </div>
                   <div className="text-xs text-white/75">
-                    {formatShortTime(activeViewing.createdAtMs)}
+                    {formatShortTime(activeViewing.createdAtMs)} · {formatStatusExpiryRemaining(activeViewing.createdAtMs)}
                   </div>
                 </div>
               </div>

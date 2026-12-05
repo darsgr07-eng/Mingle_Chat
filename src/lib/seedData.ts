@@ -86,7 +86,8 @@ export const STATUS_BG_COLORS = [
 export async function compressImageToDataUrl(
   file: File,
   maxDimension = 640,
-  quality = 0.72
+  quality = 0.72,
+  maxDataUrlLength = 190000
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -95,20 +96,37 @@ export async function compressImageToDataUrl(
       const img = new Image();
       img.onerror = () => reject(new Error('Invalid image file.'));
       img.onload = () => {
-        const scale = Math.min(1, maxDimension / Math.max(img.width, img.height));
-        const width = Math.max(1, Math.round(img.width * scale));
-        const height = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Canvas context unavailable.'));
-          return;
+        const renderAt = (dim: number, q: number): string => {
+          const scale = Math.min(1, dim / Math.max(img.width, img.height));
+          const width = Math.max(1, Math.round(img.width * scale));
+          const height = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            throw new Error('Canvas context unavailable.');
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          return canvas.toDataURL('image/jpeg', q);
+        };
+
+        try {
+          let dim = maxDimension;
+          let q = quality;
+          let dataUrl = renderAt(dim, q);
+          while (dataUrl.length > maxDataUrlLength && (q > 0.36 || dim > 96)) {
+            if (q > 0.42) {
+              q = Math.max(0.36, Number((q - 0.12).toFixed(2)));
+            } else {
+              dim = Math.max(96, Math.round(dim * 0.72));
+            }
+            dataUrl = renderAt(dim, q);
+          }
+          resolve(dataUrl);
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error('Failed to compress image.'));
         }
-        ctx.drawImage(img, 0, 0, width, height);
-        const dataUrl = canvas.toDataURL('image/jpeg', quality);
-        resolve(dataUrl);
       };
       img.src = String(reader.result);
     };
@@ -431,6 +449,31 @@ export function formatShortTime(ms: number): string {
 export function formatBubbleTime(ms: number): string {
   if (!ms) return '';
   return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+export const STATUS_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function isStatusActive(
+  status: Pick<StatusUpdate, 'createdAtMs'>,
+  nowMs = Date.now()
+): boolean {
+  return (
+    typeof status.createdAtMs === 'number' &&
+    status.createdAtMs > 0 &&
+    nowMs - status.createdAtMs < STATUS_TTL_MS
+  );
+}
+
+export function formatStatusExpiryRemaining(
+  createdAtMs: number,
+  nowMs = Date.now()
+): string {
+  const remainingMs = createdAtMs + STATUS_TTL_MS - nowMs;
+  if (remainingMs <= 0) return 'Expired';
+  const totalMins = Math.ceil(remainingMs / 60000);
+  if (totalMins < 60) return `${totalMins}m left`;
+  const hours = Math.floor(totalMins / 60);
+  return `${hours}h left`;
 }
 
 export function formatDuration(sec: number): string {

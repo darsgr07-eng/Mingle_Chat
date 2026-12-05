@@ -839,12 +839,16 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    setFormError('');
     try {
-      const compressed = await compressImageToDataUrl(file, 320, 0.72);
+      const compressed = await compressImageToDataUrl(file, 320, 0.72, 45000);
       setPhotoURL(compressed);
-    } catch {
-      // Ignore invalid image
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : 'Unable to process image. Please choose another photo.'
+      );
     }
   };
 

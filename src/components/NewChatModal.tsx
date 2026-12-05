@@ -106,11 +106,14 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setSearchError('');
     try {
-      const compressed = await compressImageToDataUrl(file, 320, 0.72);
+      const compressed = await compressImageToDataUrl(file, 320, 0.72, 45000);
       setGroupAvatar(compressed);
-    } catch {
-      // Ignore invalid image
+    } catch (err) {
+      setSearchError(
+        err instanceof Error ? err.message : 'Unable to process group image.'
+      );
     }
   };
 

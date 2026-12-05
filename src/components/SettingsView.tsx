@@ -231,12 +231,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setProfileError('');
     try {
-      const dataUrl = await compressImageToDataUrl(file, 320, 0.72);
+      const dataUrl = await compressImageToDataUrl(file, 320, 0.72, 45000);
       await onUpdateAccount({ photoURL: dataUrl });
       flashSaved('Photo updated');
-    } catch {
-      // Ignore invalid image
+    } catch (err) {
+      setProfileError(
+        err instanceof Error ? err.message : 'Unable to upload photo. Please choose another image.'
+      );
     }
   };
 

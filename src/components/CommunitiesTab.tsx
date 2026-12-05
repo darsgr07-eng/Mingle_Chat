@@ -66,11 +66,14 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setErrorMsg('');
     try {
-      const compressed = await compressImageToDataUrl(file, 320, 0.72);
+      const compressed = await compressImageToDataUrl(file, 320, 0.72, 45000);
       setAvatarInput(compressed);
-    } catch {
-      // Ignore invalid image
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to process image. Please choose another photo.'
+      );
     }
   };
 

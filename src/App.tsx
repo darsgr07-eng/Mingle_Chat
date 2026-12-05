@@ -69,9 +69,11 @@ import {
   getResolvedChatTitle,
   isFakeDemoChat,
   isFakeDemoId,
+  isStatusActive,
   MINGLE_ASSISTANT_ID,
   MINGLE_ASSISTANT_NAME,
   seedInitialWorkspace,
+  STATUS_TTL_MS,
 } from './lib/seedData';
 import type {
   BugReport,
@@ -178,11 +180,48 @@ export default function App() {
   const [lightbox, setLightbox] = useState<{ url: string; caption?: string } | null>(null);
   const [adminBugAlert, setAdminBugAlert] = useState<BugReport | null>(null);
   const [callSignals, setCallSignals] = useState<CallSignal[]>([]);
+  const [peerProfilesByUid, setPeerProfilesByUid] = useState<Record<string, UserLookupProfile>>({});
+  const [statusNowMs, setStatusNowMs] = useState<number>(() => Date.now());
 
   const callConnectTimerRef = useRef<number | null>(null);
   const ensuredWorkspaceRef = useRef(false);
   const seenBugIdsRef = useRef<Set<string> | null>(null);
   const pendingSignupNameRef = useRef<string | null>(null);
+
+  const syncUidLookup = useCallback(
+    async (
+      uid: string,
+      profile: { displayName: string; about: string; photoURL: string }
+    ) => {
+      const lookupKey = sanitizeId(`uid_${uid}`);
+      if (!lookupKey) return;
+      const lookupRef = doc(db, 'userLookup', lookupKey);
+      const safeName =
+        (profile.displayName || 'MingleWaveChat User').trim().slice(0, 80) ||
+        'MingleWaveChat User';
+      const safeAbout = (profile.about || '').trim().slice(0, 140);
+      const safePhoto = (profile.photoURL || '').slice(0, 50000);
+      const existing = await getDoc(lookupRef);
+      if (existing.exists()) {
+        await updateDoc(lookupRef, {
+          displayName: safeName,
+          about: safeAbout,
+          photoURL: safePhoto,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(lookupRef, {
+          uid,
+          displayName: safeName,
+          about: safeAbout,
+          photoURL: safePhoto,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    },
+    []
+  );
 
   const handleChangeLanguage = useCallback((lang: PreferredLanguage) => {
     setPreferredLanguage(lang);
@@ -259,6 +298,7 @@ export default function App() {
         setFollowedChannelIds(new Set());
         setCommunities([]);
         setBugReports([]);
+        setPeerProfilesByUid({});
         setActiveChatId(null);
         setSettingsSection(null);
         setAuthReady(true);
@@ -305,6 +345,12 @@ export default function App() {
             updatedAt: serverTimestamp(),
           });
 
+          await syncUidLookup(user.uid, {
+            displayName: initial.displayName,
+            about: initial.about,
+            photoURL: initial.photoURL,
+          }).catch(() => undefined);
+
           if (user.email && !user.email.endsWith('@mingle.local')) {
             try {
               const lookupKey = sanitizeEmailLookupKey(user.email);
@@ -324,6 +370,23 @@ export default function App() {
               // Non-fatal if email lookup doc is already claimed
             }
           }
+        } else {
+          const existingData = snap.data() as UserAccount;
+          const resolvedPhoto =
+            (existingData.photoURL || '').slice(0, 50000) ||
+            (user.photoURL || '').slice(0, 50000);
+          if (!existingData.photoURL && resolvedPhoto) {
+            await updateDoc(userRef, {
+              photoURL: resolvedPhoto,
+              updatedAt: serverTimestamp(),
+            }).catch(() => undefined);
+          }
+          await syncUidLookup(user.uid, {
+            displayName:
+              existingData.displayName || user.displayName || 'MingleWaveChat User',
+            about: existingData.about || 'Hey there! I am using MingleWaveChat.',
+            photoURL: resolvedPhoto,
+          }).catch(() => undefined);
         }
       } catch (err) {
         console.error('Failed to initialize user profile:', err);
@@ -331,7 +394,7 @@ export default function App() {
       setAuthReady(true);
     });
     return unsub;
-  }, []);
+  }, [syncUidLookup]);
 
   // Listen to own user account document
   useEffect(() => {
@@ -377,6 +440,21 @@ export default function App() {
             existingStatuses
           );
           setActiveChatId((prev) => prev || assistantChatId);
+
+          const currentProfile = {
+            displayName: account.displayName || 'MingleWaveChat User',
+            about: account.about || '',
+            photoURL: (account.photoURL || '').slice(0, 50000),
+          };
+          syncUidLookup(uid, currentProfile).catch(() => undefined);
+          if (account.email && !account.email.endsWith('@mingle.local')) {
+            syncEmailLookup(uid, account.email, currentProfile).catch(() => undefined);
+          }
+          if (account.phone) {
+            claimPhoneLookup(uid, account.phone, account.phone, currentProfile).catch(
+              () => undefined
+            );
+          }
         } catch {
           // Listener below will still sync
         }
@@ -418,10 +496,19 @@ export default function App() {
     const unsubStatuses = onSnapshot(
       query(collection(db, 'statuses'), where('visibleToIds', 'array-contains', uid)),
       (snap) => {
-        const list = snap.docs
+        const nowMs = Date.now();
+        setStatusNowMs(nowMs);
+        const rawList = snap.docs
           .map((d) => d.data() as StatusUpdate)
           .filter((s) => !isFakeDemoId(s.authorDisplayId));
-        setStatuses(list);
+
+        rawList.forEach((s) => {
+          if (s.ownerId === uid && !isStatusActive(s, nowMs)) {
+            deleteDoc(doc(db, 'statuses', s.statusId)).catch(() => undefined);
+          }
+        });
+
+        setStatuses(rawList.filter((s) => isStatusActive(s, nowMs)));
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'statuses')
     );
@@ -813,6 +900,7 @@ export default function App() {
         updatedAt: serverTimestamp(),
       });
 
+      await syncUidLookup(uid, updates).catch(() => undefined);
       await syncEmailLookup(uid, account.email, updates);
 
       const existingChats = await getDocs(
@@ -858,6 +946,7 @@ export default function App() {
         updates.about !== undefined ||
         updates.photoURL !== undefined
       ) {
+        await syncUidLookup(account.uid, nextProfile).catch(() => undefined);
         await syncEmailLookup(account.uid, account.email, nextProfile).catch(() => undefined);
         if (updates.phone === undefined && account.phone) {
           await claimPhoneLookup(account.uid, account.phone, account.phone, nextProfile).catch(
@@ -870,9 +959,179 @@ export default function App() {
     }
   };
 
+  // Subscribe to peer profile metadata so direct chats, calls, and statuses always show the right person's photo
+  const allPeerIdsKey = useMemo(() => {
+    const ids = new Set<string>();
+    const selfUid = account?.uid;
+    chats.forEach((c) => {
+      c.participantIds.forEach((pid) => {
+        if (pid && pid !== MINGLE_ASSISTANT_ID && pid !== selfUid) ids.add(pid);
+      });
+    });
+    calls.forEach((c) => {
+      if (c.callerId && c.callerId !== MINGLE_ASSISTANT_ID && c.callerId !== selfUid) {
+        ids.add(c.callerId);
+      }
+      if (c.calleeId && c.calleeId !== MINGLE_ASSISTANT_ID && c.calleeId !== selfUid) {
+        ids.add(c.calleeId);
+      }
+    });
+    statuses.forEach((s) => {
+      if (
+        s.authorDisplayId &&
+        s.authorDisplayId !== MINGLE_ASSISTANT_ID &&
+        s.authorDisplayId !== selfUid
+      ) {
+        ids.add(s.authorDisplayId);
+      }
+    });
+    return Array.from(ids).sort().join(',');
+  }, [chats, calls, statuses, account?.uid]);
+
+  useEffect(() => {
+    if (!firebaseUser || !account?.onboarded || !allPeerIdsKey) {
+      setPeerProfilesByUid({});
+      return;
+    }
+
+    const peerIds = allPeerIdsKey.split(',').filter(Boolean);
+    const chunks: string[][] = [];
+    for (let i = 0; i < peerIds.length; i += 10) {
+      chunks.push(peerIds.slice(i, i + 10));
+    }
+
+    const profilesByChunk = new Map<number, Record<string, UserLookupProfile>>();
+    const recomputeMerged = () => {
+      const merged: Record<string, UserLookupProfile> = {};
+      profilesByChunk.forEach((chunkMap) => {
+        Object.assign(merged, chunkMap);
+      });
+      setPeerProfilesByUid(merged);
+    };
+
+    const unsubs = chunks.map((chunk, chunkIdx) =>
+      onSnapshot(
+        query(collection(db, 'userLookup'), where('uid', 'in', chunk)),
+        (snap) => {
+          const chunkMap: Record<string, UserLookupProfile> = {};
+          const scoreByUid: Record<string, number> = {};
+          snap.docs.forEach((d) => {
+            const data = d.data() as UserLookupProfile & {
+              updatedAt?: { toMillis?: () => number };
+            };
+            if (!data?.uid) return;
+            const isUidDoc = d.id === sanitizeId(`uid_${data.uid}`);
+            const hasPhoto = Boolean((data.photoURL || '').trim());
+            const updatedMs =
+              typeof data.updatedAt?.toMillis === 'function'
+                ? data.updatedAt.toMillis()
+                : 0;
+            const score =
+              (isUidDoc ? 1e15 : 0) + (hasPhoto ? 1e13 : 0) + updatedMs;
+            if (scoreByUid[data.uid] === undefined || score >= scoreByUid[data.uid]) {
+              scoreByUid[data.uid] = score;
+              chunkMap[data.uid] = {
+                uid: data.uid,
+                displayName: data.displayName || 'MingleWaveChat User',
+                about: data.about || '',
+                photoURL: (data.photoURL || '').slice(0, 50000),
+              };
+            }
+          });
+          profilesByChunk.set(chunkIdx, chunkMap);
+          recomputeMerged();
+        },
+        () => {
+          // Non-fatal fallback if lookup query fails
+        }
+      )
+    );
+
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [firebaseUser, account?.onboarded, allPeerIdsKey]);
+
+  // Enforce strict 24-hour status lifetime even while app stays open or wakes from sleep
+  useEffect(() => {
+    if (!account) return;
+    const nowMs = Date.now();
+
+    statuses.forEach((s) => {
+      if (s.ownerId === account.uid && !isStatusActive(s, nowMs)) {
+        deleteDoc(doc(db, 'statuses', s.statusId)).catch(() => undefined);
+      }
+    });
+
+    const handleWake = () => {
+      const wakeMs = Date.now();
+      setStatusNowMs(wakeMs);
+      statuses.forEach((s) => {
+        if (s.ownerId === account.uid && !isStatusActive(s, wakeMs)) {
+          deleteDoc(doc(db, 'statuses', s.statusId)).catch(() => undefined);
+        }
+      });
+    };
+    window.addEventListener('focus', handleWake);
+
+    const activeRaw = statuses.filter((s) => isStatusActive(s, nowMs));
+    if (activeRaw.length === 0) {
+      return () => {
+        window.removeEventListener('focus', handleWake);
+      };
+    }
+
+    const nextExpiryAt = Math.min(
+      ...activeRaw.map((s) => s.createdAtMs + STATUS_TTL_MS)
+    );
+    const delayMs = Math.min(
+      2_147_483_647,
+      Math.max(1000, nextExpiryAt - nowMs + 500)
+    );
+
+    const timer = window.setTimeout(handleWake, delayMs);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', handleWake);
+    };
+  }, [account, statuses]);
+
+  const resolvedChats = useMemo(() => {
+    if (!account) return chats;
+    return chats.map((c) => {
+      if (c.type !== 'direct' || c.participantIds.includes(MINGLE_ASSISTANT_ID)) {
+        return c;
+      }
+      const peerUid = c.participantIds.find((id) => id !== account.uid) || '';
+      const peer = peerUid ? peerProfilesByUid[peerUid] : undefined;
+      const resolvedParticipantNames = c.participantIds.map((pid, idx) => {
+        if (pid === account.uid) {
+          return account.displayName || c.participantNames[idx] || 'You';
+        }
+        if (pid === peerUid && peer?.displayName) {
+          return peer.displayName;
+        }
+        return c.participantNames[idx] || 'MingleWaveChat User';
+      });
+      let resolvedAvatar = '';
+      if (peer) {
+        resolvedAvatar = peer.photoURL;
+      } else if (c.ownerId === account.uid) {
+        resolvedAvatar = c.avatar;
+      }
+      return {
+        ...c,
+        avatar: resolvedAvatar,
+        subtitle: peer?.about || c.subtitle,
+        participantNames: resolvedParticipantNames,
+      };
+    });
+  }, [chats, account, peerProfilesByUid]);
+
   const activeChat = useMemo(
-    () => chats.find((c) => c.chatId === activeChatId) || chats[0] || null,
-    [chats, activeChatId]
+    () => resolvedChats.find((c) => c.chatId === activeChatId) || resolvedChats[0] || null,
+    [resolvedChats, activeChatId]
   );
 
   const activeMessages = activeChat ? messagesByChat[activeChat.chatId] || [] : [];
@@ -1510,13 +1769,21 @@ export default function App() {
           )
         );
         return snap.docs
-          .map((d) => d.data() as StatusViewRecord)
+          .map((d) => {
+            const vr = d.data() as StatusViewRecord;
+            const peer = peerProfilesByUid[vr.viewerId];
+            return {
+              ...vr,
+              viewerName: peer?.displayName || vr.viewerName,
+              viewerAvatar: peer ? peer.photoURL : vr.viewerAvatar,
+            };
+          })
           .sort((a, b) => b.viewedAtMs - a.viewedAtMs);
       } catch {
         return [];
       }
     },
-    [account]
+    [account, peerProfilesByUid]
   );
 
   const handleCreateChannel = useCallback(
@@ -1823,7 +2090,7 @@ export default function App() {
     if (!account) return [];
     const seen = new Set<string>();
     const list: Array<{ uid: string; name: string; avatar: string; subtitle?: string }> = [];
-    chats.forEach((c) => {
+    resolvedChats.forEach((c) => {
       if (c.type !== 'direct' || c.participantIds.includes(MINGLE_ASSISTANT_ID)) return;
       const peerUid = c.participantIds.find((pid) => pid !== account.uid);
       if (!peerUid || seen.has(peerUid)) return;
@@ -1836,15 +2103,52 @@ export default function App() {
       });
     });
     return list;
-  }, [chats, account]);
+  }, [resolvedChats, account]);
+
+  const resolvedCalls = useMemo(() => {
+    if (!account) return calls;
+    return calls.map((c) => {
+      const resolveSide = (pid: string, fallbackName: string, fallbackAvatar: string) => {
+        if (pid === MINGLE_ASSISTANT_ID) {
+          return { name: MINGLE_ASSISTANT_NAME, avatar: '' };
+        }
+        if (pid === account.uid) {
+          return {
+            name: account.displayName || fallbackName,
+            avatar: account.photoURL,
+          };
+        }
+        const peer = peerProfilesByUid[pid];
+        if (peer) {
+          return {
+            name: peer.displayName || fallbackName,
+            avatar: peer.photoURL,
+          };
+        }
+        return {
+          name: fallbackName,
+          avatar: fallbackAvatar && fallbackAvatar !== account.photoURL ? fallbackAvatar : '',
+        };
+      };
+      const caller = resolveSide(c.callerId, c.callerName, c.callerAvatar);
+      const callee = resolveSide(c.calleeId, c.calleeName, c.calleeAvatar);
+      return {
+        ...c,
+        callerName: caller.name,
+        callerAvatar: caller.avatar,
+        calleeName: callee.name,
+        calleeAvatar: callee.avatar,
+      };
+    });
+  }, [calls, account, peerProfilesByUid]);
 
   const activeCall = useMemo(() => {
     const nowMs = Date.now();
-    const candidates = calls
+    const candidates = resolvedCalls
       .filter((c) => isCallActiveWindow(c, nowMs))
       .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
     return candidates[0] || null;
-  }, [calls, isCallActiveWindow]);
+  }, [resolvedCalls, isCallActiveWindow]);
 
   // Automatically expire unanswered ringing calls after 2 minutes
   useEffect(() => {
@@ -1942,22 +2246,54 @@ export default function App() {
 
   const totalUnreadChats = useMemo(
     () =>
-      chats.filter(
+      resolvedChats.filter(
         (c) => !c.archivedBy.includes(account?.uid || '') && c.unreadCount > 0
       ).length,
-    [chats, account?.uid]
+    [resolvedChats, account?.uid]
   );
+
+  const activeStatuses = useMemo(() => {
+    return statuses
+      .filter((st) => isStatusActive(st, statusNowMs))
+      .map((st) => {
+        if (st.authorDisplayId === MINGLE_ASSISTANT_ID) {
+          return { ...st, authorAvatar: '' };
+        }
+        if (st.authorDisplayId === account?.uid) {
+          return {
+            ...st,
+            authorName: account.displayName || st.authorName,
+            authorAvatar: account.photoURL,
+          };
+        }
+        const peer = peerProfilesByUid[st.authorDisplayId];
+        if (peer) {
+          return {
+            ...st,
+            authorName: peer.displayName || st.authorName,
+            authorAvatar: peer.photoURL,
+          };
+        }
+        return {
+          ...st,
+          authorAvatar:
+            st.authorAvatar && st.authorAvatar !== account?.photoURL
+              ? st.authorAvatar
+              : '',
+        };
+      });
+  }, [statuses, statusNowMs, account?.uid, account?.displayName, account?.photoURL, peerProfilesByUid]);
 
   const statusAuthorSet = useMemo(() => {
     const s = new Set<string>();
-    statuses.forEach((st) => s.add(st.authorDisplayId));
+    activeStatuses.forEach((st) => s.add(st.authorDisplayId));
     return s;
-  }, [statuses]);
+  }, [activeStatuses]);
 
   const starredMessages = useMemo(() => {
     if (!account) return [];
     const out: { chatTitle: string; message: ChatMessage }[] = [];
-    chats.forEach((ch) => {
+    resolvedChats.forEach((ch) => {
       const msgs = messagesByChat[ch.chatId] || [];
       msgs.forEach((m) => {
         if (m.starredBy.includes(account.uid) && !m.isDeletedForEveryone) {
@@ -1969,7 +2305,7 @@ export default function App() {
       });
     });
     return out.sort((a, b) => b.message.createdAtMs - a.message.createdAtMs);
-  }, [account, chats, messagesByChat]);
+  }, [account, resolvedChats, messagesByChat]);
 
   const totalMessagesCount = useMemo(
     () =>
@@ -2205,6 +2541,10 @@ export default function App() {
                   const eKey = sanitizeEmailLookupKey(account.email);
                   await deleteDoc(doc(db, 'userLookup', eKey)).catch(() => undefined);
                 }
+                const uKey = sanitizeId(`uid_${firebaseUser.uid}`);
+                if (uKey) {
+                  await deleteDoc(doc(db, 'userLookup', uKey)).catch(() => undefined);
+                }
                 // Delete user doc
                 await deleteDoc(doc(db, 'users', firebaseUser.uid)).catch(() => undefined);
                 // Delete Firebase Auth user
@@ -2220,7 +2560,7 @@ export default function App() {
         ) : activeTab === 'chats' ? (
           <ChatListPane
             currentUid={account.uid}
-            chats={chats}
+            chats={resolvedChats}
             activeChatId={activeChat?.chatId || null}
             typingChatIds={typingChatIds}
             statusAuthorSet={statusAuthorSet}
@@ -2241,7 +2581,7 @@ export default function App() {
         ) : activeTab === 'updates' ? (
           <UpdatesTab
             currentUser={account}
-            statuses={statuses}
+            statuses={activeStatuses}
             channels={channels}
             followedChannelIds={followedChannelIds}
             openComposerTrigger={openStatusComposer}
@@ -2328,7 +2668,7 @@ export default function App() {
           <CommunitiesTab
             currentUser={account}
             communities={communities}
-            chats={chats}
+            chats={resolvedChats}
             onCreateCommunity={handleCreateCommunity}
             onJoinCommunity={handleJoinCommunity}
             onAddGroupToCommunity={handleAddGroupToCommunity}
@@ -2340,7 +2680,7 @@ export default function App() {
         ) : (
           <CallsTab
             currentUid={account.uid}
-            calls={calls}
+            calls={resolvedCalls}
             contacts={callContacts}
             onStartCall={handleStartCall}
             onClearCalls={async () => {

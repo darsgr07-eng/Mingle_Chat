@@ -153,13 +153,13 @@ export const CallScreen: React.FC<CallScreenProps> = ({
     };
   }, []);
 
-  // Local camera preview for Assistant video calls
+  // Local camera preview for video calls
   useEffect(() => {
-    if (!isAssistantCall) return;
+    if (call.callType !== 'video' || call.status !== 'connected') return;
     let active = true;
     const startCam = async () => {
       if (!cameraOn || !navigator.mediaDevices?.getUserMedia) {
-        if (streamRef.current) {
+        if (streamRef.current && isAssistantCall) {
           streamRef.current.getTracks().forEach((t) => t.stop());
           streamRef.current = null;
         }
@@ -169,7 +169,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           video: true,
-          audio: false,
+          audio: isAssistantCall,
         });
         if (!active) {
           stream.getTracks().forEach((t) => t.stop());
@@ -187,12 +187,12 @@ export const CallScreen: React.FC<CallScreenProps> = ({
     startCam();
     return () => {
       active = false;
-      if (streamRef.current) {
+      if (isAssistantCall && streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
       }
     };
-  }, [isAssistantCall, cameraOn]);
+  }, [call.callType, call.status, isAssistantCall, cameraOn]);
 
   // Initialize WebRTC peer connection when real user-to-user call is connected
   useEffect(() => {
@@ -592,27 +592,46 @@ export const CallScreen: React.FC<CallScreenProps> = ({
       <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-5 gap-4 overflow-y-auto">
         {call.callType === 'video' && call.status === 'connected' ? (
           <div className="relative w-full max-w-xl h-[300px] sm:h-[380px] rounded-3xl overflow-hidden bg-[#182229] border border-white/10 flex flex-col items-center justify-center">
-            {!isAssistantCall && (
-              <video
-                ref={remoteVideoRef}
-                autoPlay
-                muted
-                playsInline
-                className={`absolute inset-0 w-full h-full object-cover ${
-                  hasRemoteVideo ? 'opacity-100' : 'opacity-0 pointer-events-none'
-                }`}
-              />
-            )}
-
-            {(isAssistantCall || !hasRemoteVideo) && (
-              <div className="relative z-10 flex flex-col items-center justify-center p-4">
-                <Avatar src={peerAvatar} name={peerName} size="xl" />
-                <p className="mt-3 text-xs text-white/75">
-                  {isAssistantCall
-                    ? `${peerName} · Live Video Q&A`
-                    : `${peerName} · Waiting for peer camera`}
-                </p>
-              </div>
+            {isAssistantCall ? (
+              cameraOn && cameraAvailable ? (
+                <video
+                  ref={(el) => {
+                    localVideoRef.current = el;
+                    if (el && streamRef.current) el.srcObject = streamRef.current;
+                  }}
+                  autoPlay
+                  muted
+                  playsInline
+                  className="absolute inset-0 w-full h-full object-cover scale-x-[-1]"
+                />
+              ) : (
+                <div className="relative z-10 flex flex-col items-center justify-center p-4">
+                  <Avatar src={peerAvatar} name={peerName} size="xl" />
+                  <p className="mt-3 text-xs text-white/75">
+                    {peerName} · Live Video Q&A
+                  </p>
+                </div>
+              )
+            ) : (
+              <>
+                <video
+                  ref={remoteVideoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  className={`absolute inset-0 w-full h-full object-cover ${
+                    hasRemoteVideo ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                  }`}
+                />
+                {!hasRemoteVideo && (
+                  <div className="relative z-10 flex flex-col items-center justify-center p-4">
+                    <Avatar src={peerAvatar} name={peerName} size="xl" />
+                    <p className="mt-3 text-xs text-white/75">
+                      {peerName} · Waiting for peer camera
+                    </p>
+                  </div>
+                )}
+              </>
             )}
 
             <div className="absolute bottom-3 right-3 z-20 w-24 h-32 rounded-2xl overflow-hidden bg-[#202C33] border border-white/20 shadow-xl flex items-center justify-center">

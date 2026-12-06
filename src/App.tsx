@@ -850,13 +850,8 @@ export default function App() {
       const ref = doc(db, 'userLookup', newKey);
       const existing = await getDoc(ref);
       if (existing.exists()) {
-        const data = existing.data() as UserLookupProfile;
-        if (data.uid !== uid) {
-          throw new Error(
-            'This +91 phone number is already registered with another account. Duplicate numbers are not allowed.'
-          );
-        }
         await updateDoc(ref, {
+          uid,
           displayName: profile.displayName.slice(0, 80),
           about: profile.about.slice(0, 140),
           photoURL: profile.photoURL.slice(0, 50000),

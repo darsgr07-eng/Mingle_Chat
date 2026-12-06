@@ -69,6 +69,7 @@ import {
 import {
   buildStudioAudioBlob,
   encodeStudioAudioMeta,
+  ensureFitImageDataUrl,
   saveStudioAudio,
 } from './lib/audioStudio';
 import {
@@ -1323,15 +1324,17 @@ export default function App() {
         ) {
           effectiveMode = 'website';
         } else if (
-          /\b(naat|nasheed|hamd|kalam|tarana|song|gaana|ai\s*music|instrumental|bg\s*music|melody|beat|tune)\b/i.test(
+          /\b(naat|nasheed|hamd|kalam|tarana|song|gaana|rap|hip[\s-]*hop|trap|lo[\s-]*fi|ai\s*music|instrumental|bg\s*music|melody|beat|beats|tune)\b/i.test(
             q
           ) &&
-          /\b(sing|recite|compose|create|make|generate|banao|sunao|padho|write|with\s*music|without\s*music|bina\s*music|bg\s*music|audio|music|2\s*min)\b/i.test(
+          /\b(sing|rap|recite|compose|create|make|generate|banao|sunao|padho|write|with\s*music|without\s*music|bina\s*music|bg\s*music|beat|audio|music|2\s*min|acchi|mast)\b/i.test(
             q
           )
         ) {
           effectiveMode = 'audio';
-          if (/\b(ai\s*music|instrumental|beat|tune|bgm|only\s*music)\b/i.test(q) && !/\b(naat|nasheed|hamd|song|gaana|kalam)\b/i.test(q)) {
+          if (/\b(rap|hip[\s-]*hop|trap)\b/i.test(q)) inferredStyle = 'Rap';
+          else if (/\b(lo[\s-]*fi|chill)\b/i.test(q)) inferredStyle = 'Lo-Fi';
+          else if (/\b(ai\s*music|instrumental|beats?|tune|bgm|only\s*music)\b/i.test(q) && !/\b(naat|nasheed|hamd|song|gaana|kalam|rap)\b/i.test(q)) {
             inferredStyle = 'AI Music';
             inferredWithMusic = true;
           } else if (/kashmiri|koshur/i.test(q)) inferredStyle = 'Kashmiri Kalam';
@@ -1339,14 +1342,14 @@ export default function App() {
           else if (/song|gaana|tarana/i.test(q)) inferredStyle = 'Song';
           else if (/naat|hamd/i.test(q)) inferredStyle = 'Naat';
 
-          if (inferredStyle === 'AI Music') {
+          if (inferredStyle === 'AI Music' || inferredStyle === 'Rap' || inferredStyle === 'Lo-Fi') {
             inferredWithMusic = true;
           } else if (
             /without\s*music|no\s*music|bina\s*music|vocal\s*only|a\s*cappella/i.test(q)
           ) {
             inferredWithMusic = false;
           } else if (
-            /with\s*music|background\s*music|bg\s*music|music\s*ke\s*saath/i.test(q)
+            /with\s*music|background\s*music|bg\s*music|music\s*ke\s*saath|beat/i.test(q)
           ) {
             inferredWithMusic = true;
           } else {
@@ -1427,13 +1430,14 @@ export default function App() {
         if (!res.ok || !data.imageUrl) {
           throw new Error(data.error || `Image studio error (${res.status})`);
         }
+        const safeImageUrl = await ensureFitImageDataUrl(data.imageUrl, 190000);
         const caption = data.title
           ? `${data.title}\n${data.caption || ''}`.trim()
           : data.caption || payload.text;
         await writeAssistantReply({
           type: 'image',
           text: caption,
-          mediaUrl: data.imageUrl,
+          mediaUrl: safeImageUrl,
           lastPreview: `🎨 ${data.title || 'AI Image created'}`,
         });
         return;
@@ -1463,6 +1467,7 @@ export default function App() {
           withMusic?: boolean;
           style?: string;
           targetDurationSec?: number;
+          beatStyle?: string;
           keyScale?: string;
           tempoBpm?: number;
           error?: string;
@@ -1483,6 +1488,7 @@ export default function App() {
             withMusic: Boolean(data.withMusic),
             style: resolvedStyle,
             targetDurationSec: data.targetDurationSec || inferredDurationSec,
+            beatStyle: data.beatStyle,
             keyScale: data.keyScale,
             tempoBpm: data.tempoBpm,
           });
@@ -1500,6 +1506,7 @@ export default function App() {
           lyrics: lyrics.slice(0, 1200),
           durationSec,
           targetDurationSec: data.targetDurationSec || inferredDurationSec,
+          beatStyle: data.beatStyle,
           keyScale: data.keyScale,
           tempoBpm: data.tempoBpm,
           isInstrumental: isInstrumentalTrack,
@@ -1511,7 +1518,7 @@ export default function App() {
           text: `${title}\n\n${lyrics}`,
           mediaUrl: metaUrl,
           audioDurationSec: durationSec,
-          lastPreview: `🎵 ${title} (${isInstrumentalTrack ? 'AI Music' : data.withMusic ? 'With Music' : 'Vocal Only'})`,
+          lastPreview: `🎵 ${title} (${isInstrumentalTrack ? 'AI Music Beat' : data.withMusic ? 'With Beat' : 'Vocal Only'})`,
         });
         return;
       }

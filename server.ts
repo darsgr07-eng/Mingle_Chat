@@ -1010,14 +1010,24 @@ async function startServer() {
               role: 'user',
               parts: [
                 {
-                  text: `You are an elite digital concept artist & vector shader engineer. Create an ULTRA-DETAILED, HIGH-GRAPHICS cinematic 1024x1024 illustration (viewBox="0 0 1024 1024") depicting: "${cleanPrompt}".
+                  text: `You are an elite digital matte painter, illustrator, and SVG shader artist.
+Create a BREATHTAKING, ULTRA-HIGH-DETAIL 1024x1024 digital artwork (viewBox="0 0 1024 1024") of: "${cleanPrompt}".
 
-STRICT VISUAL QUALITY MANDATES:
-1. Must look like high-end digital concept art / luxury illustration — NEVER simple flat clip-art or plain boxes.
-2. Build rich <defs>: multi-stop atmospheric <linearGradient> & <radialGradient> skies/lighting, volumetric light bloom using <filter> (<feGaussianBlur> glow & soft drop shadows), textured clouds/water/stone reflections, and rim lighting.
-3. Compose at least 5 distinct depth planes (deep sky/stars/sunlight glow, distant mist-layered peaks/cityscape, detailed midground architecture/nature/subjects with shading & highlights, water/ground specular reflections, and foreground silhouette/framing foliage or particles/bokeh).
-4. Use expressive bezier curves (<path d="...">), layered highlights, warm-cool color contrast, and fine decorative or realistic details. Do NOT draw ugly label text boxes inside the artwork.
-5. Output valid self-contained SVG starting with <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"> and ending with </svg>. Return JSON with "title", "caption", and "svgCode".`,
+OUTPUT FORMAT (follow EXACTLY — do NOT wrap in JSON or markdown fences):
+TITLE: <short 3-6 word artwork title>
+CAPTION: <1 vivid sentence describing the scene>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+...rich high-detail artwork...
+</svg>
+
+ARTISTIC & TECHNICAL QUALITY MANDATES:
+1. NO simple flat clip-art, stick figures, plain boxes, or sparse polygons. Render complex organic forms, layered anatomy/architecture, realistic perspective, dramatic chiaroscuro lighting, and atmospheric depth.
+2. Build rich <defs>:
+   - Multi-stop cinematic <linearGradient> & <radialGradient> palettes (sky scattering, rim light, bounce light, subsurface glow).
+   - Organic surface textures via <filter> (<feTurbulence type="fractalNoise" .../> + <feDisplacementMap> or <feColorMatrix> for realistic clouds, water ripples, rock/wood/fabric/foliage grain, and starlight).
+   - Volumetric light rays, sun/moon corona blooms, and soft reflections via <feGaussianBlur> filters.
+3. Build at least 6 distinct depth layers (atmospheric sky/nebula, volumetric light shafts, distant misty horizon/mountains/skyline, intricately shaded hero subject/architecture with shadows & rim highlights, textured ground/water mirror reflections, and foreground framing silhouette + floating embers/bokeh/petals).
+4. Include 80+ expressive sculpted <path>, <ellipse>, and layered <g> elements with fine highlights and shadows. Never put ugly text boxes inside the artwork.`,
                 },
               ],
             },
@@ -1026,41 +1036,36 @@ STRICT VISUAL QUALITY MANDATES:
             ...(model === 'gemini-4-hydrogen'
               ? { thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } }
               : {}),
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                title: { type: Type.STRING },
-                caption: { type: Type.STRING },
-                svgCode: { type: Type.STRING },
-              },
-              required: ['title', 'caption', 'svgCode'],
-            },
           },
         })
       );
 
-      const rawJson = (resp.text || '')
-        .replace(/^```json\s*/i, '')
-        .replace(/```$/i, '')
+      const rawText = (resp.text || '')
+        .replace(/```(?:svg|xml|html)?/gi, '')
+        .replace(/```/g, '')
         .trim();
-      const parsed = JSON.parse(rawJson) as {
-        title?: string;
-        caption?: string;
-        svgCode?: string;
-      };
-      const svgRaw = (parsed.svgCode || '').trim();
-      if (!svgRaw.includes('<svg')) {
-        throw new Error('Could not render SVG image artwork.');
+
+      const titleMatch = rawText.match(/^TITLE:\s*(.+)$/im);
+      const captionMatch = rawText.match(/^CAPTION:\s*(.+)$/im);
+      const svgMatch = rawText.match(/<svg[\s\S]*<\/svg>/i);
+
+      if (!svgMatch) {
+        throw new Error('Could not render high-detail artwork.');
       }
-      const normalizedSvg = svgRaw.includes('xmlns=')
-        ? svgRaw
-        : svgRaw.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
-      const svgBase64 = Buffer.from(normalizedSvg, 'utf8').toString('base64');
+
+      let svgRaw = svgMatch[0].trim();
+      if (!svgRaw.includes('xmlns=')) {
+        svgRaw = svgRaw.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+      }
+      if (!svgRaw.includes('viewBox=')) {
+        svgRaw = svgRaw.replace('<svg', '<svg viewBox="0 0 1024 1024"');
+      }
+
+      const svgBase64 = Buffer.from(svgRaw, 'utf8').toString('base64');
       return res.json({
         ok: true,
-        title: parsed.title || 'High-Graphics AI Artwork',
-        caption: parsed.caption || cleanPrompt,
+        title: (titleMatch?.[1] || 'High-Graphics AI Artwork').trim(),
+        caption: (captionMatch?.[1] || cleanPrompt).trim(),
         imageUrl: `data:image/svg+xml;base64,${svgBase64}`,
       });
     } catch (err) {
@@ -1083,43 +1088,62 @@ STRICT VISUAL QUALITY MANDATES:
           voiceType?: string;
           targetDurationSec?: number;
         };
-      const cleanTopic = (topic || 'Madina ki yaad aur sukoon').trim().slice(0, 600);
-      const cleanStyle = (style || 'Naat').trim().slice(0, 80);
+      const cleanTopic = (topic || 'Dil se nikli ek nayi kahani aur sukoon').trim().slice(0, 600);
+      const cleanStyle = (style || 'Song').trim().slice(0, 80);
       const isLong2Min = Number(targetDurationSec) >= 90;
       const isPureInstrumental = /^ai\s*music$/i.test(cleanStyle);
+      const isRap = /rap|hip[\s-]*hop|trap/i.test(cleanStyle);
+      const isLoFi = /lo[\s-]*fi|chill/i.test(cleanStyle);
+      const isPopSong = /^song$/i.test(cleanStyle) || /pop|bollywood|dance/i.test(cleanStyle);
 
       const langHint =
         preferredLanguage === 'kashmiri'
           ? 'Kashmiri (کٲشُر / Koshur script or clear Kashmiri verse)'
           : preferredLanguage === 'urdu'
-            ? 'Urdu (اُردو)'
+            ? 'Urdu (اُردو or Roman Urdu matching topic)'
             : preferredLanguage === 'hindi'
               ? 'Hindi / Hinglish'
               : preferredLanguage === 'english'
                 ? 'English'
-                : 'the natural language matching the user request (Urdu, Kashmiri, Hindi, or English)';
+                : 'the natural language matching the user request (Hinglish, Hindi, Urdu, Kashmiri, or English)';
 
       const { ai, ttsAi } = getAiClients();
       const composePrompt = isPureInstrumental
-        ? `Design a rich ${isLong2Min ? '2-minute (120-second)' : '35-second'} musical instrumental score blueprint for "${cleanTopic}".
+        ? `Design a professional ${isLong2Min ? '2-minute (120-second)' : '35-second'} musical beat & instrumental score blueprint for "${cleanTopic}".
 Return JSON with:
-- "title": evocative track title
-- "stanzas": array containing 1 short poetic spoken dedication or atmospheric subtitle (1 sentence max, or empty array if instrumental-only)
-- "vocalStyle": calm warm intro cue
-- "arrangement": musical arrangement notes (instruments, progression, mood)
-- "keyScale": one of "yaman", "bhairavi", "hijaz", "major_pop", "cinematic"
-- "tempoBpm": integer BPM between 68 and 118.`
-        : `Compose a deeply moving, melodious, lyrical ${cleanStyle} about "${cleanTopic}" in ${langHint}.
-Audio length target: ${isLong2Min ? 'FULL 2-MINUTE PERFORMANCE (4 rich distinct stanzas: Matla/Chorus, Verse 1, Verse 2, Finale/Dua — 4 poetic lines per stanza so total recitation plus musical interludes spans 120 seconds)' : '1 rich 4-6 line stanza (~30 seconds)'}.
-Audio mode: ${withMusic ? 'With lush musical accompaniment' : 'Without background music (pure heartfelt vocal recitation / a cappella)'}.
-Make every line lyrical with smooth poetic meter, punctuation pauses, and natural <breath> cues where fitting so it recites expressively.
+- "title": catchy studio track title
+- "stanzas": array containing 1 short atmospheric subtitle describing the vibe
+- "vocalStyle": crisp beat intro cue
+- "arrangement": instruments, drum groove, bassline, and progression notes
+- "beatStyle": one of "trap_rap", "pop_groove", "boom_bap_lofi", "sufi_acoustic", "cinematic_epic"
+- "keyScale": one of "yaman", "bhairavi", "hijaz", "major_pop", "minor_trap", "cinematic"
+- "tempoBpm": integer BPM between 74 and 132.`
+        : isRap
+          ? `Write a FIRE, hard-hitting, studio-grade ${isLong2Min ? '4-part (Hook, Verse 1, Verse 2, Outro Hook)' : '2-part (Hook & Verse)'} RAP / HIP-HOP track about "${cleanTopic}" in ${langHint}.
+CRITICAL RAP PERFORMANCE RULES:
+- Use tight internal rhymes, multisyllabic punchlines, crisp rhythmic cadence, and swagger!
+- Format every stanza with short punchy bars separated by commas and line breaks so a vocal artist delivers it tightly on a beat (e.g. "Yeah, listen! / Raat bhar jaaga main, sapno ke peeche, / Mehnat ki aag hai, dar nahi neeche!"). Include natural hype ad-libs like "Yeah!", "Check!", "Let's go!" where appropriate.
+- Audio mode: ${withMusic ? 'Over a hard-hitting 808 trap/hip-hop drum beat' : 'A cappella rhythmic rap flow'}.
 Return JSON with:
-- "title": short poetic title
-- "stanzas": array of ${isLong2Min ? '4' : '1'} strings (each string is one stanza of 4 rhythmic lines, under 420 chars each)
-- "vocalStyle": rich 1-sentence vocal performance direction for a master studio vocalist/reciter
-- "arrangement": brief note describing the vocal mood and ${withMusic ? 'musical accompaniment' : 'pure vocal-only delivery'}
-- "keyScale": one of "yaman", "bhairavi", "hijaz", "major_pop", "cinematic"
-- "tempoBpm": integer BPM between 68 and 118.`;
+- "title": fire rap track title
+- "stanzas": array of ${isLong2Min ? '4' : '2'} rhythmic rap sections (under 360 chars each)
+- "vocalStyle": specific rap delivery style (e.g., "Fast rhythmic hip-hop rap delivery with sharp consonant punch, energetic groove, and confident attitude")
+- "arrangement": brief beat & flow description
+- "beatStyle": "trap_rap"
+- "keyScale": "minor_trap" or "hijaz"
+- "tempoBpm": integer BPM between 92 and 126.`
+          : `Compose a catchy, studio-quality, emotionally expressive ${cleanStyle} about "${cleanTopic}" in ${langHint}.
+Audio length target: ${isLong2Min ? 'FULL 2-MINUTE TRACK (4 rich distinct sections: Chorus/Matla, Verse 1, Verse 2, Grand Finale — 4 rhythmic lines per section)' : '2 catchy tight sections (Chorus + Verse, 4 lines each, ~30–40 seconds)'}.
+Audio mode: ${withMusic ? 'With full studio beat and musical accompaniment' : 'Pure a cappella vocal recitation without background music'}.
+Make every line lyrical with rhythmic meter, crisp pauses, and natural <breath> cues so it flows smoothly with the beat.
+Return JSON with:
+- "title": memorable track title
+- "stanzas": array of ${isLong2Min ? '4' : '2'} rhythmic stanzas (under 380 chars each)
+- "vocalStyle": rich 1-sentence vocal performance direction tailored for ${cleanStyle}
+- "arrangement": brief note describing the groove and instrumentation
+- "beatStyle": one of "trap_rap", "pop_groove", "boom_bap_lofi", "sufi_acoustic", "cinematic_epic"
+- "keyScale": one of "yaman", "bhairavi", "hijaz", "major_pop", "minor_trap", "cinematic"
+- "tempoBpm": integer BPM between 70 and 124.`;
 
       const resp = await generateWithModelFallback((model) =>
         ai.models.generateContent({
@@ -1137,10 +1161,11 @@ Return JSON with:
                 stanzas: { type: Type.ARRAY, items: { type: Type.STRING } },
                 vocalStyle: { type: Type.STRING },
                 arrangement: { type: Type.STRING },
+                beatStyle: { type: Type.STRING },
                 keyScale: { type: Type.STRING },
                 tempoBpm: { type: Type.INTEGER },
               },
-              required: ['title', 'stanzas', 'vocalStyle', 'arrangement', 'keyScale', 'tempoBpm'],
+              required: ['title', 'stanzas', 'vocalStyle', 'arrangement', 'beatStyle', 'keyScale', 'tempoBpm'],
             },
           },
         })
@@ -1151,6 +1176,7 @@ Return JSON with:
         stanzas?: string[];
         vocalStyle?: string;
         arrangement?: string;
+        beatStyle?: string;
         keyScale?: string;
         tempoBpm?: number;
       };
@@ -1158,20 +1184,28 @@ Return JSON with:
       const stanzas = (composed.stanzas || [])
         .map((s) => s.trim())
         .filter(Boolean)
-        .slice(0, isLong2Min ? 4 : 1);
+        .slice(0, isLong2Min ? 4 : 2);
       const fullLyrics =
         stanzas.length > 0 ? stanzas.join('\n\n') : cleanTopic;
 
       const selectedVoiceKey: AssistantVoiceId =
         voiceType && voiceType in VOICE_PROFILES
           ? (voiceType as AssistantVoiceId)
-          : /naat|nasheed|hamd/i.test(cleanStyle)
-            ? 'naat_male'
-            : preferredLanguage === 'kashmiri'
-              ? 'kashmiri_male'
-              : 'urdu_male';
+          : isRap
+            ? 'hindi_male'
+            : /naat|nasheed|hamd/i.test(cleanStyle)
+              ? 'naat_male'
+              : preferredLanguage === 'kashmiri'
+                ? 'kashmiri_male'
+                : 'urdu_male';
       const voiceProfile = VOICE_PROFILES[selectedVoiceKey];
-      const ttsStyle = `${voiceProfile.style}. ${composed.vocalStyle || `Perform this ${cleanStyle} in a melodious, deeply soulful, expressive studio vocal voice.`}`;
+      const ttsStyle = isRap
+        ? `Energetic, fast-paced, rhythmic hip-hop rapper and studio vocalist performing tight punchy bars on beat with charisma and sharp articulation. ${composed.vocalStyle || ''}`
+        : isPopSong
+          ? `Melodious, expressive, upbeat contemporary singer performing rhythmic lyrical verses with warmth and musical cadence. ${composed.vocalStyle || ''}`
+          : isLoFi
+            ? `Smooth, relaxed, soulful late-night lo-fi vocalist and spoken-word artist with intimate studio warmth. ${composed.vocalStyle || ''}`
+            : `${voiceProfile.style}. ${composed.vocalStyle || `Perform this ${cleanStyle} in a melodious, deeply soulful, expressive studio vocal voice.`}`;
 
       let audioBase64 = '';
       const audioMime = 'audio/wav';
@@ -1225,19 +1259,32 @@ Return JSON with:
           return null;
         };
 
-        // Synthesize stanzas in parallel for fast 2-minute assembly
+        // Synthesize stanzas in parallel for fast assembly
         const results = await Promise.all(stanzas.map((st) => synthStanza(st)));
         const validClips = results.filter(
           (r): r is { base64: string; isPcm: boolean } => r !== null
         );
         if (validClips.length > 0) {
-          audioBase64 = concatAudioClipsAsWavBase64(
-            validClips,
-            withMusic ? 2200 : 950,
-            24000
-          );
+          const gapMs = isRap
+            ? 320
+            : isPopSong
+              ? 850
+              : withMusic
+                ? 1500
+                : 900;
+          audioBase64 = concatAudioClipsAsWavBase64(validClips, gapMs, 24000);
         }
       }
+
+      const defaultBeatStyle = isRap
+        ? 'trap_rap'
+        : isLoFi
+          ? 'boom_bap_lofi'
+          : isPopSong
+            ? 'pop_groove'
+            : /naat|kalam|urdu/i.test(cleanStyle)
+              ? 'sufi_acoustic'
+              : 'pop_groove';
 
       return res.json({
         ok: true,
@@ -1245,15 +1292,16 @@ Return JSON with:
         lyrics: fullLyrics.slice(0, 1600),
         arrangement:
           composed.arrangement ||
-          (withMusic ? 'Studio vocals with layered music' : 'Pure studio vocal recitation'),
+          (withMusic ? 'Studio vocals with punchy drum beat & music' : 'Pure studio vocal recitation'),
         audioBase64,
         mimeType: audioMime,
         voiceType: selectedVoiceKey,
         withMusic: Boolean(withMusic || isPureInstrumental),
         style: cleanStyle,
-        targetDurationSec: isLong2Min ? 120 : 30,
-        keyScale: composed.keyScale || 'yaman',
-        tempoBpm: Number(composed.tempoBpm) || 82,
+        targetDurationSec: isLong2Min ? 120 : 36,
+        beatStyle: composed.beatStyle || defaultBeatStyle,
+        keyScale: composed.keyScale || (isRap ? 'minor_trap' : 'major_pop'),
+        tempoBpm: Number(composed.tempoBpm) || (isRap ? 102 : isLoFi ? 80 : 96),
       });
     } catch (err) {
       const { status, message } = extractErrorDetails(err);

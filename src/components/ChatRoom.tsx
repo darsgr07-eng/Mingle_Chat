@@ -156,8 +156,8 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   // AI Studio controls (Image, Audio Naat/Song, Website Builder)
   const [aiMode, setAiMode] = useState<AssistantStudioMode>('chat');
   const [audioStyle, setAudioStyle] = useState<
-    'Naat' | 'Nasheed' | 'Song' | 'AI Music' | 'Kashmiri Kalam' | 'Urdu Poetry'
-  >('Naat');
+    'Song' | 'Rap' | 'Lo-Fi' | 'AI Music' | 'Naat' | 'Nasheed' | 'Kashmiri Kalam' | 'Urdu Poetry'
+  >('Song');
   const [audioWithMusic, setAudioWithMusic] = useState<boolean>(true);
   const [audioDurationTarget, setAudioDurationTarget] = useState<30 | 120>(30);
   const [expandedLyricsIds, setExpandedLyricsIds] = useState<Record<string, boolean>>({});
@@ -477,6 +477,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
           withMusic: true,
           style: meta.style,
           targetDurationSec: meta.targetDurationSec || meta.durationSec || 120,
+          beatStyle: meta.beatStyle,
           keyScale: meta.keyScale,
           tempoBpm: meta.tempoBpm,
         });
@@ -503,6 +504,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
           withMusic: meta.withMusic,
           style: meta.style,
           targetDurationSec: meta.targetDurationSec || meta.durationSec,
+          beatStyle: meta.beatStyle,
           keyScale: meta.keyScale,
           tempoBpm: meta.tempoBpm,
         });
@@ -1586,7 +1588,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
               [
                 { id: 'chat', label: 'Chat', icon: MessageCircle },
                 { id: 'image', label: 'Create Image', icon: Sparkles },
-                { id: 'audio', label: 'Music / Naat', icon: Music },
+                { id: 'audio', label: 'Song / Rap / Naat', icon: Music },
                 { id: 'website', label: 'Build Website', icon: Code2 },
               ] as const
             ).map((mode) => {
@@ -1617,7 +1619,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
               <div className="flex items-center gap-1 overflow-x-auto">
                 {(
-                  ['Naat', 'Nasheed', 'Song', 'AI Music', 'Kashmiri Kalam', 'Urdu Poetry'] as const
+                  ['Song', 'Rap', 'Lo-Fi', 'AI Music', 'Naat', 'Nasheed', 'Kashmiri Kalam', 'Urdu Poetry'] as const
                 ).map((st) => (
                   <button
                     key={st}
@@ -1626,7 +1628,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                       setAudioStyle(st);
                       if (st === 'Naat' || st === 'Nasheed') {
                         setAudioWithMusic(false);
-                      } else if (st === 'Song' || st === 'AI Music') {
+                      } else if (st === 'Song' || st === 'Rap' || st === 'Lo-Fi' || st === 'AI Music') {
                         setAudioWithMusic(true);
                       }
                     }}
@@ -1677,7 +1679,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                           : 'text-[#54656F] dark:text-[#AEBAC1]'
                       }`}
                     >
-                      With Music
+                      With Beat
                     </button>
                     <button
                       type="button"
@@ -1688,7 +1690,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                           : 'text-[#54656F] dark:text-[#AEBAC1]'
                       }`}
                     >
-                      Without Music
+                      Vocal Only
                     </button>
                   </div>
                 )}

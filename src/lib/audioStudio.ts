@@ -1,4 +1,4 @@
-// Client-side Multi-Instrument Stereo Audio Mastering Engine + IndexedDB cache + High-DPI PNG exporter
+// Client-side Multi-Instrument & Studio Drum-Machine Beat Mastering Engine + IndexedDB cache + High-DPI PNG exporter
 
 const DB_NAME = 'mingle_audio_studio';
 const STORE_NAME = 'tracks';
@@ -12,6 +12,7 @@ export interface StudioAudioMeta {
   lyrics: string;
   durationSec: number;
   targetDurationSec?: number;
+  beatStyle?: string;
   keyScale?: string;
   tempoBpm?: number;
   isInstrumental?: boolean;
@@ -146,6 +147,33 @@ function audioBufferToWavBlob(buffer: AudioBuffer): Blob {
   return new Blob([wavBuffer], { type: 'audio/wav' });
 }
 
+function trimAudioBufferSilence(
+  ctx: OfflineAudioContext,
+  buffer: AudioBuffer,
+  threshold = 0.012
+): AudioBuffer {
+  const data = buffer.getChannelData(0);
+  const rate = buffer.sampleRate;
+  let start = 0;
+  while (start < data.length - 1 && Math.abs(data[start]) < threshold) {
+    start++;
+  }
+  start = Math.max(0, start - Math.floor(rate * 0.03));
+
+  let end = data.length - 1;
+  while (end > start + rate * 0.25 && Math.abs(data[end]) < threshold) {
+    end--;
+  }
+  end = Math.min(data.length, end + Math.floor(rate * 0.08));
+
+  const trimmedLen = Math.max(1, end - start);
+  const out = ctx.createBuffer(buffer.numberOfChannels, trimmedLen, rate);
+  for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+    out.getChannelData(ch).set(buffer.getChannelData(ch).subarray(start, end));
+  }
+  return out;
+}
+
 interface ScalePreset {
   chords: number[][];
   melody: number[];
@@ -153,10 +181,21 @@ interface ScalePreset {
 
 function getScalePreset(keyScale?: string, isSpiritual?: boolean): ScalePreset {
   const k = (keyScale || '').toLowerCase();
+  if (k === 'minor_trap') {
+    return {
+      chords: [
+        [130.81, 155.56, 196.0], // Cm
+        [103.83, 130.81, 155.56], // Ab
+        [116.54, 146.83, 174.61], // Bb
+        [123.47, 146.83, 196.0], // G/B
+      ],
+      melody: [261.63, 311.13, 349.23, 392.0, 415.3, 466.16, 523.25, 622.25],
+    };
+  }
   if (k === 'hijaz') {
     return {
       chords: [
-        [146.83, 185.0, 220.0], // D major (Hijaz tonic)
+        [146.83, 185.0, 220.0], // D major
         [155.56, 196.0, 233.08], // Eb major
         [130.81, 155.56, 196.0], // Cm
         [146.83, 185.0, 220.0], // D major
@@ -197,7 +236,7 @@ function getScalePreset(keyScale?: string, isSpiritual?: boolean): ScalePreset {
       melody: [392.0, 440.0, 493.88, 587.33, 659.25, 739.99, 783.99],
     };
   }
-  // Default: Yaman (serene spiritual harmonic scale)
+  // Yaman (spiritual serene scale)
   return {
     chords: [
       [146.83, 185.0, 220.0], // D - F# - A
@@ -211,7 +250,7 @@ function getScalePreset(keyScale?: string, isSpiritual?: boolean): ScalePreset {
 
 function createHallImpulseResponse(
   ctx: OfflineAudioContext,
-  durationSec = 1.65,
+  durationSec = 1.6,
   decay = 2.6
 ): AudioBuffer {
   const rate = ctx.sampleRate;
@@ -222,14 +261,13 @@ function createHallImpulseResponse(
     for (let i = 0; i < length; i++) {
       const n = i / length;
       const env = Math.pow(1 - n, decay);
-      // Smooth filtered-like acoustic diffuse tail
-      data[i] = (Math.random() * 2 - 1) * env * 0.45;
+      data[i] = (Math.random() * 2 - 1) * env * 0.42;
     }
   }
   return impulse;
 }
 
-function createNoiseBuffer(ctx: OfflineAudioContext, durationSec = 0.08): AudioBuffer {
+function createNoiseBuffer(ctx: OfflineAudioContext, durationSec = 0.25): AudioBuffer {
   const length = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
   const data = buffer.getChannelData(0);
@@ -239,12 +277,136 @@ function createNoiseBuffer(ctx: OfflineAudioContext, durationSec = 0.08): AudioB
   return buffer;
 }
 
+function createWarmSaturationCurve(drive = 2.2): Float32Array<ArrayBuffer> {
+  const samples = 1024;
+  const buf = new ArrayBuffer(samples * 4);
+  const curve = new Float32Array(buf);
+  for (let i = 0; i < samples; i++) {
+    const x = (i * 2) / samples - 1;
+    curve[i] = ((3 + drive) * x * 20 * (Math.PI / 180)) / (Math.PI + drive * Math.abs(x));
+  }
+  return curve;
+}
+
+function triggerKick(
+  ctx: OfflineAudioContext,
+  dest: AudioNode,
+  t: number,
+  isTrap808: boolean,
+  gainAmount = 0.72
+): void {
+  const osc = ctx.createOscillator();
+  const clickOsc = ctx.createOscillator();
+  const clickGain = ctx.createGain();
+  const g = ctx.createGain();
+
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(isTrap808 ? 155 : 135, t);
+  osc.frequency.exponentialRampToValueAtTime(isTrap808 ? 44 : 48, t + (isTrap808 ? 0.14 : 0.09));
+
+  clickOsc.type = 'triangle';
+  clickOsc.frequency.setValueAtTime(920, t);
+  clickOsc.frequency.exponentialRampToValueAtTime(120, t + 0.018);
+  clickGain.gain.setValueAtTime(0.32 * gainAmount, t);
+  clickGain.gain.exponentialRampToValueAtTime(0.001, t + 0.022);
+
+  const decaySec = isTrap808 ? 0.42 : 0.24;
+  g.gain.setValueAtTime(0.001, t);
+  g.gain.linearRampToValueAtTime(gainAmount, t + 0.005);
+  g.gain.exponentialRampToValueAtTime(0.001, t + decaySec);
+
+  osc.connect(g);
+  clickOsc.connect(clickGain);
+  clickGain.connect(dest);
+  g.connect(dest);
+
+  osc.start(t);
+  clickOsc.start(t);
+  osc.stop(t + decaySec + 0.02);
+  clickOsc.stop(t + 0.03);
+}
+
+function triggerSnareClap(
+  ctx: OfflineAudioContext,
+  dest: AudioNode,
+  noiseBuf: AudioBuffer,
+  t: number,
+  isTrapClap: boolean,
+  gainAmount = 0.55
+): void {
+  // Punchy snare body
+  const body = ctx.createOscillator();
+  const bodyG = ctx.createGain();
+  body.type = 'triangle';
+  body.frequency.setValueAtTime(isTrapClap ? 210 : 185, t);
+  body.frequency.exponentialRampToValueAtTime(95, t + 0.09);
+  bodyG.gain.setValueAtTime(gainAmount * 0.52, t);
+  bodyG.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+  body.connect(bodyG);
+  bodyG.connect(dest);
+  body.start(t);
+  body.stop(t + 0.12);
+
+  // Multi-transient crisp clap / snare wire snap
+  const offsets = isTrapClap ? [-0.01, 0, 0.014] : [0];
+  offsets.forEach((off, idx) => {
+    const startAt = Math.max(0, t + off);
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(isTrapClap ? 2200 : 1850, startAt);
+    hp.Q.setValueAtTime(0.85, startAt);
+    const nG = ctx.createGain();
+    nG.gain.setValueAtTime(0.001, startAt);
+    nG.gain.linearRampToValueAtTime(gainAmount * (idx === offsets.length - 1 ? 0.58 : 0.34), startAt + 0.003);
+    nG.gain.exponentialRampToValueAtTime(0.001, startAt + (isTrapClap ? 0.16 : 0.13));
+    src.connect(hp);
+    hp.connect(nG);
+    nG.connect(dest);
+    src.start(startAt);
+    src.stop(startAt + 0.18);
+  });
+}
+
+function triggerHiHat(
+  ctx: OfflineAudioContext,
+  dest: AudioNode,
+  noiseBuf: AudioBuffer,
+  t: number,
+  openHat: boolean,
+  panPos: number,
+  gainAmount = 0.22
+): void {
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuf;
+  const hp = ctx.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.setValueAtTime(7600, t);
+  const g = ctx.createGain();
+  const dur = openHat ? 0.19 : 0.045;
+  g.gain.setValueAtTime(0.001, t);
+  g.gain.linearRampToValueAtTime(gainAmount, t + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+  const panner = ctx.createStereoPanner();
+  panner.pan.setValueAtTime(panPos, t);
+
+  src.connect(hp);
+  hp.connect(g);
+  g.connect(panner);
+  panner.connect(dest);
+  src.start(t);
+  src.stop(t + dur + 0.01);
+}
+
 export async function buildStudioAudioBlob(params: {
   vocalBase64?: string;
   mimeType?: string;
   withMusic: boolean;
   style?: string;
   targetDurationSec?: number;
+  beatStyle?: string;
   keyScale?: string;
   tempoBpm?: number;
 }): Promise<{ blob: Blob; durationSec: number }> {
@@ -276,6 +438,9 @@ export async function buildStudioAudioBlob(params: {
     }
 
     const sampleRate = vocalBuffer?.sampleRate || 24000;
+    const styleLower = (params.style || '').toLowerCase();
+    const isRap = /rap|hip[\s-]*hop|trap/.test(styleLower) || params.beatStyle === 'trap_rap';
+    const isLoFi = /lo[\s-]*fi|chill/.test(styleLower) || params.beatStyle === 'boom_bap_lofi';
     const isPureInstrumental = !vocalBuffer || /^ai\s*music$/i.test(params.style || '');
     const withMusicEffective = Boolean(params.withMusic || isPureInstrumental);
     const requestedTarget = Number(params.targetDurationSec || 0);
@@ -285,16 +450,16 @@ export async function buildStudioAudioBlob(params: {
       (window as unknown as { webkitOfflineAudioContext: typeof OfflineAudioContext })
         .webkitOfflineAudioContext;
 
-    // 1. Pure Vocal-Only Studio Mastering (clean, warm, zero background music)
+    // 1. Pure Vocal-Only Studio Mastering (clean, crisp, zero background music)
     if (!withMusicEffective && vocalBuffer) {
       const totalDuration = vocalBuffer.duration + 0.6;
       const totalFrames = Math.ceil(totalDuration * sampleRate);
       const offline = new OfflineCtx(2, totalFrames, sampleRate);
 
       const hallConvolver = offline.createConvolver();
-      hallConvolver.buffer = createHallImpulseResponse(offline, 1.1, 3.2);
+      hallConvolver.buffer = createHallImpulseResponse(offline, 1.0, 3.2);
       const hallWet = offline.createGain();
-      hallWet.gain.setValueAtTime(0.09, 0);
+      hallWet.gain.setValueAtTime(0.08, 0);
       hallConvolver.connect(hallWet);
       hallWet.connect(offline.destination);
 
@@ -303,19 +468,17 @@ export async function buildStudioAudioBlob(params: {
 
       const hp = offline.createBiquadFilter();
       hp.type = 'highpass';
-      hp.frequency.setValueAtTime(85, 0);
+      hp.frequency.setValueAtTime(88, 0);
 
       const presence = offline.createBiquadFilter();
       presence.type = 'peaking';
-      presence.frequency.setValueAtTime(2800, 0);
+      presence.frequency.setValueAtTime(3200, 0);
       presence.Q.setValueAtTime(1.1, 0);
-      presence.gain.setValueAtTime(2.5, 0);
+      presence.gain.setValueAtTime(2.8, 0);
 
       const comp = offline.createDynamicsCompressor();
       comp.threshold.setValueAtTime(-18, 0);
-      comp.ratio.setValueAtTime(3.2, 0);
-      comp.attack.setValueAtTime(0.008, 0);
-      comp.release.setValueAtTime(0.18, 0);
+      comp.ratio.setValueAtTime(3.4, 0);
 
       const vocalGain = offline.createGain();
       vocalGain.gain.setValueAtTime(0.96, 0);
@@ -336,253 +499,349 @@ export async function buildStudioAudioBlob(params: {
       };
     }
 
-    // 2. Full Multi-Instrument Stereo Mastering (With Music / AI Music / 2-Min Tracks)
-    const minDurationFromVocal = vocalBuffer ? vocalBuffer.duration + 6.0 : 35;
+    // 2. Full Beat + Multi-Instrument Studio Mastering
+    const isReverentVocal = /naat|urdu\s*poetry|hamd/.test(styleLower);
+    const isSpiritual = /naat|nasheed|hamd|kalam|sufi/.test(styleLower);
+    const bpm = Math.max(
+      68,
+      Math.min(
+        134,
+        Number(params.tempoBpm) || (isRap ? 104 : isLoFi ? 80 : isSpiritual ? 76 : 98)
+      )
+    );
+    const beatSec = 60 / bpm;
+    const introBeats = isPureInstrumental ? 0 : 4; // Tight 1-bar count-in drum drop before vocals!
+    const vocalEntrySec = introBeats * beatSec;
+
+    // Trim silence from vocalBuffer so vocals lock straight into Beat 1
+    let trimmedVocal: AudioBuffer | null = null;
+    if (vocalBuffer) {
+      const tempCtx = new OfflineCtx(vocalBuffer.numberOfChannels, 1, sampleRate);
+      trimmedVocal = trimAudioBufferSilence(tempCtx, vocalBuffer);
+    }
+
+    const minDurationFromVocal = trimmedVocal ? vocalEntrySec + trimmedVocal.duration + 4.5 : 36;
     const totalDuration = Math.min(
       135,
-      Math.max(minDurationFromVocal, requestedTarget > 0 ? requestedTarget : 32)
+      Math.max(minDurationFromVocal, requestedTarget > 0 ? requestedTarget : 36)
     );
     const totalFrames = Math.ceil(totalDuration * sampleRate);
     const offline = new OfflineCtx(2, totalFrames, sampleRate);
 
-    const isReverentVocal = /naat|urdu\s*poetry|hamd/i.test(params.style || '');
-    const isSpiritual = /naat|nasheed|hamd|kalam|sufi/i.test(params.style || '');
-    const bpm = Math.max(64, Math.min(120, Number(params.tempoBpm) || (isSpiritual ? 76 : 94)));
-    const beatSec = 60 / bpm;
-    const preset = getScalePreset(params.keyScale, isSpiritual);
+    const preset = getScalePreset(params.keyScale || (isRap ? 'minor_trap' : undefined), isSpiritual);
 
-    // Master limiter / compressor + warm hall reverb
+    // Master Chain: Stereo Limiter / Glue Compressor + Subtle Saturation
     const masterComp = offline.createDynamicsCompressor();
-    masterComp.threshold.setValueAtTime(-12, 0);
-    masterComp.ratio.setValueAtTime(3.0, 0);
-    masterComp.attack.setValueAtTime(0.01, 0);
-    masterComp.release.setValueAtTime(0.22, 0);
+    masterComp.threshold.setValueAtTime(-10, 0);
+    masterComp.ratio.setValueAtTime(3.6, 0);
+    masterComp.attack.setValueAtTime(0.005, 0);
+    masterComp.release.setValueAtTime(0.18, 0);
     masterComp.connect(offline.destination);
 
     const hallConvolver = offline.createConvolver();
-    hallConvolver.buffer = createHallImpulseResponse(offline, 1.75, 2.5);
+    hallConvolver.buffer = createHallImpulseResponse(offline, isRap ? 1.15 : 1.7, 2.6);
     const hallReturn = offline.createGain();
-    hallReturn.gain.setValueAtTime(0.24, 0);
+    hallReturn.gain.setValueAtTime(isRap ? 0.16 : 0.24, 0);
     hallConvolver.connect(hallReturn);
     hallReturn.connect(masterComp);
 
-    // Vocal track routing (starts at 3.2s after musical intro)
-    const vocalEntrySec = vocalBuffer ? 3.2 : totalDuration;
-    const vocalEndSec = vocalBuffer ? Math.min(totalDuration - 2.0, vocalEntrySec + vocalBuffer.duration) : 0;
+    const vocalEndSec = trimmedVocal
+      ? Math.min(totalDuration - 1.5, vocalEntrySec + trimmedVocal.duration)
+      : 0;
 
-    if (vocalBuffer) {
+    // Vocal Booth Processing Chain (Punchy EQ + Compression + Beat-Synced Stereo Delay)
+    if (trimmedVocal) {
       const vocalSource = offline.createBufferSource();
-      vocalSource.buffer = vocalBuffer;
+      vocalSource.buffer = trimmedVocal;
 
       const hp = offline.createBiquadFilter();
       hp.type = 'highpass';
-      hp.frequency.setValueAtTime(90, 0);
+      hp.frequency.setValueAtTime(95, 0);
+
+      const deMud = offline.createBiquadFilter();
+      deMud.type = 'peaking';
+      deMud.frequency.setValueAtTime(260, 0);
+      deMud.Q.setValueAtTime(1.2, 0);
+      deMud.gain.setValueAtTime(-1.8, 0);
 
       const presence = offline.createBiquadFilter();
       presence.type = 'peaking';
-      presence.frequency.setValueAtTime(2900, 0);
-      presence.Q.setValueAtTime(1.1, 0);
-      presence.gain.setValueAtTime(2.8, 0);
+      presence.frequency.setValueAtTime(3400, 0);
+      presence.Q.setValueAtTime(1.0, 0);
+      presence.gain.setValueAtTime(3.5, 0);
+
+      const air = offline.createBiquadFilter();
+      air.type = 'highshelf';
+      air.frequency.setValueAtTime(8000, 0);
+      air.gain.setValueAtTime(2.0, 0);
 
       const vocalComp = offline.createDynamicsCompressor();
-      vocalComp.threshold.setValueAtTime(-17, 0);
-      vocalComp.ratio.setValueAtTime(3.4, 0);
+      vocalComp.threshold.setValueAtTime(-19, 0);
+      vocalComp.ratio.setValueAtTime(4.0, 0);
+      vocalComp.attack.setValueAtTime(0.004, 0);
+      vocalComp.release.setValueAtTime(0.14, 0);
 
       const vocalGain = offline.createGain();
-      vocalGain.gain.setValueAtTime(0.96, 0);
+      vocalGain.gain.setValueAtTime(0.95, 0);
+
+      // Beat-synced 1/8th-note studio echo tail for Rap & Song glue
+      const echoDelay = offline.createDelay(2.0);
+      echoDelay.delayTime.setValueAtTime(Math.min(1.5, beatSec * 0.5), 0);
+      const echoFilter = offline.createBiquadFilter();
+      echoFilter.type = 'lowpass';
+      echoFilter.frequency.setValueAtTime(2200, 0);
+      const echoWet = offline.createGain();
+      echoWet.gain.setValueAtTime(isRap ? 0.14 : 0.12, 0);
+      const echoFeedback = offline.createGain();
+      echoFeedback.gain.setValueAtTime(0.18, 0);
 
       const vocalVerbSend = offline.createGain();
-      vocalVerbSend.gain.setValueAtTime(0.16, 0);
+      vocalVerbSend.gain.setValueAtTime(isRap ? 0.12 : 0.18, 0);
 
       vocalSource.connect(hp);
-      hp.connect(presence);
-      presence.connect(vocalComp);
+      hp.connect(deMud);
+      deMud.connect(presence);
+      presence.connect(air);
+      air.connect(vocalComp);
       vocalComp.connect(vocalGain);
+
       vocalGain.connect(masterComp);
       vocalGain.connect(vocalVerbSend);
       vocalVerbSend.connect(hallConvolver);
+
+      vocalGain.connect(echoDelay);
+      echoDelay.connect(echoFilter);
+      echoFilter.connect(echoWet);
+      echoFilter.connect(echoFeedback);
+      echoFeedback.connect(echoDelay);
+      echoWet.connect(masterComp);
+
       vocalSource.start(vocalEntrySec);
     }
 
-    // Music bus with dynamic ducking so intro, interludes & outro shine cleanly
-    const musicBus = offline.createGain();
-    const introLevel = isPureInstrumental ? 0.56 : 0.44;
-    const underVocalLevel = 0.22;
+    // Separate Pad Bus (warm low-passed chords) vs Punchy Beat Bus (unfiltered crisp drums & 808s!)
+    const padBus = offline.createGain();
+    const beatBus = offline.createGain();
+    const beatShaper = offline.createWaveShaper();
+    beatShaper.curve = createWarmSaturationCurve(isRap ? 3.2 : 1.6);
 
-    musicBus.gain.setValueAtTime(0.001, 0);
-    musicBus.gain.linearRampToValueAtTime(introLevel, 1.4);
-    if (vocalBuffer) {
-      musicBus.gain.setValueAtTime(introLevel, Math.max(1.5, vocalEntrySec - 0.5));
-      musicBus.gain.linearRampToValueAtTime(underVocalLevel, vocalEntrySec + 0.5);
-      musicBus.gain.setValueAtTime(underVocalLevel, Math.max(vocalEntrySec + 0.6, vocalEndSec - 0.3));
-      musicBus.gain.linearRampToValueAtTime(introLevel * 0.92, Math.min(totalDuration - 0.8, vocalEndSec + 0.7));
-    }
-    musicBus.gain.setValueAtTime(
-      vocalBuffer ? introLevel * 0.92 : introLevel,
-      Math.max(1.8, totalDuration - 2.6)
-    );
-    musicBus.gain.exponentialRampToValueAtTime(0.001, totalDuration);
+    const introPadLevel = isPureInstrumental ? 0.42 : 0.34;
+    const underPadLevel = isRap ? 0.16 : 0.2;
+    const introBeatLevel = isPureInstrumental ? 0.85 : 0.78;
+    const underBeatLevel = isRap ? 0.56 : 0.46;
 
-    const warmthFilter = offline.createBiquadFilter();
-    warmthFilter.type = 'lowpass';
-    warmthFilter.frequency.setValueAtTime(isSpiritual ? 1350 : 2100, 0);
+    const applyDuckEnvelope = (bus: GainNode, hi: number, lo: number) => {
+      bus.gain.setValueAtTime(0.001, 0);
+      bus.gain.linearRampToValueAtTime(hi, Math.min(0.6, totalDuration * 0.2));
+      if (trimmedVocal) {
+        bus.gain.setValueAtTime(hi, Math.max(0.65, vocalEntrySec - 0.15));
+        bus.gain.linearRampToValueAtTime(lo, vocalEntrySec + 0.15);
+        bus.gain.setValueAtTime(lo, Math.max(vocalEntrySec + 0.2, vocalEndSec - 0.2));
+        bus.gain.linearRampToValueAtTime(
+          hi * 0.9,
+          Math.min(totalDuration - 0.6, vocalEndSec + 0.35)
+        );
+      }
+      bus.gain.setValueAtTime(
+        trimmedVocal ? hi * 0.9 : hi,
+        Math.max(1.2, totalDuration - 2.2)
+      );
+      bus.gain.exponentialRampToValueAtTime(0.001, totalDuration);
+    };
 
-    musicBus.connect(warmthFilter);
-    warmthFilter.connect(masterComp);
-    warmthFilter.connect(hallConvolver);
+    applyDuckEnvelope(padBus, introPadLevel, underPadLevel);
+    applyDuckEnvelope(beatBus, introBeatLevel, underBeatLevel);
 
-    // Layer A: Lush Detuned Warm String / Harmonium Pads + Sub Bass
+    const padLowpass = offline.createBiquadFilter();
+    padLowpass.type = 'lowpass';
+    padLowpass.frequency.setValueAtTime(isRap ? 1450 : isLoFi ? 1200 : 2100, 0);
+    padBus.connect(padLowpass);
+    padLowpass.connect(masterComp);
+    padLowpass.connect(hallConvolver);
+
+    beatBus.connect(beatShaper);
+    beatShaper.connect(masterComp);
+
+    // 1. Chords / Pads + 808 Sub-Bass Progression
     const chordBarsSec = beatSec * 4;
     for (let t = 0; t < totalDuration; t += chordBarsSec) {
       const chordIdx = Math.floor(t / chordBarsSec) % preset.chords.length;
       const chord = preset.chords[chordIdx];
-      const segEnd = Math.min(totalDuration, t + chordBarsSec + 0.15);
+      const segEnd = Math.min(totalDuration, t + chordBarsSec + 0.1);
 
-      // Deep warm sub-bass one octave lower
-      const bassOsc = offline.createOscillator();
-      const bassGain = offline.createGain();
-      bassOsc.type = 'sine';
-      bassOsc.frequency.setValueAtTime(chord[0] / 2, t);
-      bassGain.gain.setValueAtTime(0.001, t);
-      bassGain.gain.linearRampToValueAtTime(0.32, t + 0.25);
-      bassGain.gain.setValueAtTime(0.26, Math.max(t + 0.3, segEnd - 0.4));
-      bassGain.gain.linearRampToValueAtTime(0.001, segEnd);
-      bassOsc.connect(bassGain);
-      bassGain.connect(musicBus);
-      bassOsc.start(t);
-      bassOsc.stop(segEnd + 0.02);
+      // Rhythmic 808 Sub-Bass (synced per beat in Trap/Pop, sustained in Spiritual)
+      if (isRap || params.beatStyle === 'pop_groove') {
+        const subHits = isRap ? [0, 1.5, 2.5] : [0, 1.5, 2, 3.5];
+        subHits.forEach((bOff) => {
+          const hitT = t + bOff * beatSec;
+          if (hitT >= totalDuration - 0.3) return;
+          const bassOsc = offline.createOscillator();
+          const bassG = offline.createGain();
+          bassOsc.type = 'sine';
+          const rootHz = chord[0] / 2;
+          bassOsc.frequency.setValueAtTime(rootHz * 1.35, hitT);
+          bassOsc.frequency.exponentialRampToValueAtTime(rootHz, hitT + 0.055);
+          const hitEnd = Math.min(totalDuration, hitT + beatSec * 1.1);
+          bassG.gain.setValueAtTime(0.001, hitT);
+          bassG.gain.linearRampToValueAtTime(isRap ? 0.44 : 0.34, hitT + 0.012);
+          bassG.gain.exponentialRampToValueAtTime(0.001, hitEnd);
+          bassOsc.connect(bassG);
+          bassG.connect(beatBus);
+          bassOsc.start(hitT);
+          bassOsc.stop(hitEnd + 0.02);
+        });
+      } else {
+        const bassOsc = offline.createOscillator();
+        const bassG = offline.createGain();
+        bassOsc.type = 'sine';
+        bassOsc.frequency.setValueAtTime(chord[0] / 2, t);
+        bassG.gain.setValueAtTime(0.001, t);
+        bassG.gain.linearRampToValueAtTime(0.28, t + 0.2);
+        bassG.gain.setValueAtTime(0.24, Math.max(t + 0.25, segEnd - 0.3));
+        bassG.gain.linearRampToValueAtTime(0.001, segEnd);
+        bassOsc.connect(bassG);
+        bassG.connect(padBus);
+        bassOsc.start(t);
+        bassOsc.stop(segEnd + 0.02);
+      }
 
-      // Detuned stereo pad voices
+      // Warm Stereo Chords (Rhodes / Dark Synth Pad / Harmonium)
       chord.forEach((freq, idx) => {
-        [-5, 5].forEach((detuneCents, dIdx) => {
+        [-6, 6].forEach((detuneCents, dIdx) => {
           const osc = offline.createOscillator();
           const g = offline.createGain();
           const panner = offline.createStereoPanner();
-          panner.pan.setValueAtTime(dIdx === 0 ? -0.35 : 0.35, t);
-          osc.type = idx === 0 ? 'triangle' : 'sine';
+          panner.pan.setValueAtTime(dIdx === 0 ? -0.4 : 0.4, t);
+          osc.type = isRap ? 'sawtooth' : idx === 0 ? 'triangle' : 'sine';
           osc.frequency.setValueAtTime(freq, t);
           osc.detune.setValueAtTime(detuneCents, t);
           g.gain.setValueAtTime(0.001, t);
-          g.gain.linearRampToValueAtTime(idx === 0 ? 0.12 : 0.075, t + 0.75);
-          g.gain.setValueAtTime(idx === 0 ? 0.11 : 0.068, Math.max(t + 0.8, segEnd - 0.7));
+          g.gain.linearRampToValueAtTime(isRap ? 0.055 : 0.1, t + (isRap ? 0.08 : 0.55));
+          g.gain.setValueAtTime(isRap ? 0.045 : 0.09, Math.max(t + 0.6, segEnd - 0.5));
           g.gain.linearRampToValueAtTime(0.001, segEnd);
           osc.connect(g);
           g.connect(panner);
-          panner.connect(musicBus);
+          panner.connect(padBus);
           osc.start(t);
           osc.stop(segEnd + 0.04);
         });
       });
     }
 
-    // Layer B: Stereo Plucked Santoor / Acoustic / Oud Arpeggios
+    // 2. Catchy Hook Riff / Plucked Trap Bell / Pop Synth / Santoor Arpeggio
     const arpStep = beatSec / 2;
-    const arpPattern = [0, 2, 4, 2, 5, 3, 4, 1, 6, 4, 5, 2, 7, 5, 3, 2];
-    for (let step = 0, t = 0.2; t < totalDuration - 0.8; step++, t += arpStep) {
+    const arpPattern = isRap
+      ? [0, 3, 2, 4, 0, 5, 4, 2]
+      : [0, 2, 4, 2, 5, 3, 4, 1, 6, 4, 5, 2, 7, 5, 3, 2];
+    for (let step = 0, t = 0; t < totalDuration - 0.6; step++, t += arpStep) {
       const noteIdx = arpPattern[step % arpPattern.length] % preset.melody.length;
       const freq = preset.melody[noteIdx];
       const osc = offline.createOscillator();
-      const harmonic = offline.createOscillator();
+      const bellOver = offline.createOscillator();
       const g = offline.createGain();
       const panner = offline.createStereoPanner();
-      panner.pan.setValueAtTime(step % 2 === 0 ? -0.45 : 0.45, t);
+      panner.pan.setValueAtTime(step % 2 === 0 ? -0.38 : 0.38, t);
 
-      osc.type = 'triangle';
+      osc.type = isRap ? 'triangle' : 'sine';
       osc.frequency.setValueAtTime(freq, t);
-      harmonic.type = 'sine';
-      harmonic.frequency.setValueAtTime(freq * 2, t);
-
-      const hGain = offline.createGain();
-      hGain.gain.setValueAtTime(0.28, t);
-      harmonic.connect(hGain);
-      hGain.connect(g);
+      bellOver.type = 'sine';
+      bellOver.frequency.setValueAtTime(freq * 2, t);
+      const bG = offline.createGain();
+      bG.gain.setValueAtTime(isRap ? 0.25 : 0.2, t);
+      bellOver.connect(bG);
+      bG.connect(g);
 
       g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(isPureInstrumental ? 0.14 : 0.095, t + 0.025);
-      g.gain.exponentialRampToValueAtTime(0.001, Math.min(totalDuration, t + arpStep * 1.6));
+      g.gain.linearRampToValueAtTime(isPureInstrumental ? 0.14 : isRap ? 0.085 : 0.09, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, Math.min(totalDuration, t + arpStep * 1.4));
 
       osc.connect(g);
       g.connect(panner);
-      panner.connect(musicBus);
+      panner.connect(beatBus);
+      panner.connect(hallConvolver);
       osc.start(t);
-      harmonic.start(t);
-      const stopAt = Math.min(totalDuration, t + arpStep * 1.7);
+      bellOver.start(t);
+      const stopAt = Math.min(totalDuration, t + arpStep * 1.5);
       osc.stop(stopAt);
-      harmonic.stop(stopAt);
+      bellOver.stop(stopAt);
     }
 
-    // Layer C: Expressive Lead Melody during Instrumental Mode or Intro / Outro
+    // 3. Lead Hook Melody (Intro / Outro & Instrumental Mode)
     const leadPattern = [0, 2, 3, 4, 3, 2, 1, 0, 2, 4, 5, 4, 3, 2, 4, 2];
-    const leadStep = beatSec;
-    for (let step = 0, t = 0.4; t < totalDuration - 1.2; step++, t += leadStep) {
-      const duringVocals = vocalBuffer && t >= vocalEntrySec && t <= vocalEndSec;
-      if (duringVocals && !isPureInstrumental) {
-        continue; // Keep vocal clear when singing/reciting
-      }
-      // Phrase breathing every 8th beat
+    for (let step = 0, t = beatSec * 0.5; t < totalDuration - 1.0; step++, t += beatSec) {
+      const duringVocals = trimmedVocal && t >= vocalEntrySec && t <= vocalEndSec;
+      if (duringVocals && !isPureInstrumental) continue;
       if (step % 8 === 7) continue;
 
-      const phraseOffset = Math.floor(step / 16) % 2;
-      const noteIdx = (leadPattern[step % leadPattern.length] + phraseOffset) % preset.melody.length;
+      const noteIdx = (leadPattern[step % leadPattern.length] + (Math.floor(step / 16) % 2)) % preset.melody.length;
       const freq = preset.melody[noteIdx];
       const osc = offline.createOscillator();
       const leadFilter = offline.createBiquadFilter();
       const g = offline.createGain();
-
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(freq, t);
       leadFilter.type = 'lowpass';
-      leadFilter.frequency.setValueAtTime(freq * 2.4, t);
-
-      const dur = leadStep * 0.92;
+      leadFilter.frequency.setValueAtTime(freq * 2.8, t);
+      const dur = beatSec * 0.85;
       g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(isPureInstrumental ? 0.13 : 0.1, t + 0.09);
+      g.gain.linearRampToValueAtTime(isPureInstrumental ? 0.12 : 0.09, t + 0.06);
       g.gain.exponentialRampToValueAtTime(0.001, Math.min(totalDuration, t + dur));
 
       osc.connect(leadFilter);
       leadFilter.connect(g);
-      g.connect(musicBus);
+      g.connect(padBus);
       osc.start(t);
       osc.stop(Math.min(totalDuration, t + dur + 0.03));
     }
 
-    // Layer D: Soft Acoustic Frame-Drum / Kick & Shaker (for Song / AI Music / Nasheed)
+    // 4. Crisp Studio Drum Machine (Kick, Snare/Clap, 16th Trap Hi-Hats & Rolls)
     if (!isReverentVocal) {
-      const noiseBuf = createNoiseBuffer(offline, 0.06);
-      for (let beat = 0, t = 0.0; t < totalDuration - 0.6; beat++, t += beatSec / 2) {
-        const subBeat = beat % 8;
-        // Soft warm kick / frame drum thump on beats 0 and 4 (and syncopated 3/6 for pop)
-        if (subBeat === 0 || subBeat === 4 || (!isSpiritual && subBeat === 3)) {
-          const kick = offline.createOscillator();
-          const kGain = offline.createGain();
-          kick.type = 'sine';
-          kick.frequency.setValueAtTime(isSpiritual ? 92 : 108, t);
-          kick.frequency.exponentialRampToValueAtTime(42, t + 0.12);
-          kGain.gain.setValueAtTime(0.001, t);
-          kGain.gain.linearRampToValueAtTime(isSpiritual ? 0.22 : 0.28, t + 0.01);
-          kGain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
-          kick.connect(kGain);
-          kGain.connect(musicBus);
-          kick.start(t);
-          kick.stop(t + 0.24);
-        }
+      const noiseBuf = createNoiseBuffer(offline, 0.25);
+      const sixteenth = beatSec / 4;
+      const totalSixteenths = Math.floor((totalDuration - 0.4) / sixteenth);
 
-        // Soft filtered shaker on off-beats
-        if (subBeat % 2 === 1) {
-          const shaker = offline.createBufferSource();
-          shaker.buffer = noiseBuf;
-          const hp = offline.createBiquadFilter();
-          hp.type = 'bandpass';
-          hp.frequency.setValueAtTime(5200, t);
-          hp.Q.setValueAtTime(1.4, t);
-          const sGain = offline.createGain();
-          sGain.gain.setValueAtTime(0.001, t);
-          sGain.gain.linearRampToValueAtTime(isSpiritual ? 0.035 : 0.05, t + 0.006);
-          sGain.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
-          shaker.connect(hp);
-          hp.connect(sGain);
-          sGain.connect(musicBus);
-          shaker.start(t);
+      for (let s = 0; s < totalSixteenths; s++) {
+        const t = s * sixteenth;
+        const stepInBar = s % 16; // 16-step bar
+        const barIdx = Math.floor(s / 16);
+
+        if (isRap) {
+          // Trap / Hip-Hop Beat: Hard syncopated Kick, Clap on 2 & 4 (steps 4 & 12), 16th Hat rolls
+          if (stepInBar === 0 || stepInBar === 6 || stepInBar === 10 || (barIdx % 2 === 1 && stepInBar === 14)) {
+            triggerKick(offline, beatBus, t, true, 0.78);
+          }
+          if (stepInBar === 4 || stepInBar === 12) {
+            triggerSnareClap(offline, beatBus, noiseBuf, t, true, 0.62);
+          }
+          // Crisp 8th hi-hats + signature 32nd-note trap roll on step 14-15 of every 2nd bar
+          if (stepInBar % 2 === 0) {
+            triggerHiHat(offline, beatBus, noiseBuf, t, stepInBar === 10, (s % 4 === 0 ? -0.25 : 0.25), 0.22);
+          }
+          if (barIdx % 2 === 1 && stepInBar >= 12 && stepInBar <= 15) {
+            triggerHiHat(offline, beatBus, noiseBuf, t + sixteenth * 0.5, false, 0.3, 0.18);
+          }
+        } else if (isLoFi) {
+          // Chill Boom-Bap Lo-Fi Groove
+          if (stepInBar === 0 || stepInBar === 7 || stepInBar === 10) {
+            triggerKick(offline, beatBus, t, false, 0.58);
+          }
+          if (stepInBar === 4 || stepInBar === 12) {
+            triggerSnareClap(offline, beatBus, noiseBuf, t, false, 0.42);
+          }
+          if (stepInBar % 2 === 0) {
+            triggerHiHat(offline, beatBus, noiseBuf, t, false, stepInBar % 4 === 0 ? -0.2 : 0.2, 0.13);
+          }
+        } else {
+          // Driving Pop / Bollywood / Nasheed Groove
+          if (stepInBar === 0 || stepInBar === 4 || stepInBar === 8 || stepInBar === 12 || (barIdx % 2 === 1 && stepInBar === 14)) {
+            triggerKick(offline, beatBus, t, false, isSpiritual ? 0.45 : 0.66);
+          }
+          if (stepInBar === 4 || stepInBar === 12) {
+            triggerSnareClap(offline, beatBus, noiseBuf, t, !isSpiritual, isSpiritual ? 0.28 : 0.48);
+          }
+          if (stepInBar % 2 === 0) {
+            triggerHiHat(offline, beatBus, noiseBuf, t, stepInBar === 10, stepInBar % 4 === 0 ? -0.3 : 0.3, isSpiritual ? 0.11 : 0.18);
+          }
         }
       }
     }
@@ -637,3 +896,35 @@ export async function exportImageDataUrlAsPng(
   a.download = filename.replace(/\.png$/, '.svg');
   a.click();
 }
+
+export async function ensureFitImageDataUrl(
+  dataUrl: string,
+  maxChars = 190000
+): Promise<string> {
+  if (!dataUrl || dataUrl.length <= maxChars) return dataUrl;
+  if (typeof window === 'undefined') return dataUrl.slice(0, maxChars);
+  try {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('Image load failed'));
+      img.src = dataUrl;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 1024;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.drawImage(img, 0, 0, 1024, 1024);
+      const webp = canvas.toDataURL('image/webp', 0.88);
+      if (webp.length <= maxChars) return webp;
+      const jpeg = canvas.toDataURL('image/jpeg', 0.84);
+      if (jpeg.length <= maxChars) return jpeg;
+    }
+  } catch {
+    // Fallback below
+  }
+  return dataUrl.slice(0, maxChars);
+}
+

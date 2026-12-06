@@ -1,5 +1,5 @@
 // Pure Web Audio API sound effects + Gemini TTS speech playback with Kashmiri/Urdu/Hindi/English support
-import { getApiUrl } from './api';
+import { apiFetch } from './api';
 
 let audioCtx: AudioContext | null = null;
 let currentSpeechAudio: HTMLAudioElement | null = null;
@@ -293,7 +293,7 @@ export async function speakAssistantText(
     currentFetchController = controller;
 
     try {
-      const res = await fetch(getApiUrl('/api/assistant/tts'), {
+      const res = await apiFetch('/api/assistant/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: clean, voiceType }),

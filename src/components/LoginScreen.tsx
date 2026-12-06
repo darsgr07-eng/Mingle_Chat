@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { QrCodeModal, type MingleQrPayload } from './QrCodeModal';
-import { getApiUrl } from '../lib/api';
+import { apiFetch } from '../lib/api';
 import {
   extractIndianTenDigits,
   formatIndianPhone,
@@ -238,7 +238,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     };
 
     try {
-      const res = await fetch(getApiUrl('/api/auth/send-otp'), {
+      const res = await apiFetch('/api/auth/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -347,7 +347,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       } else {
         let verifiedOnServer = false;
         try {
-          const res = await fetch(getApiUrl('/api/auth/verify-otp'), {
+          const res = await apiFetch('/api/auth/verify-otp', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

@@ -3,7 +3,19 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => k.startsWith('workbox-') || k.includes('precache'))
+            .map((k) => caches.delete(k))
+        )
+      )
+      .catch(() => undefined)
+      .then(() => self.clients.claim())
+  );
 });
 
 self.addEventListener('push', (event) => {

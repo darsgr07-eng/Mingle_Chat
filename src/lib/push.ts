@@ -1,4 +1,4 @@
-import { getApiUrl } from './api';
+import { apiFetch } from './api';
 
 let swRegistrationPromise: Promise<ServiceWorkerRegistration | null> | null = null;
 
@@ -98,7 +98,7 @@ export async function subscribeAdminToBackgroundPush(idToken: string): Promise<{
   }
 
   try {
-    const keyRes = await fetch(getApiUrl('/api/push/vapid-public-key'));
+    const keyRes = await apiFetch('/api/push/vapid-public-key');
     if (!keyRes.ok) {
       throw new Error('Could not fetch push key from server.');
     }
@@ -115,7 +115,7 @@ export async function subscribeAdminToBackgroundPush(idToken: string): Promise<{
       });
     }
 
-    const saveRes = await fetch(getApiUrl('/api/push/subscribe'), {
+    const saveRes = await apiFetch('/api/push/subscribe', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -153,7 +153,7 @@ export async function unsubscribeAdminFromBackgroundPush(idToken: string): Promi
   if (!sub) return;
   const endpoint = sub.endpoint;
   await sub.unsubscribe().catch(() => false);
-  await fetch(getApiUrl('/api/push/unsubscribe'), {
+  await apiFetch('/api/push/unsubscribe', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -169,7 +169,7 @@ export async function sendTestPushNotification(idToken: string): Promise<{
   error?: string;
 }> {
   try {
-    const res = await fetch(getApiUrl('/api/push/test'), {
+    const res = await apiFetch('/api/push/test', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -205,7 +205,7 @@ export async function notifyServerOfBugReport(
   }
 ): Promise<void> {
   try {
-    await fetch(getApiUrl('/api/push/bug-report'), {
+    await apiFetch('/api/push/bug-report', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

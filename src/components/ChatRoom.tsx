@@ -66,7 +66,7 @@ import {
   getStudioAudio,
   saveStudioAudio,
 } from '../lib/audioStudio';
-import { getApiUrl } from '../lib/api';
+import { apiFetch } from '../lib/api';
 import type {
   CallType,
   ChatMessage,
@@ -489,7 +489,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         return null;
       }
 
-      const ttsRes = await fetch(getApiUrl('/api/assistant/tts'), {
+      const ttsRes = await apiFetch('/api/assistant/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

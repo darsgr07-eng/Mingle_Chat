@@ -52,7 +52,7 @@ import {
   sanitizePhoneLookupKey,
 } from './lib/firebase';
 import firebaseConfig from '../firebase-applet-config.json';
-import { getApiUrl } from './lib/api';
+import { apiFetch } from './lib/api';
 import {
   notifyServerOfBugReport,
   registerPushServiceWorker,
@@ -1423,7 +1423,7 @@ export default function App() {
       };
 
       if (effectiveMode === 'image') {
-        const res = await fetch(getApiUrl('/api/ai/image'), {
+        const res = await apiFetch('/api/ai/image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ prompt: payload.text }),
@@ -1452,7 +1452,7 @@ export default function App() {
       }
 
       if (effectiveMode === 'audio') {
-        const res = await fetch(getApiUrl('/api/ai/audio-compose'), {
+        const res = await apiFetch('/api/ai/audio-compose', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1543,7 +1543,7 @@ export default function App() {
             text: m.text.slice(0, 600),
           }));
 
-        const res = await fetch(getApiUrl('/api/ai/code-website'), {
+        const res = await apiFetch('/api/ai/code-website', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ prompt: payload.text, history: siteHistory }),
@@ -1585,7 +1585,7 @@ export default function App() {
           text: m.text,
         }));
 
-      const res = await fetch(getApiUrl('/api/assistant/chat'), {
+      const res = await apiFetch('/api/assistant/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

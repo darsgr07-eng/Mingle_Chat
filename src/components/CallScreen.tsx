@@ -14,7 +14,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
-import { getApiUrl } from '../lib/api';
+import { apiFetch } from '../lib/api';
 import { formatDuration, MINGLE_ASSISTANT_ID } from '../lib/seedData';
 import {
   ASSISTANT_VOICES,
@@ -424,7 +424,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
   }) => {
     setThinking(true);
     try {
-      const res = await fetch(getApiUrl('/api/assistant/chat'), {
+      const res = await apiFetch('/api/assistant/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -458,8 +458,12 @@ export const CallScreen: React.FC<CallScreenProps> = ({
         setSpeaking(true);
         speakAssistantText(aText, () => setSpeaking(false), preferredLanguage, assistantVoice);
       }
-    } catch {
-      setLiveAnswer('Network error while asking MingleWaveChat Assistant.');
+    } catch (err) {
+      setLiveAnswer(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Network error while asking MingleWaveChat Assistant.'
+      );
     } finally {
       setThinking(false);
     }

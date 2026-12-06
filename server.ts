@@ -868,26 +868,40 @@ async function sendOtpEmail(params: {
 async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
-  app.use(express.json({ limit: '15mb' }));
 
   app.use('/api', (req, res, next) => {
     const origin = req.headers.origin;
-    if (
-      origin &&
-      (/^https:\/\/[a-z0-9-]+\.github\.io$/i.test(origin) ||
-        /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin) ||
-        /^https:\/\/[a-z0-9-]+\.pages\.dev$/i.test(origin) ||
-        /^https:\/\/(www\.)?minglewavechat\.com$/i.test(origin))
-    ) {
+    const isAllowedOrigin =
+      Boolean(origin) &&
+      (origin === 'null' ||
+        /^https:\/\/[a-z0-9-]+\.github\.io$/i.test(origin!) ||
+        /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin!) ||
+        /^https:\/\/[a-z0-9-]+\.pages\.dev$/i.test(origin!) ||
+        /^https:\/\/[a-z0-9-]+\.netlify\.app$/i.test(origin!) ||
+        /^https:\/\/[a-z0-9-]+\.web\.app$/i.test(origin!) ||
+        /^https:\/\/[a-z0-9-]+\.firebaseapp\.com$/i.test(origin!) ||
+        /^https:\/\/[a-z0-9-]+\.run\.app$/i.test(origin!) ||
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin!) ||
+        /^(capacitor|ionic|app):\/\/localhost(:\d+)?$/i.test(origin!) ||
+        /^https:\/\/(www\.)?minglewavechat\.com$/i.test(origin!));
+
+    if (isAllowedOrigin && origin) {
       res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization, X-Requested-With'
+      );
+      res.setHeader('Access-Control-Max-Age', '86400');
     }
     if (req.method === 'OPTIONS') {
       return res.sendStatus(204);
     }
     return next();
   });
+
+  app.use(express.json({ limit: '15mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({

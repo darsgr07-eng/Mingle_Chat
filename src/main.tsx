@@ -3,6 +3,39 @@ import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import './index.css';
 
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  navigator.serviceWorker
+    .getRegistrations()
+    .then((registrations) => {
+      for (const reg of registrations) {
+        const scriptUrl =
+          reg.active?.scriptURL ||
+          reg.waiting?.scriptURL ||
+          reg.installing?.scriptURL ||
+          '';
+        if (scriptUrl.endsWith('/sw.js')) {
+          reg.update().catch(() => undefined);
+        } else {
+          reg.unregister().catch(() => undefined);
+        }
+      }
+    })
+    .catch(() => undefined);
+
+  if ('caches' in window) {
+    caches
+      .keys()
+      .then((keys) => {
+        for (const key of keys) {
+          if (key.startsWith('workbox-') || key.includes('precache')) {
+            caches.delete(key).catch(() => undefined);
+          }
+        }
+      })
+      .catch(() => undefined);
+  }
+}
+
 createRoot(document.getElementById('root')!).render(
   <ErrorBoundary>
     <App />

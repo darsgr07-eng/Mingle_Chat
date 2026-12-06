@@ -67,6 +67,11 @@ import {
   type PreferredLanguage,
 } from './lib/sound';
 import {
+  buildStudioAudioBlob,
+  encodeStudioAudioMeta,
+  saveStudioAudio,
+} from './lib/audioStudio';
+import {
   ensureMingleAssistantWorkspace,
   getResolvedChatTitle,
   isFakeDemoChat,
@@ -137,7 +142,13 @@ export default function App() {
   const [preferredLanguage, setPreferredLanguage] = useState<PreferredLanguage>(() => {
     try {
       const saved = localStorage.getItem('mingle_lang');
-      if (saved === 'urdu' || saved === 'hindi' || saved === 'english' || saved === 'auto') {
+      if (
+        saved === 'kashmiri' ||
+        saved === 'urdu' ||
+        saved === 'hindi' ||
+        saved === 'english' ||
+        saved === 'auto'
+      ) {
         return saved;
       }
     } catch {
@@ -1210,6 +1221,8 @@ export default function App() {
       mediaUrl?: string;
       audioDurationSec?: number;
       replyTo?: ChatMessage | null;
+      aiMode?: 'chat' | 'image' | 'audio' | 'website';
+      audioOptions?: { style: string; withMusic: boolean; targetDurationSec?: number };
     }
   ) => {
     if (!account) return;
@@ -1286,8 +1299,266 @@ export default function App() {
       return;
     }
 
+    // Resolve explicit or natural-language AI studio mode
+    let effectiveMode: 'chat' | 'image' | 'audio' | 'website' =
+      payload.aiMode || 'chat';
+    let inferredStyle = payload.audioOptions?.style || 'Naat';
+    let inferredWithMusic =
+      payload.audioOptions?.withMusic !== undefined
+        ? payload.audioOptions.withMusic
+        : true;
+    let inferredDurationSec = payload.audioOptions?.targetDurationSec || 30;
+
+    if (!isAudioQuestion && !payload.mediaUrl) {
+      const q = payload.text.trim();
+      if (/\b(2\s*min(ute)?s?|two\s*min(ute)?s?|do\s*minute|120\s*sec|full\s*length|long\s*(song|naat|nasheed|music|audio))\b/i.test(q)) {
+        inferredDurationSec = 120;
+      }
+
+      if (effectiveMode === 'chat') {
+        if (
+          /\b(build|create|make|design|write|generate|banao|likho|code)\b.*\b(website|web\s*page|landing\s*page|html|portfolio|site|web\s*app)\b/i.test(
+            q
+          )
+        ) {
+          effectiveMode = 'website';
+        } else if (
+          /\b(naat|nasheed|hamd|kalam|tarana|song|gaana|ai\s*music|instrumental|bg\s*music|melody|beat|tune)\b/i.test(
+            q
+          ) &&
+          /\b(sing|recite|compose|create|make|generate|banao|sunao|padho|write|with\s*music|without\s*music|bina\s*music|bg\s*music|audio|music|2\s*min)\b/i.test(
+            q
+          )
+        ) {
+          effectiveMode = 'audio';
+          if (/\b(ai\s*music|instrumental|beat|tune|bgm|only\s*music)\b/i.test(q) && !/\b(naat|nasheed|hamd|song|gaana|kalam)\b/i.test(q)) {
+            inferredStyle = 'AI Music';
+            inferredWithMusic = true;
+          } else if (/kashmiri|koshur/i.test(q)) inferredStyle = 'Kashmiri Kalam';
+          else if (/nasheed/i.test(q)) inferredStyle = 'Nasheed';
+          else if (/song|gaana|tarana/i.test(q)) inferredStyle = 'Song';
+          else if (/naat|hamd/i.test(q)) inferredStyle = 'Naat';
+
+          if (inferredStyle === 'AI Music') {
+            inferredWithMusic = true;
+          } else if (
+            /without\s*music|no\s*music|bina\s*music|vocal\s*only|a\s*cappella/i.test(q)
+          ) {
+            inferredWithMusic = false;
+          } else if (
+            /with\s*music|background\s*music|bg\s*music|music\s*ke\s*saath/i.test(q)
+          ) {
+            inferredWithMusic = true;
+          } else {
+            inferredWithMusic = !/naat|nasheed|hamd/i.test(inferredStyle);
+          }
+        } else if (
+          /\b(generate|create|draw|make|paint|design|banao)\b.*\b(image|picture|photo|art|artwork|wallpaper|illustration|logo|tasveer|graphics|4k|hd)\b/i.test(
+            q
+          )
+        ) {
+          effectiveMode = 'image';
+        }
+      }
+    }
+
     setTypingChatIds((prev) => ({ ...prev, [targetChat.chatId]: true }));
     try {
+      const writeAssistantReply = async (replyFields: {
+        replyId?: string;
+        type: ChatMessage['type'];
+        text: string;
+        mediaUrl?: string;
+        audioDurationSec?: number;
+        lastPreview: string;
+      }) => {
+        const replyId = replyFields.replyId || generateId('msg');
+        const replyNow = Date.now();
+        await setDoc(doc(db, 'chats', targetChat.chatId, 'messages', replyId), {
+          messageId: replyId,
+          chatId: targetChat.chatId,
+          senderId: MINGLE_ASSISTANT_ID,
+          senderName: MINGLE_ASSISTANT_NAME,
+          participantIds: targetChat.participantIds,
+          type: replyFields.type,
+          text: replyFields.text.slice(0, 3800),
+          mediaUrl: (replyFields.mediaUrl || '').slice(0, 199000),
+          audioDurationSec: Math.min(
+            600,
+            Math.max(0, Math.round(replyFields.audioDurationSec || 0))
+          ),
+          replyToId: '',
+          replyToSender: '',
+          replyToText: '',
+          reactionEmoji: '',
+          starredBy: [],
+          deletedFor: [],
+          isDeletedForEveryone: false,
+          status: 'read',
+          createdAtMs: replyNow,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        await updateDoc(doc(db, 'chats', targetChat.chatId), {
+          lastMessageText: replyFields.lastPreview.slice(0, 450),
+          lastMessageSenderId: MINGLE_ASSISTANT_ID,
+          lastMessageStatus: 'read',
+          lastMessageAtMs: replyNow,
+          updatedAt: serverTimestamp(),
+        });
+
+        playReceivePop(account.notificationsEnabled);
+      };
+
+      if (effectiveMode === 'image') {
+        const res = await fetch(getApiUrl('/api/ai/image'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt: payload.text }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          title?: string;
+          caption?: string;
+          imageUrl?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.imageUrl) {
+          throw new Error(data.error || `Image studio error (${res.status})`);
+        }
+        const caption = data.title
+          ? `${data.title}\n${data.caption || ''}`.trim()
+          : data.caption || payload.text;
+        await writeAssistantReply({
+          type: 'image',
+          text: caption,
+          mediaUrl: data.imageUrl,
+          lastPreview: `🎨 ${data.title || 'AI Image created'}`,
+        });
+        return;
+      }
+
+      if (effectiveMode === 'audio') {
+        const res = await fetch(getApiUrl('/api/ai/audio-compose'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            topic: payload.text,
+            style: inferredStyle,
+            withMusic: inferredWithMusic,
+            preferredLanguage,
+            voiceType: assistantVoice,
+            targetDurationSec: inferredDurationSec,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          title?: string;
+          lyrics?: string;
+          arrangement?: string;
+          audioBase64?: string;
+          mimeType?: string;
+          voiceType?: string;
+          withMusic?: boolean;
+          style?: string;
+          targetDurationSec?: number;
+          keyScale?: string;
+          tempoBpm?: number;
+          error?: string;
+        };
+        if (!res.ok || !data.lyrics) {
+          throw new Error(data.error || `Audio studio error (${res.status})`);
+        }
+
+        const replyId = generateId('msg');
+        const resolvedStyle = data.style || inferredStyle;
+        const isInstrumentalTrack = !data.audioBase64 && (Boolean(data.withMusic) || /^ai\s*music$/i.test(resolvedStyle));
+        let durationSec = data.targetDurationSec || inferredDurationSec;
+
+        if (data.audioBase64 || isInstrumentalTrack) {
+          const studioResult = await buildStudioAudioBlob({
+            vocalBase64: data.audioBase64 || '',
+            mimeType: data.mimeType || 'audio/wav',
+            withMusic: Boolean(data.withMusic),
+            style: resolvedStyle,
+            targetDurationSec: data.targetDurationSec || inferredDurationSec,
+            keyScale: data.keyScale,
+            tempoBpm: data.tempoBpm,
+          });
+          durationSec = studioResult.durationSec;
+          await saveStudioAudio(replyId, studioResult.blob);
+        }
+
+        const title = (data.title || `${resolvedStyle} Creation`).trim();
+        const lyrics = (data.lyrics || '').trim();
+        const metaUrl = encodeStudioAudioMeta({
+          title,
+          style: resolvedStyle,
+          withMusic: Boolean(data.withMusic),
+          voiceType: data.voiceType || assistantVoice,
+          lyrics: lyrics.slice(0, 1200),
+          durationSec,
+          targetDurationSec: data.targetDurationSec || inferredDurationSec,
+          keyScale: data.keyScale,
+          tempoBpm: data.tempoBpm,
+          isInstrumental: isInstrumentalTrack,
+        });
+
+        await writeAssistantReply({
+          replyId,
+          type: 'audio',
+          text: `${title}\n\n${lyrics}`,
+          mediaUrl: metaUrl,
+          audioDurationSec: durationSec,
+          lastPreview: `🎵 ${title} (${isInstrumentalTrack ? 'AI Music' : data.withMusic ? 'With Music' : 'Vocal Only'})`,
+        });
+        return;
+      }
+
+      if (effectiveMode === 'website') {
+        const siteHistory = (messagesByChat[targetChat.chatId] || [])
+          .filter((m) => !m.isDeletedForEveryone && m.text)
+          .slice(-6)
+          .map((m) => ({
+            role: (m.senderId === account.uid ? 'user' : 'assistant') as 'user' | 'assistant',
+            text: m.text.slice(0, 600),
+          }));
+
+        const res = await fetch(getApiUrl('/api/ai/code-website'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt: payload.text, history: siteHistory }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          title?: string;
+          description?: string;
+          htmlCode?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.htmlCode) {
+          throw new Error(data.error || `Website builder error (${res.status})`);
+        }
+
+        let htmlDataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(data.htmlCode)}`;
+        if (htmlDataUrl.length > 199000) {
+          htmlDataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(data.htmlCode.slice(0, 62000))}`;
+        }
+
+        const siteTitle = (data.title || 'Custom AI Website').trim();
+        const siteDesc = (
+          data.description || 'Responsive standalone HTML & Tailwind CSS site.'
+        ).trim();
+        await writeAssistantReply({
+          type: 'document',
+          text: `${siteTitle}\n${siteDesc}`,
+          mediaUrl: htmlDataUrl,
+          lastPreview: `🌐 ${siteTitle}`,
+        });
+        return;
+      }
+
       const history = (messagesByChat[targetChat.chatId] || [])
         .filter((m) => !m.isDeletedForEveryone && m.text)
         .slice(-10)
@@ -1329,40 +1600,11 @@ export default function App() {
           ? `Heard: "${data.transcript}"\n\n${replyText}`
           : replyText;
 
-      const replyId = generateId('msg');
-      const replyNow = Date.now();
-      await setDoc(doc(db, 'chats', targetChat.chatId, 'messages', replyId), {
-        messageId: replyId,
-        chatId: targetChat.chatId,
-        senderId: MINGLE_ASSISTANT_ID,
-        senderName: MINGLE_ASSISTANT_NAME,
-        participantIds: targetChat.participantIds,
+      await writeAssistantReply({
         type: 'text',
-        text: finalReply.slice(0, 3800),
-        mediaUrl: '',
-        audioDurationSec: 0,
-        replyToId: '',
-        replyToSender: '',
-        replyToText: '',
-        reactionEmoji: '',
-        starredBy: [],
-        deletedFor: [],
-        isDeletedForEveryone: false,
-        status: 'read',
-        createdAtMs: replyNow,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+        text: finalReply,
+        lastPreview: replyText,
       });
-
-      await updateDoc(doc(db, 'chats', targetChat.chatId), {
-        lastMessageText: replyText.slice(0, 450),
-        lastMessageSenderId: MINGLE_ASSISTANT_ID,
-        lastMessageStatus: 'read',
-        lastMessageAtMs: replyNow,
-        updatedAt: serverTimestamp(),
-      });
-
-      playReceivePop(account.notificationsEnabled);
 
       if (res.ok && (autoSpeak || isAudioQuestion)) {
         speakAssistantText(replyText, undefined, preferredLanguage, assistantVoice);

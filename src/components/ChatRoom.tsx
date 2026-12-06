@@ -5,14 +5,21 @@ import {
   Camera,
   Check,
   CheckCheck,
+  Code2,
   Copy,
+  Download,
+  Eye,
   FileText,
+  Globe,
   Image as ImageIcon,
   Info,
+  Loader2,
   Lock,
   MapPin,
+  MessageCircle,
   Mic,
   MoreVertical,
+  Music,
   Paperclip,
   Pause,
   Pencil,
@@ -22,6 +29,7 @@ import {
   Search,
   Send,
   Smile,
+  Sparkles,
   Square,
   Star,
   Timer,
@@ -45,11 +53,20 @@ import {
 } from '../lib/seedData';
 import {
   ASSISTANT_VOICES,
+  getAssistantVoiceOption,
   speakAssistantText,
   stopActiveSpeech,
   type AssistantVoiceId,
   type PreferredLanguage,
 } from '../lib/sound';
+import {
+  buildStudioAudioBlob,
+  decodeStudioAudioMeta,
+  exportImageDataUrlAsPng,
+  getStudioAudio,
+  saveStudioAudio,
+} from '../lib/audioStudio';
+import { getApiUrl } from '../lib/api';
 import type {
   CallType,
   ChatMessage,
@@ -57,6 +74,8 @@ import type {
   DisappearingMode,
   UserAccount,
 } from '../types/whatsapp';
+
+export type AssistantStudioMode = 'chat' | 'image' | 'audio' | 'website';
 
 interface ChatRoomProps {
   currentUser: UserAccount;
@@ -76,6 +95,8 @@ interface ChatRoomProps {
     mediaUrl?: string;
     audioDurationSec?: number;
     replyTo?: ChatMessage | null;
+    aiMode?: AssistantStudioMode;
+    audioOptions?: { style: string; withMusic: boolean; targetDurationSec?: number };
   }) => Promise<void>;
   onStartCall: (callType: CallType) => void;
   onEditMessage: (msg: ChatMessage, newText: string) => Promise<void>;
@@ -127,15 +148,29 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [activeMsgId, setActiveMsgId] = useState<string | null>(null);
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
+  const [loadingAudioId, setLoadingAudioId] = useState<string | null>(null);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const [recordingSec, setRecordingSec] = useState<number | null>(null);
   const [micWarning, setMicWarning] = useState<string | null>(null);
+
+  // AI Studio controls (Image, Audio Naat/Song, Website Builder)
+  const [aiMode, setAiMode] = useState<AssistantStudioMode>('chat');
+  const [audioStyle, setAudioStyle] = useState<
+    'Naat' | 'Nasheed' | 'Song' | 'AI Music' | 'Kashmiri Kalam' | 'Urdu Poetry'
+  >('Naat');
+  const [audioWithMusic, setAudioWithMusic] = useState<boolean>(true);
+  const [audioDurationTarget, setAudioDurationTarget] = useState<30 | 120>(30);
+  const [expandedLyricsIds, setExpandedLyricsIds] = useState<Record<string, boolean>>({});
+  const [expandedCodeIds, setExpandedCodeIds] = useState<Record<string, boolean>>({});
+  const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
+  const [previewSite, setPreviewSite] = useState<{ title: string; html: string } | null>(null);
 
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<number | null>(null);
   const audioElemRef = useRef<HTMLAudioElement | null>(null);
+  const audioObjectUrlRef = useRef<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -292,6 +327,16 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
       type: 'text',
       text: trimmed,
       replyTo: r,
+      ...(isAssistantChat
+        ? {
+            aiMode,
+            audioOptions: {
+              style: audioStyle,
+              withMusic: audioStyle === 'AI Music' ? true : audioWithMusic,
+              targetDurationSec: audioDurationTarget,
+            },
+          }
+        : {}),
     });
   };
 
@@ -418,7 +463,80 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
     setReplyTo(null);
   };
 
-  const togglePlayAudio = (msg: ChatMessage) => {
+  const resolveOrSynthesizeStudioBlob = async (
+    msg: ChatMessage
+  ): Promise<Blob | null> => {
+    const meta = decodeStudioAudioMeta(msg.mediaUrl || '');
+    if (!meta) return null;
+    let blob = await getStudioAudio(msg.messageId);
+    if (blob) return blob;
+    try {
+      if (meta.isInstrumental || /^ai\s*music$/i.test(meta.style)) {
+        const built = await buildStudioAudioBlob({
+          vocalBase64: '',
+          withMusic: true,
+          style: meta.style,
+          targetDurationSec: meta.targetDurationSec || meta.durationSec || 120,
+          keyScale: meta.keyScale,
+          tempoBpm: meta.tempoBpm,
+        });
+        await saveStudioAudio(msg.messageId, built.blob);
+        return built.blob;
+      }
+
+      const ttsRes = await fetch(getApiUrl('/api/assistant/tts'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: meta.lyrics,
+          voiceType: meta.voiceType || assistantVoice,
+        }),
+      });
+      const ttsData = (await ttsRes.json().catch(() => ({}))) as {
+        audioBase64?: string;
+        mimeType?: string;
+      };
+      if (ttsData.audioBase64) {
+        const built = await buildStudioAudioBlob({
+          vocalBase64: ttsData.audioBase64,
+          mimeType: ttsData.mimeType || 'audio/wav',
+          withMusic: meta.withMusic,
+          style: meta.style,
+          targetDurationSec: meta.targetDurationSec || meta.durationSec,
+          keyScale: meta.keyScale,
+          tempoBpm: meta.tempoBpm,
+        });
+        await saveStudioAudio(msg.messageId, built.blob);
+        return built.blob;
+      }
+    } catch {
+      // Fallback handled by caller
+    }
+    return null;
+  };
+
+  const handleDownloadStudioAudio = async (msg: ChatMessage) => {
+    const meta = decodeStudioAudioMeta(msg.mediaUrl || '');
+    setLoadingAudioId(msg.messageId);
+    try {
+      const blob = await resolveOrSynthesizeStudioBlob(msg);
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const safeName = (meta?.title || 'mingle-studio-audio')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .slice(0, 40);
+      a.download = `${safeName || 'mingle-audio'}.wav`;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 2500);
+    } finally {
+      setLoadingAudioId((cur) => (cur === msg.messageId ? null : cur));
+    }
+  };
+
+  const togglePlayAudio = async (msg: ChatMessage) => {
     if (playingAudioId === msg.messageId) {
       audioElemRef.current?.pause();
       setPlayingAudioId(null);
@@ -427,6 +545,42 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
 
     if (audioElemRef.current) {
       audioElemRef.current.pause();
+    }
+    if (audioObjectUrlRef.current) {
+      URL.revokeObjectURL(audioObjectUrlRef.current);
+      audioObjectUrlRef.current = null;
+    }
+
+    const studioMeta = decodeStudioAudioMeta(msg.mediaUrl || '');
+    if (studioMeta) {
+      setLoadingAudioId(msg.messageId);
+      try {
+        const blob = await resolveOrSynthesizeStudioBlob(msg);
+        if (blob) {
+          const objectUrl = URL.createObjectURL(blob);
+          audioObjectUrlRef.current = objectUrl;
+          const audio = new Audio(objectUrl);
+          audioElemRef.current = audio;
+          setPlayingAudioId(msg.messageId);
+          audio.onended = () => setPlayingAudioId(null);
+          await audio.play().catch(() => {
+            setPlayingAudioId(null);
+          });
+          return;
+        }
+      } finally {
+        setLoadingAudioId((cur) => (cur === msg.messageId ? null : cur));
+      }
+
+      // Fallback speech if offline WAV failed
+      setPlayingAudioId(msg.messageId);
+      speakAssistantText(
+        studioMeta.lyrics,
+        () => setPlayingAudioId((cur) => (cur === msg.messageId ? null : cur)),
+        preferredLanguage,
+        (studioMeta.voiceType as AssistantVoiceId) || assistantVoice
+      );
+      return;
     }
 
     setPlayingAudioId(msg.messageId);
@@ -654,6 +808,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
             {(
               [
                 { id: 'auto', label: 'Auto' },
+                { id: 'kashmiri', label: 'کٲشُر / Kashmiri' },
                 { id: 'urdu', label: 'اردو / Urdu' },
                 { id: 'hindi', label: 'हिन्दी / Hindi' },
                 { id: 'english', label: 'English' },
@@ -680,7 +835,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
               aria-label="Assistant voice type"
               value={assistantVoice}
               onChange={(e) => onChangeVoice(e.target.value as AssistantVoiceId)}
-              className="bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-xs font-medium rounded-full px-2.5 py-1 border border-black/10 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-[#00A884] cursor-pointer"
+              className="bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-xs font-medium rounded-full px-2.5 py-1 border border-black/10 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-[#00A884] cursor-pointer max-w-[175px]"
             >
               {ASSISTANT_VOICES.map((voice) => (
                 <option key={voice.id} value={voice.id}>
@@ -792,7 +947,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                 ) : (
                   <>
                     {msg.type === 'image' && msg.mediaUrl && (
-                      <div className="mb-1.5 -mx-1 -mt-0.5">
+                      <div className="mb-1.5 -mx-1 -mt-0.5 space-y-1.5">
                         <img
                           src={msg.mediaUrl}
                           alt={msg.text || 'Shared photo'}
@@ -801,57 +956,288 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                             e.stopPropagation();
                             onViewImage(msg.mediaUrl, msg.text);
                           }}
-                          className="rounded-xl max-h-72 w-full object-cover bg-black/10"
+                          className="rounded-xl max-h-80 w-full object-cover bg-black/10"
                         />
+                        {isAssistant && msg.mediaUrl.startsWith('data:image/') && (
+                          <div className="px-1 flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                exportImageDataUrlAsPng(
+                                  msg.mediaUrl,
+                                  `mingle-ai-${msg.messageId.slice(-6)}.png`
+                                );
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/5 dark:bg-white/10 hover:bg-[#00A884]/15 text-[11px] font-semibold text-[#008069] dark:text-[#25D366] cursor-pointer"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>Download PNG</span>
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
 
-                    {msg.type === 'audio' && (
-                      <div className="flex items-center gap-2.5 py-1 pr-2 min-w-[210px]">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            togglePlayAudio(msg);
-                          }}
-                          className="w-9 h-9 rounded-full bg-[#00A884] text-white flex items-center justify-center shrink-0 cursor-pointer"
-                          aria-label={isPlaying ? 'Pause voice note' : 'Play voice note'}
-                        >
-                          {isPlaying ? (
-                            <Pause className="w-4 h-4 fill-white" />
-                          ) : (
-                            <Play className="w-4 h-4 fill-white ml-0.5" />
-                          )}
-                        </button>
-                        <div className="flex-1 space-y-1">
-                          <div className="flex items-center gap-0.5 h-5">
-                            {[35, 70, 45, 90, 60, 80, 40, 75, 50, 85, 65, 45, 70, 40].map(
-                              (h, idx) => (
-                                <span
-                                  key={idx}
-                                  style={{ height: `${h}%` }}
-                                  className={`w-1 rounded-full transition-colors ${
-                                    isPlaying ? 'bg-[#00A884]' : 'bg-[#8696A0]/60'
-                                  }`}
-                                />
-                              )
+                    {msg.type === 'audio' && (() => {
+                      const studioMeta = decodeStudioAudioMeta(msg.mediaUrl || '');
+                      if (studioMeta) {
+                        const voiceLabel = getAssistantVoiceOption(
+                          (studioMeta.voiceType as AssistantVoiceId) || assistantVoice
+                        ).label;
+                        const lyricsExpanded = Boolean(expandedLyricsIds[msg.messageId]);
+                        const isBusyLoading = loadingAudioId === msg.messageId;
+                        return (
+                          <div className="space-y-2 py-0.5 min-w-[240px] max-w-sm">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="text-[13px] font-bold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                                  {studioMeta.title}
+                                </div>
+                                <div className="text-[11px] text-[#008069] dark:text-[#25D366] font-medium truncate">
+                                  {studioMeta.style} ·{' '}
+                                  {studioMeta.isInstrumental
+                                    ? 'AI Stereo Instrumental'
+                                    : studioMeta.withMusic
+                                      ? 'With Background Music'
+                                      : 'Without Music (Vocal Only)'}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2.5 p-2 rounded-xl bg-black/5 dark:bg-black/25">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  togglePlayAudio(msg);
+                                }}
+                                disabled={isBusyLoading}
+                                className="w-10 h-10 rounded-full bg-[#00A884] text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-70"
+                                aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
+                              >
+                                {isBusyLoading ? (
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : isPlaying ? (
+                                  <Pause className="w-4 h-4 fill-white" />
+                                ) : (
+                                  <Play className="w-4 h-4 fill-white ml-0.5" />
+                                )}
+                              </button>
+                              <div className="flex-1 min-w-0 space-y-1">
+                                <div className="flex items-center gap-0.5 h-5">
+                                  {[35, 70, 50, 92, 65, 85, 45, 78, 55, 88, 62, 48, 74, 42, 68, 50].map(
+                                    (h, idx) => (
+                                      <span
+                                        key={idx}
+                                        style={{ height: `${h}%` }}
+                                        className={`w-1 rounded-full transition-colors ${
+                                          isPlaying ? 'bg-[#00A884]' : 'bg-[#8696A0]/60'
+                                        }`}
+                                      />
+                                    )
+                                  )}
+                                </div>
+                                <div className="flex items-center justify-between text-[10.5px] text-[#667781] dark:text-[#8696A0] tabular-nums">
+                                  <span>{formatDuration(studioMeta.durationSec || msg.audioDurationSec || 12)}</span>
+                                  <span className="truncate max-w-[130px]">{voiceLabel}</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setExpandedLyricsIds((prev) => ({
+                                    ...prev,
+                                    [msg.messageId]: !prev[msg.messageId],
+                                  }));
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-black/5 dark:bg-white/10 hover:bg-black/10 text-[11px] font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
+                              >
+                                {lyricsExpanded ? 'Hide Lyrics' : 'Show Lyrics'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDownloadStudioAudio(msg);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#00A884]/15 hover:bg-[#00A884]/25 text-[11px] font-semibold text-[#008069] dark:text-[#25D366] cursor-pointer"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>Download WAV</span>
+                              </button>
+                            </div>
+
+                            {lyricsExpanded && studioMeta.lyrics && (
+                              <div
+                                dir="auto"
+                                className="p-2.5 rounded-xl bg-black/[0.04] dark:bg-black/25 text-xs leading-relaxed whitespace-pre-wrap text-[#111B21] dark:text-[#E9EDEF]"
+                              >
+                                {studioMeta.lyrics}
+                              </div>
                             )}
                           </div>
-                          <div className="text-[11px] text-[#667781] dark:text-[#8696A0] tabular-nums">
-                            {formatDuration(msg.audioDurationSec || 1)}
+                        );
+                      }
+
+                      return (
+                        <div className="flex items-center gap-2.5 py-1 pr-2 min-w-[210px]">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              togglePlayAudio(msg);
+                            }}
+                            className="w-9 h-9 rounded-full bg-[#00A884] text-white flex items-center justify-center shrink-0 cursor-pointer"
+                            aria-label={isPlaying ? 'Pause voice note' : 'Play voice note'}
+                          >
+                            {isPlaying ? (
+                              <Pause className="w-4 h-4 fill-white" />
+                            ) : (
+                              <Play className="w-4 h-4 fill-white ml-0.5" />
+                            )}
+                          </button>
+                          <div className="flex-1 space-y-1">
+                            <div className="flex items-center gap-0.5 h-5">
+                              {[35, 70, 45, 90, 60, 80, 40, 75, 50, 85, 65, 45, 70, 40].map(
+                                (h, idx) => (
+                                  <span
+                                    key={idx}
+                                    style={{ height: `${h}%` }}
+                                    className={`w-1 rounded-full transition-colors ${
+                                      isPlaying ? 'bg-[#00A884]' : 'bg-[#8696A0]/60'
+                                    }`}
+                                  />
+                                )
+                              )}
+                            </div>
+                            <div className="text-[11px] text-[#667781] dark:text-[#8696A0] tabular-nums">
+                              {formatDuration(msg.audioDurationSec || 1)}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    )}
+                      );
+                    })()}
 
-                    {msg.type === 'document' && (
-                      <div className="flex items-center gap-2.5 p-2 rounded-xl bg-black/5 dark:bg-black/20 mb-1">
-                        <FileText className="w-6 h-6 text-[#00A884] shrink-0" />
-                        <span className="text-xs font-medium break-all">
-                          {msg.text}
-                        </span>
-                      </div>
-                    )}
+                    {msg.type === 'document' && (() => {
+                      if (msg.mediaUrl?.startsWith('data:text/html')) {
+                        let decodedHtml = '';
+                        try {
+                          decodedHtml = decodeURIComponent(
+                            msg.mediaUrl.replace(/^data:text\/html[^,]*,/, '')
+                          );
+                        } catch {
+                          decodedHtml = '';
+                        }
+                        const [siteTitle, ...descParts] = (msg.text || 'AI Website').split('\n');
+                        const siteDesc = descParts.join(' ').trim();
+                        const showCode = Boolean(expandedCodeIds[msg.messageId]);
+                        const copied = copiedCodeId === msg.messageId;
+
+                        return (
+                          <div className="space-y-2.5 min-w-[240px] max-w-md py-0.5">
+                            <div className="flex items-start gap-2.5 p-2.5 rounded-xl bg-black/5 dark:bg-black/25">
+                              <div className="w-9 h-9 rounded-lg bg-[#00A884] text-white flex items-center justify-center shrink-0">
+                                <Globe className="w-5 h-5" />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[13px] font-bold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                                  {siteTitle || 'AI Generated Website'}
+                                </div>
+                                {siteDesc && (
+                                  <div className="text-[11.5px] text-[#54656F] dark:text-[#AEBAC1] leading-snug mt-0.5">
+                                    {siteDesc}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPreviewSite({
+                                    title: siteTitle || 'AI Website Preview',
+                                    html: decodedHtml,
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00A884] hover:bg-[#008F72] text-white text-xs font-semibold cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>Live Preview</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  navigator.clipboard?.writeText(decodedHtml);
+                                  setCopiedCodeId(msg.messageId);
+                                  window.setTimeout(() => setCopiedCodeId(null), 2000);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-black/5 dark:bg-white/10 text-[11.5px] font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
+                              >
+                                {copied ? <Check className="w-3.5 h-3.5 text-[#00A884]" /> : <Copy className="w-3.5 h-3.5" />}
+                                <span>{copied ? 'Copied' : 'Copy Code'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const blob = new Blob([decodedHtml], { type: 'text/html' });
+                                  const url = URL.createObjectURL(blob);
+                                  const a = document.createElement('a');
+                                  a.href = url;
+                                  a.download = 'mingle-ai-website.html';
+                                  a.click();
+                                  window.setTimeout(() => URL.revokeObjectURL(url), 2500);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-black/5 dark:bg-white/10 text-[11.5px] font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                <span>HTML</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setExpandedCodeIds((prev) => ({
+                                    ...prev,
+                                    [msg.messageId]: !prev[msg.messageId],
+                                  }));
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-black/5 dark:bg-white/10 text-[11.5px] font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
+                              >
+                                <Code2 className="w-3.5 h-3.5" />
+                                <span>{showCode ? 'Hide Code' : 'View Code'}</span>
+                              </button>
+                            </div>
+
+                            {showCode && (
+                              <pre
+                                onClick={(e) => e.stopPropagation()}
+                                className="max-h-56 overflow-auto p-2.5 rounded-xl bg-[#0F172A] text-[#E2E8F0] text-[11px] leading-relaxed font-mono select-text"
+                              >
+                                <code>{decodedHtml}</code>
+                              </pre>
+                            )}
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div className="flex items-center gap-2.5 p-2 rounded-xl bg-black/5 dark:bg-black/20 mb-1">
+                          <FileText className="w-6 h-6 text-[#00A884] shrink-0" />
+                          <span className="text-xs font-medium break-all">
+                            {msg.text}
+                          </span>
+                        </div>
+                      );
+                    })()}
 
                     {msg.type === 'location' && (
                       <div className="flex items-center gap-2.5 p-2 rounded-xl bg-black/5 dark:bg-black/20 mb-1">
@@ -1192,6 +1578,126 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         </div>
       )}
 
+      {/* AI Studio Mode Controls (Assistant Only) */}
+      {isAssistantChat && !editingMsg && recordingSec === null && (
+        <div className="px-2.5 py-1.5 bg-[#F0F2F5] dark:bg-[#202C33] border-t border-black/5 dark:border-white/10 space-y-1.5 z-20 shrink-0">
+          <div className="flex items-center gap-1.5 overflow-x-auto">
+            {(
+              [
+                { id: 'chat', label: 'Chat', icon: MessageCircle },
+                { id: 'image', label: 'Create Image', icon: Sparkles },
+                { id: 'audio', label: 'Music / Naat', icon: Music },
+                { id: 'website', label: 'Build Website', icon: Code2 },
+              ] as const
+            ).map((mode) => {
+              const Icon = mode.icon;
+              const active = aiMode === mode.id;
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => {
+                    setAiMode(mode.id);
+                    composerInputRef.current?.focus();
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#00A884] text-white'
+                      : 'bg-white dark:bg-[#2A3942] text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{mode.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {aiMode === 'audio' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
+              <div className="flex items-center gap-1 overflow-x-auto">
+                {(
+                  ['Naat', 'Nasheed', 'Song', 'AI Music', 'Kashmiri Kalam', 'Urdu Poetry'] as const
+                ).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => {
+                      setAudioStyle(st);
+                      if (st === 'Naat' || st === 'Nasheed') {
+                        setAudioWithMusic(false);
+                      } else if (st === 'Song' || st === 'AI Music') {
+                        setAudioWithMusic(true);
+                      }
+                    }}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                      audioStyle === st
+                        ? 'bg-[#008069] text-white'
+                        : 'bg-white/80 dark:bg-[#2A3942] text-[#54656F] dark:text-[#AEBAC1]'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-0.5 bg-white dark:bg-[#2A3942] p-0.5 rounded-lg border border-black/10 dark:border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setAudioDurationTarget(30)}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer ${
+                      audioDurationTarget === 30
+                        ? 'bg-[#008069] text-white'
+                        : 'text-[#54656F] dark:text-[#AEBAC1]'
+                    }`}
+                  >
+                    30s
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAudioDurationTarget(120)}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer ${
+                      audioDurationTarget === 120
+                        ? 'bg-[#008069] text-white'
+                        : 'text-[#54656F] dark:text-[#AEBAC1]'
+                    }`}
+                  >
+                    2 Min
+                  </button>
+                </div>
+
+                {audioStyle !== 'AI Music' && (
+                  <div className="flex items-center gap-0.5 bg-white dark:bg-[#2A3942] p-0.5 rounded-lg border border-black/10 dark:border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => setAudioWithMusic(true)}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer ${
+                        audioWithMusic
+                          ? 'bg-[#00A884] text-white'
+                          : 'text-[#54656F] dark:text-[#AEBAC1]'
+                      }`}
+                    >
+                      With Music
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAudioWithMusic(false)}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer ${
+                        !audioWithMusic
+                          ? 'bg-[#00A884] text-white'
+                          : 'text-[#54656F] dark:text-[#AEBAC1]'
+                      }`}
+                    >
+                      Without Music
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Composer Bar */}
       {recordingSec !== null ? (
         <div className="px-3 py-2 bg-[#F0F2F5] dark:bg-[#202C33] border-t border-black/10 dark:border-white/10 flex items-center justify-between gap-3 z-20">
@@ -1254,7 +1760,13 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                 editingMsg
                   ? 'Edit message (Esc to cancel)...'
                   : isAssistantChat
-                    ? 'Ask in Urdu, Hindi, or English...'
+                    ? aiMode === 'image'
+                      ? 'Describe the image to generate...'
+                      : aiMode === 'audio'
+                        ? `${audioStyle === 'AI Music' ? 'Mood/genre for AI Music' : `Topic for ${audioStyle}`} (${audioDurationTarget === 120 ? '2 Min' : '30s'}${audioStyle === 'AI Music' ? '' : audioWithMusic ? ', With Music' : ', Vocal Only'})...`
+                        : aiMode === 'website'
+                          ? 'Describe the website you want coded...'
+                          : 'Ask in Kashmiri, Urdu, Hindi, or English...'
                     : 'Message'
               }
               className="flex-1 min-w-0 max-h-28 px-2 py-2 bg-transparent text-base sm:text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none resize-none leading-5"
@@ -1302,6 +1814,54 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
               <Mic className="w-5 h-5" />
             </button>
           )}
+        </div>
+      )}
+
+      {/* Live Website Preview Modal */}
+      {previewSite && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex flex-col p-3 sm:p-6">
+          <div className="bg-white dark:bg-[#111B21] rounded-2xl overflow-hidden flex flex-col flex-1 max-w-5xl w-full mx-auto border border-white/10 shadow-2xl">
+            <div className="px-4 py-3 bg-[#F0F2F5] dark:bg-[#202C33] border-b border-black/10 dark:border-white/10 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <Globe className="w-4 h-4 text-[#00A884] shrink-0" />
+                <span className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                  {previewSite.title}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const blob = new Blob([previewSite.html], { type: 'text/html' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'mingle-ai-website.html';
+                    a.click();
+                    window.setTimeout(() => URL.revokeObjectURL(url), 2500);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#00A884] text-white text-xs font-semibold cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download HTML</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewSite(null)}
+                  className="p-2 rounded-lg text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+                  aria-label="Close preview"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <iframe
+              title={previewSite.title}
+              sandbox="allow-scripts allow-forms allow-popups allow-modals"
+              srcDoc={previewSite.html}
+              className="flex-1 w-full bg-white border-0"
+            />
+          </div>
         </div>
       )}
     </div>

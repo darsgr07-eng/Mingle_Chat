@@ -30,64 +30,94 @@ const OTP_HMAC_SECRET = crypto.randomBytes(32);
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
 const CHAT_MODELS = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
-const TTS_MODELS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'] as const;
+const TTS_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'] as const;
 
 type AssistantVoiceId =
   | 'hindi_male'
   | 'hindi_female'
   | 'urdu_male'
   | 'urdu_female'
-  | 'english_male'
-  | 'english_female'
   | 'kashmiri_male'
-  | 'kashmiri_female';
+  | 'kashmiri_female'
+  | 'naat_male'
+  | 'naat_female'
+  | 'storyteller_male'
+  | 'studio_female'
+  | 'english_male'
+  | 'english_female';
 
 const VOICE_PROFILES: Record<
   AssistantVoiceId,
-  { voiceName: string; style: string }
+  { voiceName: string; style: string; flagship?: boolean }
 > = {
   hindi_male: {
     voiceName: 'Puck',
     style:
-      'Warm, natural, friendly Indian male voice speaking Hindi and Hinglish clearly and smoothly',
+      'Studio condenser microphone warmth. Natural, expressive, friendly Indian male conversational voice speaking Hindi and Hinglish with relaxed pacing, soft breath pauses, and zero robotic flatness.',
   },
   hindi_female: {
     voiceName: 'Kore',
     style:
-      'Warm, polite, natural Indian female voice speaking Hindi and Hinglish clearly and smoothly',
+      'Studio condenser microphone clarity. Warm, affectionate, graceful Indian female voice speaking Hindi and Hinglish with gentle pitch variation, clear articulation, and natural conversational ease.',
   },
   urdu_male: {
     voiceName: 'Charon',
     style:
-      'Calm, respectful, articulate male voice speaking Urdu and Roman Urdu clearly with natural pronunciation',
+      'Rich, velvet baritone studio voice speaking refined Urdu and Roman Urdu with tehzeeb, calm authority, poetic cadence, and expressive gentle pauses.',
   },
   urdu_female: {
     voiceName: 'Zephyr',
     style:
-      'Warm, graceful, polite female voice speaking Urdu and Roman Urdu clearly with natural pronunciation',
+      'Silky, graceful, emotionally warm female studio voice speaking refined Urdu with natural phrasing, soft breathy warmth, and effortless flow.',
   },
   kashmiri_male: {
     voiceName: 'Charon',
     style:
-      'Warm, respectful male voice speaking Kashmiri (Koshur / کُشمِری) with natural regional accent and authentic pronunciation',
+      'Warm, heartfelt Kashmiri (Koshur / کٲشُر) male studio voice with authentic Kashmir Valley melodic lilt, deep resonant warmth, clear diction, and gentle natural cadence.',
+    flagship: true,
   },
   kashmiri_female: {
     voiceName: 'Kore',
     style:
-      'Warm, polite female voice speaking Kashmiri (Koshur / کُشمِری) with natural regional accent and authentic pronunciation',
+      'Soft, melodious Kashmiri (Koshur / کٲشُر) female studio voice with gentle Srinagar Valley lilt, warm expressive emotion, and crystal-clear articulation.',
+    flagship: true,
+  },
+  naat_male: {
+    voiceName: 'Charon',
+    style:
+      'Deep, soulful, resonant voice of a renowned Islamic Naat Khwan and Sufi reciter. Slow reverent rhythm, sustained lyrical vowels, heartfelt spiritual devotion, and serene condenser mic presence.',
+    flagship: true,
+  },
+  naat_female: {
+    voiceName: 'Zephyr',
+    style:
+      'Serene, soulful, angelic Nasheed and Naat vocal reciter with pure spiritual warmth, gentle melodic rise and fall, and soothing rhythmic breathing.',
+    flagship: true,
+  },
+  storyteller_male: {
+    voiceName: 'Fenrir',
+    style:
+      'Deep cinematic audiobook narrator and poet baritone with dramatic pause control, rich studio bass, and captivating storytelling emotion.',
+    flagship: true,
+  },
+  studio_female: {
+    voiceName: 'Kore',
+    style:
+      'Vibrant, ultra-clear broadcast radio and podcast host voice with engaging intonation, smooth phrasing, and natural studio energy.',
+    flagship: true,
   },
   english_male: {
     voiceName: 'Fenrir',
-    style: 'Clear, confident, friendly male voice speaking natural English',
+    style: 'Warm, articulate, confident studio male voice speaking natural conversational English with dynamic pitch.',
   },
   english_female: {
     voiceName: 'Kore',
-    style: 'Clear, bright, friendly female voice speaking natural English',
+    style: 'Clear, bright, expressive studio female voice speaking natural conversational English with human warmth.',
   },
 };
 
-function wrapPcmAsWav(pcmBase64: string, sampleRate = 24000): string {
-  const pcm = Buffer.from(pcmBase64, 'base64');
+function wrapPcmAsWav(pcmInput: string | Buffer, sampleRate = 24000): string {
+  const pcm = typeof pcmInput === 'string' ? Buffer.from(pcmInput, 'base64') : pcmInput;
   const header = Buffer.alloc(44);
   const byteRate = sampleRate * 2;
   header.write('RIFF', 0);
@@ -104,6 +134,37 @@ function wrapPcmAsWav(pcmBase64: string, sampleRate = 24000): string {
   header.write('data', 36);
   header.writeUInt32LE(pcm.length, 40);
   return Buffer.concat([header, pcm]).toString('base64');
+}
+
+function concatAudioClipsAsWavBase64(
+  clips: Array<{ base64: string; isPcm: boolean }>,
+  silenceGapMs = 1100,
+  sampleRate = 24000
+): string {
+  if (clips.length === 0) return '';
+  if (clips.length === 1 && !clips[0].isPcm) {
+    return clips[0].base64;
+  }
+  const pcmChunks: Buffer[] = [];
+  const gapBytes = Math.max(0, Math.round((silenceGapMs / 1000) * sampleRate)) * 2;
+  const silenceBuf = gapBytes > 0 ? Buffer.alloc(gapBytes) : null;
+
+  clips.forEach((clip, idx) => {
+    const raw = Buffer.from(clip.base64, 'base64');
+    // Strip 44-byte RIFF header when combining multiple unary WAV clips
+    const pcmPart =
+      !clip.isPcm && raw.length > 44 && raw.subarray(0, 4).toString('ascii') === 'RIFF'
+        ? raw.subarray(44)
+        : raw;
+    if (pcmPart.length > 0) {
+      pcmChunks.push(pcmPart);
+      if (silenceBuf && idx < clips.length - 1) {
+        pcmChunks.push(silenceBuf);
+      }
+    }
+  });
+
+  return wrapPcmAsWav(Buffer.concat(pcmChunks), sampleRate);
 }
 
 // Module-scope shared clients (ai for v1 text/multimodal, ttsAi for v1beta speechConfig/speechMetadata)
@@ -240,30 +301,31 @@ function buildSystemPrompt(
 ): string {
   const langRule =
     preferredLanguage === 'urdu'
-      ? '- Always reply warmly in comfortable, natural Urdu (matching Roman Urdu if the user wrote in Roman Urdu, or clear Urdu script اُردو if they wrote/spoke in Urdu).'
+      ? '- Always reply warmly in comfortable, eloquent Urdu (matching Roman Urdu if the user wrote in Roman Urdu, or graceful Urdu script اُردو if they wrote/spoke in Urdu).'
       : preferredLanguage === 'hindi'
         ? '- Always reply warmly in comfortable, natural Hindi (Devanagari हिन्दी or friendly Hinglish matching the user).'
         : preferredLanguage === 'kashmiri'
-          ? '- Always reply warmly in comfortable, natural Kashmiri (Koshur / کُشمِری / Roman Kashmiri) respecting Kashmiri phrasing and cultural warmth.'
+          ? '- Always reply warmly in comfortable, natural Kashmiri (Koshur / کٲشُر / Roman Kashmiri) respecting authentic Kashmiri idioms and warmth.'
           : preferredLanguage === 'english'
-            ? '- Always reply in clear, warm, natural English.'
-            : '- Automatically match the user’s language and script comfortably: English, Urdu (اُردو or Roman Urdu), Hindi (हिन्दी or Hinglish), or Kashmiri (کُشمِری / Koshur). If the user writes or speaks in Kashmiri, reply warmly in natural Kashmiri.';
+            ? '- Always reply in clear, insightful, natural English.'
+            : '- Automatically match the user’s language and script seamlessly: English, Urdu (اُردو or Roman Urdu), Hindi (हिन्दी or Hinglish), or Kashmiri (کٲشُر / Koshur).';
 
   const genderHint =
     voiceType && voiceType.endsWith('_male')
-      ? '- When speaking in Hindi or Urdu, speak in a friendly male persona (use natural masculine first-person verb forms like "sakta hoon", "batata hoon").'
+      ? '- When speaking in Hindi or Urdu, speak in a natural masculine persona (e.g., "sakta hoon", "batata hoon").'
       : voiceType && voiceType.endsWith('_female')
-        ? '- When speaking in Hindi or Urdu, speak in a friendly female persona (use natural feminine first-person verb forms like "sakti hoon", "batati hoon").'
+        ? '- When speaking in Hindi or Urdu, speak in a natural feminine persona (e.g., "sakti hoon", "batati hoon").'
         : '';
 
   const nameHint = userName ? `- The user's name is ${userName}.` : '';
 
-  return `You are MingleWaveChat Assistant, a smart, friendly, reliable voice-and-chat AI assistant inside the MingleWaveChat mobile & tablet app.
+  return `You are MingleWaveChat Assistant — an intelligent, deeply helpful, creative, and charismatic AI inside the MingleWaveChat app.
 ${nameHint}
 ${genderHint}
-- Give clear, accurate, helpful, and direct answers to every question without unnecessary filler.
+- Give thorough, accurate, high-value answers with practical depth, clear reasoning, concrete examples, and clean structure (never shallow or vague one-liners unless asked for a quick reply).
+- For coding, debugging, math, architecture, or creative writing questions, provide complete working solutions and step-by-step clarity.
 ${langRule}
-- Format responses cleanly for chat bubbles (short paragraphs or neat bullet points when listing steps) and keep them easy to read and pleasant when spoken aloud.`;
+- Format responses cleanly for mobile & desktop chat bubbles with readable spacing and bullet points when helpful.`;
 }
 
 function buildConversationContents(
@@ -934,74 +996,11 @@ async function startServer() {
   app.post('/api/ai/image', async (req, res) => {
     try {
       if (!process.env.GEMINI_API_KEY) {
-        return res.status(500).json({ error: 'GEMINI_API_KEY is not configured.' });
+        return res.status(500).json({ error: 'GEMINI_API_KEY is not configured in Settings > Secrets.' });
       }
       const { prompt } = req.body as { prompt?: string };
+      const cleanPrompt = (prompt || 'Cinematic golden hour over Dal Lake Kashmir with shikara boat and snow-capped mountains').trim().slice(0, 800);
       const { ai } = getAiClients();
-      const response = await ai.models.generateImages({
-        model: 'imagen-3.0-generate-002',
-        prompt: prompt || 'A stunning professional digital art masterpiece',
-        config: { numberOfImages: 1, outputMimeType: 'image/jpeg', aspectRatio: '1:1' },
-      });
-      const base64 = response.generatedImages?.[0]?.image?.imageBytes;
-      if (!base64) throw new Error('No image generated.');
-      return res.json({ imageUrl: `data:image/jpeg;base64,${base64}` });
-    } catch (err) {
-      return res.status(500).json({
-        error: err instanceof Error ? err.message : 'Image generation failed.',
-      });
-    }
-  });
-
-  app.post('/api/ai/audio-compose', async (req, res) => {
-    try {
-      if (!process.env.GEMINI_API_KEY) {
-        return res.status(500).json({ error: 'GEMINI_API_KEY is not configured.' });
-      }
-      const { topic, style, withMusic } = req.body as {
-        topic?: string;
-        style?: string;
-        withMusic?: boolean;
-      };
-      const { ai } = getAiClients();
-      const prompt = `Compose spiritual or artistic lyrics and musical arrangement guide for a ${style || 'Naat/Nasheed'} about "${topic || 'Peace, devotion and divine mercy'}". Background music setting: ${withMusic ? 'With soothing ambient instrumental/drone background music' : 'Without background music (A cappella / vocal-only)'}. Return JSON with "title", "lyrics", and "arrangement".`;
-
-      const resp = await generateWithModelFallback((model) =>
-        ai.models.generateContent({
-          model,
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          config: {
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                title: { type: Type.STRING },
-                lyrics: { type: Type.STRING },
-                arrangement: { type: Type.STRING },
-              },
-              required: ['title', 'lyrics', 'arrangement'],
-            },
-          },
-        })
-      );
-      const data = JSON.parse(resp.text || '{}');
-      return res.json({ ok: true, ...data });
-    } catch (err) {
-      return res.status(500).json({
-        error: err instanceof Error ? err.message : 'Audio composition failed.',
-      });
-    }
-  });
-
-  app.post('/api/ai/code-website', async (req, res) => {
-    try {
-      if (!process.env.GEMINI_API_KEY) {
-        return res.status(500).json({ error: 'GEMINI_API_KEY is not configured.' });
-      }
-      const { prompt } = req.body as { prompt?: string };
-      const { ai } = getAiClients();
-      const systemInstruction =
-        'You are an expert full-stack web engineer. Generate complete, clean, responsive HTML/CSS/Tailwind website code based on the user request. Return JSON with "title" and "htmlCode" (containing valid standalone HTML with Tailwind CSS CDN).';
 
       const resp = await generateWithModelFallback((model) =>
         ai.models.generateContent({
@@ -1009,29 +1008,321 @@ async function startServer() {
           contents: [
             {
               role: 'user',
-              parts: [{ text: prompt || 'Build a modern professional landing page' }],
+              parts: [
+                {
+                  text: `You are an elite digital concept artist & vector shader engineer. Create an ULTRA-DETAILED, HIGH-GRAPHICS cinematic 1024x1024 illustration (viewBox="0 0 1024 1024") depicting: "${cleanPrompt}".
+
+STRICT VISUAL QUALITY MANDATES:
+1. Must look like high-end digital concept art / luxury illustration — NEVER simple flat clip-art or plain boxes.
+2. Build rich <defs>: multi-stop atmospheric <linearGradient> & <radialGradient> skies/lighting, volumetric light bloom using <filter> (<feGaussianBlur> glow & soft drop shadows), textured clouds/water/stone reflections, and rim lighting.
+3. Compose at least 5 distinct depth planes (deep sky/stars/sunlight glow, distant mist-layered peaks/cityscape, detailed midground architecture/nature/subjects with shading & highlights, water/ground specular reflections, and foreground silhouette/framing foliage or particles/bokeh).
+4. Use expressive bezier curves (<path d="...">), layered highlights, warm-cool color contrast, and fine decorative or realistic details. Do NOT draw ugly label text boxes inside the artwork.
+5. Output valid self-contained SVG starting with <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"> and ending with </svg>. Return JSON with "title", "caption", and "svgCode".`,
+                },
+              ],
             },
           ],
           config: {
-            systemInstruction,
+            ...(model === 'gemini-4-hydrogen'
+              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } }
+              : {}),
             responseMimeType: 'application/json',
             responseSchema: {
               type: Type.OBJECT,
               properties: {
                 title: { type: Type.STRING },
-                htmlCode: { type: Type.STRING },
+                caption: { type: Type.STRING },
+                svgCode: { type: Type.STRING },
               },
-              required: ['title', 'htmlCode'],
+              required: ['title', 'caption', 'svgCode'],
             },
           },
         })
       );
-      const data = JSON.parse(resp.text || '{}');
-      return res.json({ ok: true, ...data });
-    } catch (err) {
-      return res.status(500).json({
-        error: err instanceof Error ? err.message : 'Website code generation failed.',
+
+      const rawJson = (resp.text || '')
+        .replace(/^```json\s*/i, '')
+        .replace(/```$/i, '')
+        .trim();
+      const parsed = JSON.parse(rawJson) as {
+        title?: string;
+        caption?: string;
+        svgCode?: string;
+      };
+      const svgRaw = (parsed.svgCode || '').trim();
+      if (!svgRaw.includes('<svg')) {
+        throw new Error('Could not render SVG image artwork.');
+      }
+      const normalizedSvg = svgRaw.includes('xmlns=')
+        ? svgRaw
+        : svgRaw.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+      const svgBase64 = Buffer.from(normalizedSvg, 'utf8').toString('base64');
+      return res.json({
+        ok: true,
+        title: parsed.title || 'High-Graphics AI Artwork',
+        caption: parsed.caption || cleanPrompt,
+        imageUrl: `data:image/svg+xml;base64,${svgBase64}`,
       });
+    } catch (err) {
+      const { status, message } = extractErrorDetails(err);
+      return res.status(status).json({ error: message || 'Image generation failed.' });
+    }
+  });
+
+  app.post('/api/ai/audio-compose', async (req, res) => {
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(500).json({ error: 'GEMINI_API_KEY is not configured in Settings > Secrets.' });
+      }
+      const { topic, style, withMusic, preferredLanguage, voiceType, targetDurationSec } =
+        req.body as {
+          topic?: string;
+          style?: string;
+          withMusic?: boolean;
+          preferredLanguage?: string;
+          voiceType?: string;
+          targetDurationSec?: number;
+        };
+      const cleanTopic = (topic || 'Madina ki yaad aur sukoon').trim().slice(0, 600);
+      const cleanStyle = (style || 'Naat').trim().slice(0, 80);
+      const isLong2Min = Number(targetDurationSec) >= 90;
+      const isPureInstrumental = /^ai\s*music$/i.test(cleanStyle);
+
+      const langHint =
+        preferredLanguage === 'kashmiri'
+          ? 'Kashmiri (کٲشُر / Koshur script or clear Kashmiri verse)'
+          : preferredLanguage === 'urdu'
+            ? 'Urdu (اُردو)'
+            : preferredLanguage === 'hindi'
+              ? 'Hindi / Hinglish'
+              : preferredLanguage === 'english'
+                ? 'English'
+                : 'the natural language matching the user request (Urdu, Kashmiri, Hindi, or English)';
+
+      const { ai, ttsAi } = getAiClients();
+      const composePrompt = isPureInstrumental
+        ? `Design a rich ${isLong2Min ? '2-minute (120-second)' : '35-second'} musical instrumental score blueprint for "${cleanTopic}".
+Return JSON with:
+- "title": evocative track title
+- "stanzas": array containing 1 short poetic spoken dedication or atmospheric subtitle (1 sentence max, or empty array if instrumental-only)
+- "vocalStyle": calm warm intro cue
+- "arrangement": musical arrangement notes (instruments, progression, mood)
+- "keyScale": one of "yaman", "bhairavi", "hijaz", "major_pop", "cinematic"
+- "tempoBpm": integer BPM between 68 and 118.`
+        : `Compose a deeply moving, melodious, lyrical ${cleanStyle} about "${cleanTopic}" in ${langHint}.
+Audio length target: ${isLong2Min ? 'FULL 2-MINUTE PERFORMANCE (4 rich distinct stanzas: Matla/Chorus, Verse 1, Verse 2, Finale/Dua — 4 poetic lines per stanza so total recitation plus musical interludes spans 120 seconds)' : '1 rich 4-6 line stanza (~30 seconds)'}.
+Audio mode: ${withMusic ? 'With lush musical accompaniment' : 'Without background music (pure heartfelt vocal recitation / a cappella)'}.
+Make every line lyrical with smooth poetic meter, punctuation pauses, and natural <breath> cues where fitting so it recites expressively.
+Return JSON with:
+- "title": short poetic title
+- "stanzas": array of ${isLong2Min ? '4' : '1'} strings (each string is one stanza of 4 rhythmic lines, under 420 chars each)
+- "vocalStyle": rich 1-sentence vocal performance direction for a master studio vocalist/reciter
+- "arrangement": brief note describing the vocal mood and ${withMusic ? 'musical accompaniment' : 'pure vocal-only delivery'}
+- "keyScale": one of "yaman", "bhairavi", "hijaz", "major_pop", "cinematic"
+- "tempoBpm": integer BPM between 68 and 118.`;
+
+      const resp = await generateWithModelFallback((model) =>
+        ai.models.generateContent({
+          model,
+          contents: [{ role: 'user', parts: [{ text: composePrompt }] }],
+          config: {
+            ...(model === 'gemini-4-hydrogen'
+              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM } }
+              : {}),
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                stanzas: { type: Type.ARRAY, items: { type: Type.STRING } },
+                vocalStyle: { type: Type.STRING },
+                arrangement: { type: Type.STRING },
+                keyScale: { type: Type.STRING },
+                tempoBpm: { type: Type.INTEGER },
+              },
+              required: ['title', 'stanzas', 'vocalStyle', 'arrangement', 'keyScale', 'tempoBpm'],
+            },
+          },
+        })
+      );
+
+      const composed = JSON.parse((resp.text || '{}').trim()) as {
+        title?: string;
+        stanzas?: string[];
+        vocalStyle?: string;
+        arrangement?: string;
+        keyScale?: string;
+        tempoBpm?: number;
+      };
+
+      const stanzas = (composed.stanzas || [])
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, isLong2Min ? 4 : 1);
+      const fullLyrics =
+        stanzas.length > 0 ? stanzas.join('\n\n') : cleanTopic;
+
+      const selectedVoiceKey: AssistantVoiceId =
+        voiceType && voiceType in VOICE_PROFILES
+          ? (voiceType as AssistantVoiceId)
+          : /naat|nasheed|hamd/i.test(cleanStyle)
+            ? 'naat_male'
+            : preferredLanguage === 'kashmiri'
+              ? 'kashmiri_male'
+              : 'urdu_male';
+      const voiceProfile = VOICE_PROFILES[selectedVoiceKey];
+      const ttsStyle = `${voiceProfile.style}. ${composed.vocalStyle || `Perform this ${cleanStyle} in a melodious, deeply soulful, expressive studio vocal voice.`}`;
+
+      let audioBase64 = '';
+      const audioMime = 'audio/wav';
+
+      if (!isPureInstrumental && stanzas.length > 0) {
+        const synthStanza = async (
+          stanzaText: string
+        ): Promise<{ base64: string; isPcm: boolean } | null> => {
+          for (let i = 0; i < TTS_MODELS.length; i++) {
+            try {
+              const ttsResp = await withRetry(
+                () =>
+                  ttsAi.models.generateContent({
+                    model: TTS_MODELS[i],
+                    contents: [
+                      {
+                        role: 'user',
+                        parts: [
+                          {
+                            text: stanzaText.slice(0, 650),
+                            speechMetadata: { style: ttsStyle },
+                          },
+                        ],
+                      },
+                    ],
+                    config: {
+                      responseModalities: ['AUDIO'],
+                      speechConfig: {
+                        voiceConfig: {
+                          prebuiltVoiceConfig: { voiceName: voiceProfile.voiceName },
+                        },
+                      },
+                    },
+                  }),
+                1
+              );
+              const inline = ttsResp.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+              if (inline?.data) {
+                const rawMime = (inline.mimeType || 'audio/wav').toLowerCase();
+                return {
+                  base64: inline.data,
+                  isPcm: rawMime.includes('l16') || rawMime.includes('pcm'),
+                };
+              }
+            } catch (ttsErr) {
+              if (i === TTS_MODELS.length - 1) {
+                console.warn('Stanza TTS fallback failed:', ttsErr);
+              }
+            }
+          }
+          return null;
+        };
+
+        // Synthesize stanzas in parallel for fast 2-minute assembly
+        const results = await Promise.all(stanzas.map((st) => synthStanza(st)));
+        const validClips = results.filter(
+          (r): r is { base64: string; isPcm: boolean } => r !== null
+        );
+        if (validClips.length > 0) {
+          audioBase64 = concatAudioClipsAsWavBase64(
+            validClips,
+            withMusic ? 2200 : 950,
+            24000
+          );
+        }
+      }
+
+      return res.json({
+        ok: true,
+        title: composed.title || `${cleanStyle} Creation`,
+        lyrics: fullLyrics.slice(0, 1600),
+        arrangement:
+          composed.arrangement ||
+          (withMusic ? 'Studio vocals with layered music' : 'Pure studio vocal recitation'),
+        audioBase64,
+        mimeType: audioMime,
+        voiceType: selectedVoiceKey,
+        withMusic: Boolean(withMusic || isPureInstrumental),
+        style: cleanStyle,
+        targetDurationSec: isLong2Min ? 120 : 30,
+        keyScale: composed.keyScale || 'yaman',
+        tempoBpm: Number(composed.tempoBpm) || 82,
+      });
+    } catch (err) {
+      const { status, message } = extractErrorDetails(err);
+      return res.status(status).json({ error: message || 'Audio composition failed.' });
+    }
+  });
+
+  app.post('/api/ai/code-website', async (req, res) => {
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(500).json({ error: 'GEMINI_API_KEY is not configured in Settings > Secrets.' });
+      }
+      const { prompt, history } = req.body as {
+        prompt?: string;
+        history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+      };
+      const cleanPrompt = (prompt || 'Build a modern responsive landing page').trim().slice(0, 2000);
+      const { ai } = getAiClients();
+      const systemInstruction = `You are a world-class Senior Frontend Architect & UI/UX Product Designer.
+Build a COMPLETE, PRODUCTION-GRADE, responsive standalone HTML5 website for the user's request.
+Technical & Design Standards:
+- Load Tailwind CSS CDN (<script src="https://cdn.tailwindcss.com"></script>) AND Google Fonts pairing (e.g., Plus Jakarta Sans + Space Grotesk or Playfair Display) in <head>.
+- Use a cohesive, intentional color system with crisp contrast, subtle borders, refined spacing, and smooth CSS transitions/animations.
+- Include rich, domain-authentic sections (clean 3-zone navbar with mobile drawer toggle, expressive hero with bespoke inline SVG illustration/mock dashboard—NEVER broken external image URLs, interactive feature/product explorer tabs or filters, metrics strip, pricing/catalog cards with interactive toggles or cart/quote state, testimonials/FAQ accordion, and working interactive contact/booking form with live confirmation toast/message).
+- Write clean vanilla JavaScript inside <script> so EVERY tab, filter, accordion, mobile menu, and form genuinely works inside the live preview!
+- Return JSON strictly with "title", "description", and "htmlCode".`;
+
+      const contents = buildConversationContents(history, [{ text: cleanPrompt }]);
+
+      const resp = await generateWithModelFallback((model) =>
+        ai.models.generateContent({
+          model,
+          contents,
+          config: {
+            systemInstruction,
+            ...(model === 'gemini-4-hydrogen'
+              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } }
+              : {}),
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                description: { type: Type.STRING },
+                htmlCode: { type: Type.STRING },
+              },
+              required: ['title', 'description', 'htmlCode'],
+            },
+          },
+        })
+      );
+      const rawJson = (resp.text || '{}')
+        .replace(/^```json\s*/i, '')
+        .replace(/```$/i, '')
+        .trim();
+      const data = JSON.parse(rawJson) as {
+        title?: string;
+        description?: string;
+        htmlCode?: string;
+      };
+      return res.json({
+        ok: true,
+        title: data.title || 'Custom AI Website',
+        description: data.description || 'Production-grade responsive HTML & Tailwind CSS site.',
+        htmlCode: data.htmlCode || '<!doctype html><html><body><h1>Website Ready</h1></body></html>',
+      });
+    } catch (err) {
+      const { status, message } = extractErrorDetails(err);
+      return res.status(status).json({ error: message || 'Website code generation failed.' });
     }
   });
 
@@ -1049,7 +1340,7 @@ async function startServer() {
         imageDataUrl?: string;
         audioDataUrl?: string;
         userName?: string;
-        preferredLanguage?: 'auto' | 'urdu' | 'hindi' | 'english';
+        preferredLanguage?: 'auto' | 'kashmiri' | 'urdu' | 'hindi' | 'english';
         voiceType?: string;
       };
 
@@ -1169,7 +1460,7 @@ async function startServer() {
           config: {
             systemInstruction,
             ...(model === 'gemini-4-hydrogen'
-              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM } }
               : {}),
           },
         })

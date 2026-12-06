@@ -935,12 +935,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="p-4 max-w-lg mx-auto space-y-4">
             <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2.5">
               <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
-                Comfortable Language (Urdu · Hindi · English)
+                Comfortable Language (Kashmiri · Urdu · Hindi · English)
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {(
                   [
                     { id: 'auto', label: 'Auto (All)' },
+                    { id: 'kashmiri', label: 'کٲشُر / Kashmiri' },
                     { id: 'urdu', label: 'اردو / Urdu' },
                     { id: 'hindi', label: 'हिन्दी / Hindi' },
                     { id: 'english', label: 'English' },
@@ -972,7 +973,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     MingleWaveChat Assistant Voice Type
                   </div>
                   <div className="text-[11px] text-[#667781] dark:text-[#8696A0] mt-0.5">
-                    Choose Hindi, Urdu, or English Male / Female voice
+                    Choose Kashmiri, Naat/Nasheed, Urdu, Hindi, or English voices
                   </div>
                 </div>
                 <button

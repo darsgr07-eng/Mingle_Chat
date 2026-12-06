@@ -1,4 +1,4 @@
-// Pure Web Audio API sound effects + Gemini TTS speech playback with Urdu/Hindi/English fallback for MingleWaveChat
+// Pure Web Audio API sound effects + Gemini TTS speech playback with Kashmiri/Urdu/Hindi/English support
 import { getApiUrl } from './api';
 
 let audioCtx: AudioContext | null = null;
@@ -7,17 +7,21 @@ let currentSpeechObjectUrl: string | null = null;
 let currentFetchController: AbortController | null = null;
 let speechToken = 0;
 
-export type PreferredLanguage = 'auto' | 'urdu' | 'hindi' | 'english' | 'kashmiri';
+export type PreferredLanguage = 'auto' | 'kashmiri' | 'urdu' | 'hindi' | 'english';
 
 export type AssistantVoiceId =
   | 'hindi_male'
   | 'hindi_female'
   | 'urdu_male'
   | 'urdu_female'
+  | 'kashmiri_male'
+  | 'kashmiri_female'
   | 'english_male'
   | 'english_female'
-  | 'kashmiri_male'
-  | 'kashmiri_female';
+  | 'naat_male'
+  | 'naat_female'
+  | 'storyteller_male'
+  | 'studio_female';
 
 export interface AssistantVoiceOption {
   id: AssistantVoiceId;
@@ -31,7 +35,7 @@ export interface AssistantVoiceOption {
 export const ASSISTANT_VOICES: AssistantVoiceOption[] = [
   {
     id: 'hindi_male',
-    label: 'Hindi Male',
+    label: 'Hindi Male (Warm)',
     shortLabel: 'Hindi (M)',
     language: 'hindi',
     gender: 'male',
@@ -39,7 +43,7 @@ export const ASSISTANT_VOICES: AssistantVoiceOption[] = [
   },
   {
     id: 'hindi_female',
-    label: 'Hindi Female',
+    label: 'Hindi Female (Sweet)',
     shortLabel: 'Hindi (F)',
     language: 'hindi',
     gender: 'female',
@@ -47,7 +51,7 @@ export const ASSISTANT_VOICES: AssistantVoiceOption[] = [
   },
   {
     id: 'urdu_male',
-    label: 'Urdu Male',
+    label: 'Urdu Male (Poetic)',
     shortLabel: 'Urdu (M)',
     language: 'urdu',
     gender: 'male',
@@ -55,7 +59,7 @@ export const ASSISTANT_VOICES: AssistantVoiceOption[] = [
   },
   {
     id: 'urdu_female',
-    label: 'Urdu Female',
+    label: 'Urdu Female (Graceful)',
     shortLabel: 'Urdu (F)',
     language: 'urdu',
     gender: 'female',
@@ -63,23 +67,55 @@ export const ASSISTANT_VOICES: AssistantVoiceOption[] = [
   },
   {
     id: 'kashmiri_male',
-    label: 'Kashmiri Male (कॉशुर / کُشمِری)',
+    label: 'Kashmiri Male (کٲشُر)',
     shortLabel: 'Kashmiri (M)',
     language: 'kashmiri',
     gender: 'male',
-    sampleText: 'سلام! بیٚیہِ چھُس MingleWaveChat Assistant. توٲہِ چھیو مےٚ سۭتۍ کتھہٕ کٔرٕنؠ؟',
+    sampleText: 'اسلام علیکم! بہٕ چھُس تُہُنٛد MingleWaveChat Assistant۔ تۄہہِ کیاہ چھُو پُژھُن؟',
   },
   {
     id: 'kashmiri_female',
-    label: 'Kashmiri Female (कॉशुर / کُشمِری)',
+    label: 'Kashmiri Female (کٲشُر)',
     shortLabel: 'Kashmiri (F)',
     language: 'kashmiri',
     gender: 'female',
-    sampleText: 'سلام! بیٚیہِ چھےٚ MingleWaveChat Assistant. توٲہِ چھیو مےٚ سۭتۍ مدد لوٲوُن؟',
+    sampleText: 'اسلام علیکم! بہٕ چھَس تُہٕنٛز MingleWaveChat Assistant۔ ؤنِو کِتھ کٔنؠ کَرٕ مَدَتھ؟',
+  },
+  {
+    id: 'naat_male',
+    label: 'Naat & Nasheed Male (Melodious)',
+    shortLabel: 'Naat (M)',
+    language: 'urdu',
+    gender: 'male',
+    sampleText: 'یا نبی سلام علیک، یا رسول سلام علیک، صلوٰۃ اللہ علیک۔',
+  },
+  {
+    id: 'naat_female',
+    label: 'Naat & Nasheed Female (Serene)',
+    shortLabel: 'Naat (F)',
+    language: 'urdu',
+    gender: 'female',
+    sampleText: 'مصطفیٰ جانِ رحمت پہ لاکھوں سلام، شمعِ بزمِ ہدایت پہ لاکھوں سلام۔',
+  },
+  {
+    id: 'storyteller_male',
+    label: 'Deep Storyteller (Baritone)',
+    shortLabel: 'Story (M)',
+    language: 'english',
+    gender: 'male',
+    sampleText: 'Welcome to MingleWaveChat Studio. Let me bring your stories, poems, and ideas to life.',
+  },
+  {
+    id: 'studio_female',
+    label: 'Studio Host (Expressive)',
+    shortLabel: 'Studio (F)',
+    language: 'english',
+    gender: 'female',
+    sampleText: 'Hey there! Ready to create images, music, websites, or chat in Kashmiri, Urdu, Hindi, and English!',
   },
   {
     id: 'english_male',
-    label: 'English Male',
+    label: 'English Male (Clear)',
     shortLabel: 'English (M)',
     language: 'english',
     gender: 'male',
@@ -87,7 +123,7 @@ export const ASSISTANT_VOICES: AssistantVoiceOption[] = [
   },
   {
     id: 'english_female',
-    label: 'English Female',
+    label: 'English Female (Bright)',
     shortLabel: 'English (F)',
     language: 'english',
     gender: 'female',
@@ -129,11 +165,11 @@ function detectSpeechLang(
 ): string {
   if (/[\u0600-\u06FF]/.test(text)) return 'ur-PK';
   if (/[\u0900-\u097F]/.test(text)) return 'hi-IN';
-  if (preferred === 'urdu') return 'ur-PK';
+  if (preferred === 'urdu' || preferred === 'kashmiri') return 'ur-PK';
   if (preferred === 'hindi') return 'hi-IN';
   if (preferred === 'english') return 'en-US';
   const voiceOpt = getAssistantVoiceOption(voiceType);
-  if (voiceOpt.language === 'urdu') return 'ur-PK';
+  if (voiceOpt.language === 'urdu' || voiceOpt.language === 'kashmiri') return 'ur-PK';
   if (voiceOpt.language === 'hindi') return 'hi-IN';
   return 'en-IN';
 }
@@ -228,7 +264,16 @@ export async function speakAssistantText(
 ): Promise<{ ok: boolean; source: 'gemini' | 'browser' | 'cancelled' | 'error'; error?: string }> {
   stopActiveSpeech();
   const myToken = speechToken;
-  const clean = text.replace(/[*_`#>~]/g, '').trim();
+  const rawClean = text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[*_`#>~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const clean =
+    rawClean.length > 890
+      ? rawClean.slice(0, 890).replace(/[^.!?।\n]*$/, '').trim() || rawClean.slice(0, 890)
+      : rawClean;
   if (!clean) {
     onEnd?.();
     return { ok: false, source: 'error', error: 'Empty text' };
@@ -338,11 +383,12 @@ export async function speakAssistantText(
       );
       const utter = new SpeechSynthesisUtterance(clean);
       utter.lang = targetLang;
+      utter.rate = 0.96;
       if (voice) {
         utter.voice = voice;
       }
       if (!matchedGender) {
-        utter.pitch = voiceOpt.gender === 'male' ? 0.88 : 1.12;
+        utter.pitch = voiceOpt.gender === 'male' ? 0.9 : 1.08;
       }
       utter.onend = () => finish();
       utter.onerror = () => finish();
@@ -484,4 +530,3 @@ export function stopIncomingRingtone(): void {
     activeIncomingRingtoneStopper = null;
   }
 }
-

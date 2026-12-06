@@ -437,7 +437,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             Welcome to MingleWaveChat
           </h1>
           <p className="text-xs text-white/85 mt-1">
-            Voice, video calls & smart messaging in Urdu, Hindi, and English.
+            Voice, video calls & smart AI in Kashmiri, Urdu, Hindi & English.
           </p>
         </div>
 

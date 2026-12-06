@@ -479,6 +479,7 @@ interface PushStoreData {
   vapidPublicKey: string;
   vapidPrivateKey: string;
   adminSubscriptions: WebPushSubscription[];
+  userSubscriptions: Record<string, WebPushSubscription[]>;
 }
 
 function getFirebaseWebApiKey(): string {
@@ -504,6 +505,10 @@ function loadPushStore(): PushStoreData {
           adminSubscriptions: Array.isArray(parsed.adminSubscriptions)
             ? parsed.adminSubscriptions
             : [],
+          userSubscriptions:
+            parsed.userSubscriptions && typeof parsed.userSubscriptions === 'object'
+              ? parsed.userSubscriptions
+              : {},
         };
       }
     }
@@ -523,6 +528,7 @@ function loadPushStore(): PushStoreData {
     vapidPublicKey: keys.publicKey,
     vapidPrivateKey: keys.privateKey,
     adminSubscriptions: [],
+    userSubscriptions: {},
   };
   savePushStore(initial);
   return initial;
@@ -616,6 +622,73 @@ async function broadcastAdminPush(payload: {
   }
 
   return { sent, removed: expiredEndpoints.size };
+}
+
+function isValidPushSubscription(sub: WebPushSubscription | undefined): sub is WebPushSubscription {
+  if (!sub || typeof sub.endpoint !== 'string' || !sub.keys?.p256dh || !sub.keys?.auth) {
+    return false;
+  }
+  try {
+    const parsed = new URL(sub.endpoint);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+async function sendPushToUserIds(
+  recipientUids: string[],
+  payload: Record<string, unknown>,
+  options?: { urgency?: 'very-low' | 'low' | 'normal' | 'high'; ttl?: number }
+): Promise<{ sent: number; removed: number }> {
+  const uniqueUids = Array.from(new Set(recipientUids)).filter(Boolean);
+  if (uniqueUids.length === 0) return { sent: 0, removed: 0 };
+
+  const message = JSON.stringify(payload);
+  let sent = 0;
+  let removed = 0;
+  let dirty = false;
+
+  await Promise.all(
+    uniqueUids.map(async (uid) => {
+      const subs = pushStore.userSubscriptions[uid] || [];
+      if (subs.length === 0) return;
+
+      const expired = new Set<string>();
+      await Promise.all(
+        subs.map(async (sub) => {
+          try {
+            await webpush.sendNotification(sub, message, {
+              TTL: options?.ttl ?? 60,
+              urgency: options?.urgency ?? 'high',
+            });
+            sent += 1;
+          } catch (err) {
+            const statusCode = (err as { statusCode?: number })?.statusCode;
+            if (statusCode === 404 || statusCode === 410) {
+              expired.add(sub.endpoint);
+            }
+          }
+        })
+      );
+
+      if (expired.size > 0) {
+        removed += expired.size;
+        dirty = true;
+        const remaining = subs.filter((s) => !expired.has(s.endpoint));
+        if (remaining.length > 0) {
+          pushStore.userSubscriptions[uid] = remaining;
+        } else {
+          delete pushStore.userSubscriptions[uid];
+        }
+      }
+    })
+  );
+
+  if (dirty) {
+    savePushStore(pushStore);
+  }
+  return { sent, removed };
 }
 
 type OtpPurpose = 'signup' | 'login';
@@ -887,6 +960,9 @@ async function startServer() {
 
     if (isAllowedOrigin && origin) {
       res.setHeader('Access-Control-Allow-Origin', origin);
+      if (origin !== 'null') {
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+      }
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
       res.setHeader(
@@ -989,6 +1065,140 @@ async function startServer() {
       tag: `bug_${(body.reportId || Date.now()).toString()}`,
       url: './?section=report_bug',
     });
+    return res.json({ ok: true, sent: result.sent });
+  });
+
+  app.post('/api/push/subscribe-user', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified) {
+      return res.status(401).json({ error: 'Sign in required for background push notifications.' });
+    }
+    const { subscription } = req.body as { subscription?: WebPushSubscription };
+    if (!isValidPushSubscription(subscription)) {
+      return res.status(400).json({ error: 'Invalid push subscription payload.' });
+    }
+    const list = pushStore.userSubscriptions[verified.uid] || [];
+    const idx = list.findIndex((s) => s.endpoint === subscription.endpoint);
+    if (idx >= 0) {
+      list[idx] = subscription;
+    } else {
+      list.push(subscription);
+    }
+    pushStore.userSubscriptions[verified.uid] = list.slice(-5);
+    savePushStore(pushStore);
+    return res.json({ ok: true, count: pushStore.userSubscriptions[verified.uid].length });
+  });
+
+  app.post('/api/push/unsubscribe-user', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    const { endpoint } = req.body as { endpoint?: string };
+    const list = pushStore.userSubscriptions[verified.uid] || [];
+    if (endpoint) {
+      const next = list.filter((s) => s.endpoint !== endpoint);
+      if (next.length > 0) {
+        pushStore.userSubscriptions[verified.uid] = next;
+      } else {
+        delete pushStore.userSubscriptions[verified.uid];
+      }
+      savePushStore(pushStore);
+    }
+    return res.json({ ok: true });
+  });
+
+  app.post('/api/push/test-user', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    const result = await sendPushToUserIds(
+      [verified.uid],
+      {
+        type: 'incoming_call',
+        title: 'MingleWaveChat Ring & Push Test',
+        body: 'Background alerts and incoming call ringing are active even when your screen is locked.',
+        callId: 'test_ring',
+        callType: 'audio',
+        tag: 'mingle-test-user-push',
+        url: './',
+      },
+      { urgency: 'high', ttl: 45 }
+    );
+    return res.json({ ok: true, sent: result.sent });
+  });
+
+  app.post('/api/push/notify-message', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    const body = req.body as {
+      recipientUids?: string[];
+      chatId?: string;
+      senderName?: string;
+      preview?: string;
+    };
+    const recipients = Array.isArray(body.recipientUids)
+      ? body.recipientUids
+          .filter((id): id is string => typeof id === 'string' && id !== verified.uid && id.length <= 128)
+          .slice(0, 25)
+      : [];
+    if (recipients.length === 0) {
+      return res.json({ ok: true, sent: 0 });
+    }
+    const chatId = String(body.chatId || '').slice(0, 128);
+    const senderName = String(body.senderName || 'New Message').slice(0, 80);
+    const preview = String(body.preview || 'Sent you a message').slice(0, 240);
+
+    const result = await sendPushToUserIds(
+      recipients,
+      {
+        type: 'chat_message',
+        title: senderName,
+        body: preview,
+        chatId,
+        tag: `msg_${chatId || verified.uid}`,
+        url: chatId ? `./?chatId=${encodeURIComponent(chatId)}` : './',
+      },
+      { urgency: 'high', ttl: 120 }
+    );
+    return res.json({ ok: true, sent: result.sent });
+  });
+
+  app.post('/api/push/notify-call', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    const body = req.body as {
+      calleeId?: string;
+      callId?: string;
+      callerName?: string;
+      callType?: 'audio' | 'video';
+    };
+    const calleeId = String(body.calleeId || '').slice(0, 128);
+    if (!calleeId || calleeId === verified.uid) {
+      return res.json({ ok: true, sent: 0 });
+    }
+    const callId = String(body.callId || '').slice(0, 128);
+    const callerName = String(body.callerName || 'MingleWaveChat User').slice(0, 80);
+    const callType = body.callType === 'video' ? 'video' : 'audio';
+
+    const result = await sendPushToUserIds(
+      [calleeId],
+      {
+        type: 'incoming_call',
+        title: `Incoming ${callType === 'video' ? 'Video' : 'Voice'} Call`,
+        body: `${callerName} is calling you on MingleWaveChat`,
+        callId,
+        callType,
+        tag: `call_${callId || verified.uid}`,
+        url: callId ? `./?incoming_call=${encodeURIComponent(callId)}` : './',
+      },
+      { urgency: 'high', ttl: 45 }
+    );
     return res.json({ ok: true, sent: result.sent });
   });
 

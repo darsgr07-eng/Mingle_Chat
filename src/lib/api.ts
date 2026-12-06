@@ -107,8 +107,8 @@ export async function apiFetch(
   if (isTransientNetworkError(lastError)) {
     throw new Error(
       isCrossOrigin
-        ? 'Could not reach MingleWaveChat AI server from this host. Please open the live app link or refresh after ensuring the shared server is public.'
-        : 'Connection to MingleWaveChat server was interrupted. Please refresh or try again in a moment.'
+        ? 'AI server is unreachable from GitHub Pages/APK without a public VITE_API_ORIGIN. Please open the live AI Studio app link directly to use AI.'
+        : 'Connection to MingleWaveChat server was interrupted. Please try again in a moment.'
     );
   }
 

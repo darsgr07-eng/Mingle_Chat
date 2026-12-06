@@ -55,14 +55,20 @@ import firebaseConfig from '../firebase-applet-config.json';
 import { apiFetch } from './lib/api';
 import {
   notifyServerOfBugReport,
+  notifyServerOfIncomingCall,
+  notifyServerOfNewMessage,
   registerPushServiceWorker,
+  showIncomingCallNotification,
+  showIncomingMessageNotification,
   showSystemBugNotification,
+  subscribeUserToBackgroundPush,
 } from './lib/push';
 import {
   isAssistantVoiceId,
   playReceivePop,
   playSendPop,
   speakAssistantText,
+  unlockAudioPlayback,
   type AssistantVoiceId,
   type PreferredLanguage,
 } from './lib/sound';
@@ -200,6 +206,13 @@ export default function App() {
   const callConnectTimerRef = useRef<number | null>(null);
   const ensuredWorkspaceRef = useRef(false);
   const seenBugIdsRef = useRef<Set<string> | null>(null);
+  const seenIncomingCallIdsRef = useRef<Set<string> | null>(null);
+  const seenMessageIdsByChatRef = useRef<Record<string, Set<string>>>({});
+  const userPushRegisteredUidRef = useRef<string | null>(null);
+  const activeChatIdRef = useRef<string | null>(null);
+  activeChatIdRef.current = activeChatId;
+  const chatsRef = useRef<ChatThread[]>([]);
+  chatsRef.current = chats;
   const pendingSignupNameRef = useRef<string | null>(null);
 
   const syncUidLookup = useCallback(
@@ -307,32 +320,79 @@ export default function App() {
     };
   }, []);
 
-  // Register Service Worker & handle notification click navigation
+  // Register Service Worker, unlock mobile audio, & handle notification click navigation
   useEffect(() => {
     registerPushServiceWorker().catch(() => undefined);
 
+    const handleFirstGesture = () => {
+      unlockAudioPlayback();
+    };
+    window.addEventListener('pointerdown', handleFirstGesture, { passive: true });
+    window.addEventListener('keydown', handleFirstGesture, { passive: true });
+
     try {
       const params = new URLSearchParams(window.location.search);
-      if (params.get('section') === 'report_bug') {
+      const sectionParam = params.get('section');
+      const chatParam = params.get('chatId');
+      const callParam = params.get('incoming_call');
+      const actionParam = params.get('action');
+
+      if (sectionParam === 'report_bug') {
         setSettingsSection('report_bug');
+      } else if (chatParam) {
+        setActiveTab('chats');
+        setActiveChatId(chatParam);
+        setSettingsSection(null);
+      } else if (callParam) {
+        setActiveTab('calls');
+        setSettingsSection(null);
+        if (actionParam === 'accept' || actionParam === 'decline') {
+          updateDoc(doc(db, 'calls', callParam), {
+            status: actionParam === 'accept' ? 'connected' : 'declined',
+            ...(actionParam === 'decline' ? { durationSec: 0 } : {}),
+            updatedAt: serverTimestamp(),
+          }).catch(() => undefined);
+        }
       }
     } catch {
       // Ignore query parse error
     }
 
+    let cleanupSw: (() => void) | undefined;
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       const handleSwMessage = (event: MessageEvent) => {
         if (event.data?.type === 'OPEN_ADMIN_BUG_REPORTS') {
           setSettingsSection('report_bug');
           setAdminBugAlert(null);
+        } else if (event.data?.type === 'OPEN_CHAT' && event.data?.chatId) {
+          setActiveTab('chats');
+          setActiveChatId(String(event.data.chatId));
+          setSettingsSection(null);
+        } else if (event.data?.type === 'INCOMING_CALL_ACTION') {
+          setSettingsSection(null);
+          setActiveTab('calls');
+          const targetCallId = String(event.data.callId || '');
+          const act = String(event.data.action || 'open');
+          if (targetCallId && (act === 'accept' || act === 'decline')) {
+            updateDoc(doc(db, 'calls', targetCallId), {
+              status: act === 'accept' ? 'connected' : 'declined',
+              ...(act === 'decline' ? { durationSec: 0 } : {}),
+              updatedAt: serverTimestamp(),
+            }).catch(() => undefined);
+          }
         }
       };
       navigator.serviceWorker.addEventListener('message', handleSwMessage);
-      return () => {
+      cleanupSw = () => {
         navigator.serviceWorker.removeEventListener('message', handleSwMessage);
       };
     }
-    return undefined;
+
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstGesture);
+      window.removeEventListener('keydown', handleFirstGesture);
+      cleanupSw?.();
+    };
   }, []);
 
   // Listen to Firebase Auth
@@ -534,6 +594,24 @@ export default function App() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'chats')
     );
 
+    seenIncomingCallIdsRef.current = null;
+    if (
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      Notification.permission === 'granted' &&
+      userPushRegisteredUidRef.current !== uid
+    ) {
+      userPushRegisteredUidRef.current = uid;
+      firebaseUser
+        .getIdToken()
+        .then((token) =>
+          subscribeUserToBackgroundPush(token, { promptIfNeeded: false })
+        )
+        .catch(() => {
+          userPushRegisteredUidRef.current = null;
+        });
+    }
+
     const unsubCalls = onSnapshot(
       query(collection(db, 'calls'), where('participantIds', 'array-contains', uid)),
       (snap) => {
@@ -541,6 +619,28 @@ export default function App() {
           .map((d) => d.data() as CallLog)
           .filter((c) => !isFakeDemoId(c.callerId) && !isFakeDemoId(c.calleeId));
         setCalls(list);
+
+        if (seenIncomingCallIdsRef.current === null) {
+          seenIncomingCallIdsRef.current = new Set(list.map((c) => c.callId));
+        } else {
+          const seen = seenIncomingCallIdsRef.current;
+          const freshIncoming = list.filter(
+            (c) =>
+              !seen.has(c.callId) &&
+              c.calleeId === uid &&
+              c.status === 'ringing' &&
+              Date.now() - (c.createdAtMs || 0) < 90_000
+          );
+          list.forEach((c) => seen.add(c.callId));
+          if (freshIncoming.length > 0 && account.notificationsEnabled) {
+            const latestCall = freshIncoming[0];
+            showIncomingCallNotification(
+              latestCall.callerName || 'MingleWaveChat User',
+              latestCall.callType,
+              latestCall.callId
+            ).catch(() => undefined);
+          }
+        }
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'calls')
     );
@@ -666,6 +766,48 @@ export default function App() {
             .map((d) => d.data() as ChatMessage)
             .sort((a, b) => a.createdAtMs - b.createdAtMs);
           setMessagesByChat((prev) => ({ ...prev, [cid]: list }));
+
+          const seenSet = seenMessageIdsByChatRef.current[cid];
+          if (!seenSet) {
+            seenMessageIdsByChatRef.current[cid] = new Set(list.map((m) => m.messageId));
+          } else {
+            const freshMsgs = list.filter(
+              (m) =>
+                !seenSet.has(m.messageId) &&
+                m.senderId !== uid &&
+                !m.isDeletedForEveryone &&
+                Date.now() - (m.createdAtMs || 0) < 60_000
+            );
+            list.forEach((m) => seenSet.add(m.messageId));
+
+            if (freshMsgs.length > 0 && account.notificationsEnabled) {
+              const targetThread = chatsRef.current.find((c) => c.chatId === cid);
+              const isMuted = Boolean(targetThread?.mutedBy?.includes(uid));
+              if (!isMuted) {
+                const latest = freshMsgs[freshMsgs.length - 1];
+                playReceivePop(true);
+                const isTabHidden =
+                  typeof document !== 'undefined' && document.visibilityState === 'hidden';
+                if (isTabHidden || cid !== activeChatIdRef.current) {
+                  const previewBody =
+                    latest.type === 'image'
+                      ? '📷 Photo'
+                      : latest.type === 'audio'
+                        ? '🎵 Audio message'
+                        : latest.type === 'document'
+                          ? '📄 Document'
+                          : latest.type === 'location'
+                            ? '📍 Live location'
+                            : latest.text || 'New message';
+                  showIncomingMessageNotification(
+                    latest.senderName || targetThread?.title || 'MingleWaveChat',
+                    previewBody.slice(0, 180),
+                    cid
+                  ).catch(() => undefined);
+                }
+              }
+            }
+          }
         },
         (err) =>
           handleFirestoreError(err, OperationType.LIST, `chats/${cid}/messages`)
@@ -675,7 +817,7 @@ export default function App() {
     return () => {
       unsubs.forEach((u) => u());
     };
-  }, [firebaseUser, account?.onboarded, chatIdsKey]);
+  }, [firebaseUser, account?.onboarded, account?.notificationsEnabled, chatIdsKey]);
 
   const handleGoogleLogin = async () => {
     setLoginLoading(true);
@@ -1297,6 +1439,22 @@ export default function App() {
     // Only invoke Gemini AI Assistant when messaging inside the Assistant thread
     const isAssistantThread = targetChat.participantIds.includes(MINGLE_ASSISTANT_ID);
     if (!isAssistantThread) {
+      const recipientUids = targetChat.participantIds.filter(
+        (id) => id !== account.uid && !isFakeDemoId(id)
+      );
+      if (recipientUids.length > 0 && firebaseUser) {
+        firebaseUser
+          .getIdToken()
+          .then((token) =>
+            notifyServerOfNewMessage(token, {
+              recipientUids,
+              chatId: targetChat.chatId,
+              senderName: safeSenderName,
+              preview: preview.slice(0, 200),
+            })
+          )
+          .catch(() => undefined);
+      }
       return;
     }
 
@@ -1630,7 +1788,7 @@ export default function App() {
     } catch (err) {
       const errMsg =
         err instanceof Error && err.message
-          ? `Sorry, MingleWaveChat Assistant could not respond (${err.message.slice(0, 120)}). Please try again.`
+          ? `Sorry, MingleWaveChat Assistant could not respond (${err.message.slice(0, 350)}). Please try again.`
           : 'Sorry, MingleWaveChat Assistant could not respond right now. Please try again.';
       const errReplyId = generateId('msg');
       const errNow = Date.now();
@@ -1830,6 +1988,18 @@ export default function App() {
             // Call may already have ended
           }
         }, 1400);
+      } else if (firebaseUser) {
+        firebaseUser
+          .getIdToken()
+          .then((token) =>
+            notifyServerOfIncomingCall(token, {
+              calleeId,
+              callId,
+              callerName: safeCallerName,
+              callType,
+            })
+          )
+          .catch(() => undefined);
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `calls/${callId}`);

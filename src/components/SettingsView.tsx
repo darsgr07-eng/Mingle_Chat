@@ -47,8 +47,11 @@ import {
   getNotificationPermissionState,
   isPushSupported,
   sendTestPushNotification,
+  sendUserTestPush,
   subscribeAdminToBackgroundPush,
+  subscribeUserToBackgroundPush,
   unsubscribeAdminFromBackgroundPush,
+  unsubscribeUserFromBackgroundPush,
 } from '../lib/push';
 import {
   extractIndianTenDigits,
@@ -175,6 +178,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   );
   const [pushBusy, setPushBusy] = useState(false);
   const [pushStatusMsg, setPushStatusMsg] = useState('');
+  const [userPushMsg, setUserPushMsg] = useState('');
   const [updatingReportId, setUpdatingReportId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -182,7 +186,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }, [initialSection]);
 
   useEffect(() => {
-    if (!isAdmin) return;
     setPushPermission(getNotificationPermissionState());
     getExistingPushSubscription().then((sub) => {
       setPushSubscribed(Boolean(sub));
@@ -347,6 +350,54 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         setPushStatusMsg(`Test push dispatched to ${res.sent} admin device(s).`);
       } else {
         setPushStatusMsg(res.error || 'Could not send test push.');
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleEnableUserPush = async () => {
+    if (!onGetIdToken || pushBusy) return;
+    setPushBusy(true);
+    setUserPushMsg('');
+    try {
+      const token = await onGetIdToken();
+      const result = await subscribeUserToBackgroundPush(token, { promptIfNeeded: true });
+      setPushPermission(result.permission);
+      setPushSubscribed(result.backgroundPushActive);
+      setUserPushMsg(result.message);
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleDisableUserPush = async () => {
+    if (!onGetIdToken || pushBusy) return;
+    setPushBusy(true);
+    setUserPushMsg('');
+    try {
+      const token = await onGetIdToken();
+      await unsubscribeUserFromBackgroundPush(token);
+      setPushSubscribed(false);
+      setUserPushMsg('Background push & lock-screen ring disabled for this device.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleSendUserTestPush = async () => {
+    if (!onGetIdToken || pushBusy) return;
+    setPushBusy(true);
+    setUserPushMsg('');
+    try {
+      const token = await onGetIdToken();
+      const res = await sendUserTestPush(token);
+      if (res.ok && res.sent > 0) {
+        setUserPushMsg(`Test call ring & push alert sent to ${res.sent} device(s)!`);
+      } else if (res.ok) {
+        setUserPushMsg('Enable Background Push first so your device is registered.');
+      } else {
+        setUserPushMsg(res.error || 'Could not dispatch test push.');
       }
     } finally {
       setPushBusy(false);
@@ -1078,6 +1129,80 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   }`}
                 />
               </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#00A884]/10 dark:bg-[#00A884]/15 border border-[#00A884]/30 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <Bell className="w-5 h-5 text-[#008069] dark:text-[#25D366] shrink-0 mt-0.5" />
+                  <div>
+                    <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                      Background Push & Lock-Screen Ring
+                    </div>
+                    <p className="text-xs text-[#54656F] dark:text-[#AEBAC1] mt-0.5">
+                      Receive incoming call ring alerts and message notifications even when MingleWaveChat is closed or your phone screen is off.
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
+                    pushSubscribed
+                      ? 'bg-[#25D366]/20 text-[#008069] dark:text-[#25D366]'
+                      : pushPermission === 'granted'
+                        ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                        : 'bg-black/10 dark:bg-white/10 text-[#667781] dark:text-[#8696A0]'
+                  }`}
+                >
+                  {pushSubscribed
+                    ? 'Active'
+                    : pushPermission === 'granted'
+                      ? 'Tab Only'
+                      : pushPermission === 'denied'
+                        ? 'Blocked'
+                        : 'Off'}
+                </span>
+              </div>
+
+              {userPushMsg && (
+                <div className="p-2.5 rounded-xl bg-white/80 dark:bg-[#111B21]/70 text-xs text-[#111B21] dark:text-[#E9EDEF]">
+                  {userPushMsg}
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                {isPushSupported() && (
+                  <button
+                    type="button"
+                    disabled={pushBusy}
+                    onClick={pushSubscribed ? handleDisableUserPush : handleEnableUserPush}
+                    className={`px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                      pushSubscribed
+                        ? 'bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] border border-black/10 dark:border-white/15'
+                        : 'bg-[#00A884] hover:bg-[#008F72] text-white'
+                    }`}
+                  >
+                    {pushBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Bell className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {pushSubscribed ? 'Disable Background Push' : 'Enable Background Push & Ring'}
+                    </span>
+                  </button>
+                )}
+
+                {pushSubscribed && (
+                  <button
+                    type="button"
+                    disabled={pushBusy}
+                    onClick={handleSendUserTestPush}
+                    className="px-3.5 py-2 rounded-full bg-white dark:bg-[#202C33] text-[#008069] dark:text-[#00A884] border border-[#00A884]/30 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    Test Ring & Push
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}

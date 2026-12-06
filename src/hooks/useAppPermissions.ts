@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { auth } from '../lib/firebase';
+import { subscribeUserToBackgroundPush } from '../lib/push';
 
 export type PermissionStatusState = 'granted' | 'denied' | 'prompt' | 'unsupported';
 
@@ -163,6 +165,14 @@ export function useAppPermissions() {
         ...prev,
         notifications: perm as PermissionStatusState,
       }));
+      if (perm === 'granted' && auth.currentUser) {
+        auth.currentUser
+          .getIdToken()
+          .then((token) =>
+            subscribeUserToBackgroundPush(token, { promptIfNeeded: false })
+          )
+          .catch(() => undefined);
+      }
       return perm === 'granted';
     } catch {
       return false;

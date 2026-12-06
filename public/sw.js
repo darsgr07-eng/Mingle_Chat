@@ -20,11 +20,15 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('push', (event) => {
   let payload = {
-    title: 'MingleWaveChat Admin Alert',
-    body: 'A new bug report was submitted.',
-    tag: 'bug-report-alert',
-    url: './?section=report_bug',
+    type: 'bug_report',
+    title: 'MingleWaveChat Notification',
+    body: 'You have a new update.',
+    tag: 'mingle-alert',
+    url: './',
     reportId: '',
+    chatId: '',
+    callId: '',
+    callType: 'audio',
   };
 
   if (event.data) {
@@ -40,26 +44,62 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const isCall = payload.type === 'incoming_call';
+  const isMessage = payload.type === 'chat_message';
+
+  const notifOptions = {
+    body: payload.body,
+    icon: './pwa-192x192.png',
+    badge: './pwa-192x192.png',
+    tag:
+      payload.tag ||
+      (isCall
+        ? `call_${payload.callId || Date.now()}`
+        : isMessage
+          ? `msg_${payload.chatId || Date.now()}`
+          : `bug_${payload.reportId || Date.now()}`),
+    renotify: true,
+    requireInteraction: isCall || !isMessage,
+    silent: false,
+    vibrate: isCall
+      ? [500, 220, 500, 220, 500, 220, 500, 220, 500]
+      : [220, 100, 220],
+    actions: isCall
+      ? [
+          { action: 'accept', title: 'Answer' },
+          { action: 'decline', title: 'Decline' },
+        ]
+      : [],
+    data: {
+      type: payload.type,
+      url:
+        payload.url ||
+        (isCall
+          ? `./?incoming_call=${encodeURIComponent(payload.callId || '')}`
+          : isMessage
+            ? `./?chatId=${encodeURIComponent(payload.chatId || '')}`
+            : './?section=report_bug'),
+      reportId: payload.reportId || '',
+      chatId: payload.chatId || '',
+      callId: payload.callId || '',
+    },
+  };
+
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      tag: payload.tag || `bug_${payload.reportId || Date.now()}`,
-      renotify: true,
-      requireInteraction: true,
-      vibrate: [200, 100, 200],
-      data: {
-        url: payload.url || './?section=report_bug',
-        reportId: payload.reportId || '',
-      },
-    })
+    self.registration.showNotification(payload.title, notifOptions)
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl =
-    (event.notification.data && event.notification.data.url) ||
-    './?section=report_bug';
+  const data = event.notification.data || {};
+  const action = event.action || '';
+  const type = data.type || 'bug_report';
+
+  let targetUrl = data.url || './';
+  if (type === 'incoming_call' && data.callId && action) {
+    targetUrl = `./?incoming_call=${encodeURIComponent(data.callId)}&action=${encodeURIComponent(action)}`;
+  }
 
   event.waitUntil(
     self.clients
@@ -67,11 +107,23 @@ self.addEventListener('notificationclick', (event) => {
       .then((clientList) => {
         for (const client of clientList) {
           if ('focus' in client) {
-            client.postMessage({
-              type: 'OPEN_ADMIN_BUG_REPORTS',
-              reportId:
-                (event.notification.data && event.notification.data.reportId) || '',
-            });
+            if (type === 'incoming_call') {
+              client.postMessage({
+                type: 'INCOMING_CALL_ACTION',
+                action: action || 'open',
+                callId: data.callId || '',
+              });
+            } else if (type === 'chat_message') {
+              client.postMessage({
+                type: 'OPEN_CHAT',
+                chatId: data.chatId || '',
+              });
+            } else {
+              client.postMessage({
+                type: 'OPEN_ADMIN_BUG_REPORTS',
+                reportId: data.reportId || '',
+              });
+            }
             return client.focus();
           }
         }

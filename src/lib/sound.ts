@@ -159,6 +159,17 @@ function getCtx(): AudioContext | null {
   return audioCtx;
 }
 
+export function unlockAudioPlayback(): void {
+  try {
+    const ctx = getCtx();
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+  } catch {
+    // Ignore
+  }
+}
+
 function detectSpeechLang(
   text: string,
   preferred: PreferredLanguage = 'auto',
@@ -495,6 +506,9 @@ export function startRingtone(type: 'outgoing' | 'incoming', enabled = true): ()
         osc.start();
         osc.stop(ctx.currentTime + 0.9);
       } else {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate([380, 180, 380]);
+        }
         const notes = [587.33, 783.99, 880, 783.99];
         notes.forEach((freq, idx) => {
           const t = ctx.currentTime + idx * 0.14;
@@ -502,7 +516,7 @@ export function startRingtone(type: 'outgoing' | 'incoming', enabled = true): ()
           const gain = ctx.createGain();
           osc.type = 'triangle';
           osc.frequency.setValueAtTime(freq, t);
-          gain.gain.setValueAtTime(0.08, t);
+          gain.gain.setValueAtTime(0.11, t);
           gain.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
           osc.connect(gain);
           gain.connect(ctx.destination);
@@ -521,6 +535,9 @@ export function startRingtone(type: 'outgoing' | 'incoming', enabled = true): ()
   return () => {
     stopped = true;
     window.clearInterval(interval);
+    if (type === 'incoming' && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(0);
+    }
   };
 }
 

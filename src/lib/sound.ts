@@ -7,7 +7,7 @@ let currentSpeechObjectUrl: string | null = null;
 let currentFetchController: AbortController | null = null;
 let speechToken = 0;
 
-export type PreferredLanguage = 'auto' | 'urdu' | 'hindi' | 'english';
+export type PreferredLanguage = 'auto' | 'urdu' | 'hindi' | 'english' | 'kashmiri';
 
 export type AssistantVoiceId =
   | 'hindi_male'
@@ -15,7 +15,9 @@ export type AssistantVoiceId =
   | 'urdu_male'
   | 'urdu_female'
   | 'english_male'
-  | 'english_female';
+  | 'english_female'
+  | 'kashmiri_male'
+  | 'kashmiri_female';
 
 export interface AssistantVoiceOption {
   id: AssistantVoiceId;
@@ -58,6 +60,22 @@ export const ASSISTANT_VOICES: AssistantVoiceOption[] = [
     language: 'urdu',
     gender: 'female',
     sampleText: 'السلام علیکم! میں MingleWaveChat Assistant ہوں۔ بتائیے آج میں آپ کی کیا مدد کر سکتی ہوں؟',
+  },
+  {
+    id: 'kashmiri_male',
+    label: 'Kashmiri Male (कॉशुर / کُشمِری)',
+    shortLabel: 'Kashmiri (M)',
+    language: 'kashmiri',
+    gender: 'male',
+    sampleText: 'سلام! بیٚیہِ چھُس MingleWaveChat Assistant. توٲہِ چھیو مےٚ سۭتۍ کتھہٕ کٔرٕنؠ؟',
+  },
+  {
+    id: 'kashmiri_female',
+    label: 'Kashmiri Female (कॉशुर / کُشمِری)',
+    shortLabel: 'Kashmiri (F)',
+    language: 'kashmiri',
+    gender: 'female',
+    sampleText: 'سلام! بیٚیہِ چھےٚ MingleWaveChat Assistant. توٲہِ چھیو مےٚ سۭتۍ مدد لوٲوُن؟',
   },
   {
     id: 'english_male',

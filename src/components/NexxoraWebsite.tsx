@@ -156,6 +156,21 @@ const TECH_STACK = [
 
 const PRICING_TIERS = [
   {
+    id: 'premium',
+    name: 'NexxoraMSD Premium AI Suite',
+    timeline: 'Instant Access',
+    priceRange: '$29 / month',
+    scopeValue: 'Unlimited AI Generation & Priority Support',
+    featured: true,
+    summary: 'Exclusive access to AI Image Studio, AI Naat/Nasheed Composer, AI Website Code Generator, and Kashmiri Voice Assistant.',
+    features: [
+      'Unlimited AI Image generation with Imagen 3',
+      'AI Audio & Naat/Nasheed composer with/without music',
+      'AI Website & React/Tailwind code generator',
+      'Kashmiri, Urdu, Hindi & English multilingual voices',
+    ],
+  },
+  {
     id: 'mvp',
     name: 'MVP Launch Sprint',
     timeline: '2–3 Weeks',
@@ -175,7 +190,6 @@ const PRICING_TIERS = [
     timeline: '4–6 Weeks',
     priceRange: '$3,500 – $7,500',
     scopeValue: 'AI & Voice Automation',
-    featured: true,
     summary: 'Complete multi-role platform with AI automation, real-time messaging, or push notifications.',
     features: [
       'Full RBAC admin console & user management',
@@ -875,7 +889,7 @@ export const NexxoraWebsite: React.FC<NexxoraWebsiteProps> = ({ onBack }) => {
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             {PRICING_TIERS.map((tier) => (
               <div
                 key={tier.id}

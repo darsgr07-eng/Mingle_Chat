@@ -38,7 +38,9 @@ type AssistantVoiceId =
   | 'urdu_male'
   | 'urdu_female'
   | 'english_male'
-  | 'english_female';
+  | 'english_female'
+  | 'kashmiri_male'
+  | 'kashmiri_female';
 
 const VOICE_PROFILES: Record<
   AssistantVoiceId,
@@ -63,6 +65,16 @@ const VOICE_PROFILES: Record<
     voiceName: 'Zephyr',
     style:
       'Warm, graceful, polite female voice speaking Urdu and Roman Urdu clearly with natural pronunciation',
+  },
+  kashmiri_male: {
+    voiceName: 'Charon',
+    style:
+      'Warm, respectful male voice speaking Kashmiri (Koshur / کُشمِری) with natural regional accent and authentic pronunciation',
+  },
+  kashmiri_female: {
+    voiceName: 'Kore',
+    style:
+      'Warm, polite female voice speaking Kashmiri (Koshur / کُشمِری) with natural regional accent and authentic pronunciation',
   },
   english_male: {
     voiceName: 'Fenrir',
@@ -231,9 +243,11 @@ function buildSystemPrompt(
       ? '- Always reply warmly in comfortable, natural Urdu (matching Roman Urdu if the user wrote in Roman Urdu, or clear Urdu script اُردو if they wrote/spoke in Urdu).'
       : preferredLanguage === 'hindi'
         ? '- Always reply warmly in comfortable, natural Hindi (Devanagari हिन्दी or friendly Hinglish matching the user).'
-        : preferredLanguage === 'english'
-          ? '- Always reply in clear, warm, natural English.'
-          : '- Automatically match the user’s language and script comfortably: English, Urdu (اُردو or Roman Urdu), or Hindi (हिन्दी or Hinglish). If the user mixes Urdu/Hindi/English (like Roman Urdu or Hinglish), reply naturally in the same friendly style.';
+        : preferredLanguage === 'kashmiri'
+          ? '- Always reply warmly in comfortable, natural Kashmiri (Koshur / کُشمِری / Roman Kashmiri) respecting Kashmiri phrasing and cultural warmth.'
+          : preferredLanguage === 'english'
+            ? '- Always reply in clear, warm, natural English.'
+            : '- Automatically match the user’s language and script comfortably: English, Urdu (اُردو or Roman Urdu), Hindi (हिन्दी or Hinglish), or Kashmiri (کُشمِری / Koshur). If the user writes or speaks in Kashmiri, reply warmly in natural Kashmiri.';
 
   const genderHint =
     voiceType && voiceType.endsWith('_male')
@@ -915,6 +929,110 @@ async function startServer() {
 
     otpStore.delete(storeKey);
     return res.json({ ok: true, verified: true });
+  });
+
+  app.post('/api/ai/image', async (req, res) => {
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(500).json({ error: 'GEMINI_API_KEY is not configured.' });
+      }
+      const { prompt } = req.body as { prompt?: string };
+      const { ai } = getAiClients();
+      const response = await ai.models.generateImages({
+        model: 'imagen-3.0-generate-002',
+        prompt: prompt || 'A stunning professional digital art masterpiece',
+        config: { numberOfImages: 1, outputMimeType: 'image/jpeg', aspectRatio: '1:1' },
+      });
+      const base64 = response.generatedImages?.[0]?.image?.imageBytes;
+      if (!base64) throw new Error('No image generated.');
+      return res.json({ imageUrl: `data:image/jpeg;base64,${base64}` });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Image generation failed.',
+      });
+    }
+  });
+
+  app.post('/api/ai/audio-compose', async (req, res) => {
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(500).json({ error: 'GEMINI_API_KEY is not configured.' });
+      }
+      const { topic, style, withMusic } = req.body as {
+        topic?: string;
+        style?: string;
+        withMusic?: boolean;
+      };
+      const { ai } = getAiClients();
+      const prompt = `Compose spiritual or artistic lyrics and musical arrangement guide for a ${style || 'Naat/Nasheed'} about "${topic || 'Peace, devotion and divine mercy'}". Background music setting: ${withMusic ? 'With soothing ambient instrumental/drone background music' : 'Without background music (A cappella / vocal-only)'}. Return JSON with "title", "lyrics", and "arrangement".`;
+
+      const resp = await generateWithModelFallback((model) =>
+        ai.models.generateContent({
+          model,
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                lyrics: { type: Type.STRING },
+                arrangement: { type: Type.STRING },
+              },
+              required: ['title', 'lyrics', 'arrangement'],
+            },
+          },
+        })
+      );
+      const data = JSON.parse(resp.text || '{}');
+      return res.json({ ok: true, ...data });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Audio composition failed.',
+      });
+    }
+  });
+
+  app.post('/api/ai/code-website', async (req, res) => {
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(500).json({ error: 'GEMINI_API_KEY is not configured.' });
+      }
+      const { prompt } = req.body as { prompt?: string };
+      const { ai } = getAiClients();
+      const systemInstruction =
+        'You are an expert full-stack web engineer. Generate complete, clean, responsive HTML/CSS/Tailwind website code based on the user request. Return JSON with "title" and "htmlCode" (containing valid standalone HTML with Tailwind CSS CDN).';
+
+      const resp = await generateWithModelFallback((model) =>
+        ai.models.generateContent({
+          model,
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: prompt || 'Build a modern professional landing page' }],
+            },
+          ],
+          config: {
+            systemInstruction,
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                htmlCode: { type: Type.STRING },
+              },
+              required: ['title', 'htmlCode'],
+            },
+          },
+        })
+      );
+      const data = JSON.parse(resp.text || '{}');
+      return res.json({ ok: true, ...data });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Website code generation failed.',
+      });
+    }
   });
 
   app.post('/api/assistant/chat', async (req, res) => {

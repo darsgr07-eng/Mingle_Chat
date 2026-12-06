@@ -7,6 +7,7 @@ import {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile,
   type User as FirebaseUser,
@@ -675,9 +676,14 @@ export default function App() {
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         return;
       }
-      setLoginError(
-        err instanceof Error ? err.message : 'Unable to sign in with Google.'
-      );
+      try {
+        await signInWithRedirect(auth, googleProvider);
+        return;
+      } catch (redirectErr) {
+        setLoginError(
+          redirectErr instanceof Error ? redirectErr.message : (err instanceof Error ? err.message : 'Unable to sign in with Google.')
+        );
+      }
     } finally {
       setLoginLoading(false);
     }
@@ -703,9 +709,14 @@ export default function App() {
           'An account already exists with this email using Google. Please sign in with Google.'
         );
       } else {
-        setLoginError(
-          err instanceof Error ? err.message : 'Unable to sign in with GitHub.'
-        );
+        try {
+          await signInWithRedirect(auth, githubProvider);
+          return;
+        } catch (redirectErr) {
+          setLoginError(
+            redirectErr instanceof Error ? redirectErr.message : (err instanceof Error ? err.message : 'Unable to sign in with GitHub.')
+          );
+        }
       }
     } finally {
       setLoginLoading(false);

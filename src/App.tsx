@@ -1318,7 +1318,7 @@ export default function App() {
 
       if (effectiveMode === 'chat') {
         if (
-          /\b(build|create|make|design|write|generate|banao|likho|code)\b.*\b(website|web\s*page|landing\s*page|html|portfolio|site|web\s*app)\b/i.test(
+          /\b(build|create|make|design|write|generate|banao|banana|bana\s*na|likho|code)\b.*\b(website|web\s*page|landing\s*page|html|portfolio|site|web\s*app)\b/i.test(
             q
           )
         ) {
@@ -1327,12 +1327,12 @@ export default function App() {
           /\b(naat|nasheed|hamd|kalam|tarana|song|gaana|rap|hip[\s-]*hop|trap|lo[\s-]*fi|ai\s*music|instrumental|bg\s*music|melody|beat|beats|tune)\b/i.test(
             q
           ) &&
-          /\b(sing|rap|recite|compose|create|make|generate|banao|sunao|padho|write|with\s*music|without\s*music|bina\s*music|bg\s*music|beat|audio|music|2\s*min|acchi|mast)\b/i.test(
+          /\b(sing|rap|recite|compose|create|make|generate|banao|banana|bana\s*na|bana\s*do|kar\s*do|chahiye|sunao|padho|write|likho|likh\s*do|type|style|with\s*music|without\s*music|bina\s*music|bg\s*music|beat|audio|music|2\s*min|acchi|mast)\b/i.test(
             q
           )
         ) {
           effectiveMode = 'audio';
-          if (/\b(rap|hip[\s-]*hop|trap)\b/i.test(q)) inferredStyle = 'Rap';
+          if (/\b(rap|hip[\s-]*hop|trap|rapper|drill)\b/i.test(q)) inferredStyle = 'Rap';
           else if (/\b(lo[\s-]*fi|chill)\b/i.test(q)) inferredStyle = 'Lo-Fi';
           else if (/\b(ai\s*music|instrumental|beats?|tune|bgm|only\s*music)\b/i.test(q) && !/\b(naat|nasheed|hamd|song|gaana|kalam|rap)\b/i.test(q)) {
             inferredStyle = 'AI Music';
@@ -1356,11 +1356,19 @@ export default function App() {
             inferredWithMusic = !/naat|nasheed|hamd/i.test(inferredStyle);
           }
         } else if (
-          /\b(generate|create|draw|make|paint|design|banao)\b.*\b(image|picture|photo|art|artwork|wallpaper|illustration|logo|tasveer|graphics|4k|hd)\b/i.test(
+          /\b(generate|create|draw|make|paint|design|banao|banana|bana\s*na)\b.*\b(image|picture|photo|art|artwork|wallpaper|illustration|logo|tasveer|graphics|4k|hd)\b/i.test(
             q
           )
         ) {
           effectiveMode = 'image';
+        }
+      } else if (effectiveMode === 'audio' && inferredStyle === 'Song') {
+        if (/\b(rap|hip[\s-]*hop|trap|rapper|drill)\b/i.test(q)) {
+          inferredStyle = 'Rap';
+          inferredWithMusic = true;
+        } else if (/\b(lo[\s-]*fi|chill)\b/i.test(q)) {
+          inferredStyle = 'Lo-Fi';
+          inferredWithMusic = true;
         }
       }
     }
@@ -1463,6 +1471,8 @@ export default function App() {
           arrangement?: string;
           audioBase64?: string;
           mimeType?: string;
+          ttsQuotaExhausted?: boolean;
+          ttsNotice?: string;
           voiceType?: string;
           withMusic?: boolean;
           style?: string;
@@ -1510,6 +1520,7 @@ export default function App() {
           keyScale: data.keyScale,
           tempoBpm: data.tempoBpm,
           isInstrumental: isInstrumentalTrack,
+          ttsQuotaFallback: Boolean(data.ttsQuotaExhausted && !data.audioBase64),
         });
 
         await writeAssistantReply({

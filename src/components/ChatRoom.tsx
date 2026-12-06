@@ -156,7 +156,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   // AI Studio controls (Image, Audio Naat/Song, Website Builder)
   const [aiMode, setAiMode] = useState<AssistantStudioMode>('chat');
   const [audioStyle, setAudioStyle] = useState<
-    'Song' | 'Rap' | 'Lo-Fi' | 'AI Music' | 'Naat' | 'Nasheed' | 'Kashmiri Kalam' | 'Urdu Poetry'
+    'Song' | 'AI Music' | 'Naat' | 'Nasheed' | 'Kashmiri Kalam' | 'Urdu Poetry'
   >('Song');
   const [audioWithMusic, setAudioWithMusic] = useState<boolean>(true);
   const [audioDurationTarget, setAudioDurationTarget] = useState<30 | 120>(30);
@@ -485,6 +485,10 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         return built.blob;
       }
 
+      if (meta.ttsQuotaFallback && !meta.withMusic) {
+        return null;
+      }
+
       const ttsRes = await fetch(getApiUrl('/api/assistant/tts'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -496,6 +500,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
       const ttsData = (await ttsRes.json().catch(() => ({}))) as {
         audioBase64?: string;
         mimeType?: string;
+        quotaExhausted?: boolean;
       };
       if (ttsData.audioBase64) {
         const built = await buildStudioAudioBlob({
@@ -510,6 +515,19 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         });
         await saveStudioAudio(msg.messageId, built.blob);
         return built.blob;
+      }
+      if (meta.withMusic) {
+        const builtBeatOnly = await buildStudioAudioBlob({
+          vocalBase64: '',
+          withMusic: true,
+          style: meta.style,
+          targetDurationSec: meta.targetDurationSec || meta.durationSec || 36,
+          beatStyle: meta.beatStyle,
+          keyScale: meta.keyScale,
+          tempoBpm: meta.tempoBpm,
+        });
+        await saveStudioAudio(msg.messageId, builtBeatOnly.blob);
+        return builtBeatOnly.blob;
       }
     } catch {
       // Fallback handled by caller
@@ -999,10 +1017,14 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                                 <div className="text-[11px] text-[#008069] dark:text-[#25D366] font-medium truncate">
                                   {studioMeta.style} ·{' '}
                                   {studioMeta.isInstrumental
-                                    ? 'AI Stereo Instrumental'
-                                    : studioMeta.withMusic
-                                      ? 'With Background Music'
-                                      : 'Without Music (Vocal Only)'}
+                                    ? studioMeta.ttsQuotaFallback
+                                      ? 'Beat Instrumental (Voice Quota Limit)'
+                                      : 'AI Stereo Instrumental'
+                                    : studioMeta.ttsQuotaFallback
+                                      ? 'Device Voice Fallback'
+                                      : studioMeta.withMusic
+                                        ? 'With Background Beat'
+                                        : 'Without Music (Vocal Only)'}
                                 </div>
                               </div>
                             </div>
@@ -1588,7 +1610,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
               [
                 { id: 'chat', label: 'Chat', icon: MessageCircle },
                 { id: 'image', label: 'Create Image', icon: Sparkles },
-                { id: 'audio', label: 'Song / Rap / Naat', icon: Music },
+                { id: 'audio', label: 'Naat / Song', icon: Music },
                 { id: 'website', label: 'Build Website', icon: Code2 },
               ] as const
             ).map((mode) => {
@@ -1619,7 +1641,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
               <div className="flex items-center gap-1 overflow-x-auto">
                 {(
-                  ['Song', 'Rap', 'Lo-Fi', 'AI Music', 'Naat', 'Nasheed', 'Kashmiri Kalam', 'Urdu Poetry'] as const
+                  ['Song', 'AI Music', 'Naat', 'Nasheed', 'Kashmiri Kalam', 'Urdu Poetry'] as const
                 ).map((st) => (
                   <button
                     key={st}
@@ -1628,7 +1650,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                       setAudioStyle(st);
                       if (st === 'Naat' || st === 'Nasheed') {
                         setAudioWithMusic(false);
-                      } else if (st === 'Song' || st === 'Rap' || st === 'Lo-Fi' || st === 'AI Music') {
+                      } else if (st === 'Song' || st === 'AI Music') {
                         setAudioWithMusic(true);
                       }
                     }}
@@ -1765,7 +1787,11 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                     ? aiMode === 'image'
                       ? 'Describe the image to generate...'
                       : aiMode === 'audio'
-                        ? `${audioStyle === 'AI Music' ? 'Mood/genre for AI Music' : `Topic for ${audioStyle}`} (${audioDurationTarget === 120 ? '2 Min' : '30s'}${audioStyle === 'AI Music' ? '' : audioWithMusic ? ', With Music' : ', Vocal Only'})...`
+                        ? audioStyle === 'AI Music'
+                          ? `Mood/genre for AI Music (${audioDurationTarget === 120 ? '2 Min' : '30s'})...`
+                          : audioStyle === 'Song'
+                            ? `Topic & vibe (e.g. Rap type, Romantic, Sad · ${audioDurationTarget === 120 ? '2 Min' : '30s'})...`
+                            : `Topic for ${audioStyle} (${audioDurationTarget === 120 ? '2 Min' : '30s'}${audioWithMusic ? ', With Beat' : ', Vocal Only'})...`
                         : aiMode === 'website'
                           ? 'Describe the website you want coded...'
                           : 'Ask in Kashmiri, Urdu, Hindi, or English...'

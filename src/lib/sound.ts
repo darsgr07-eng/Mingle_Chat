@@ -6,6 +6,7 @@ let currentSpeechAudio: HTMLAudioElement | null = null;
 let currentSpeechObjectUrl: string | null = null;
 let currentFetchController: AbortController | null = null;
 let speechToken = 0;
+let serverTtsBlockedUntil = 0;
 
 export type PreferredLanguage = 'auto' | 'kashmiri' | 'urdu' | 'hindi' | 'english';
 
@@ -287,78 +288,84 @@ export async function speakAssistantText(
   };
 
   let ttsError = '';
-  const controller = new AbortController();
-  currentFetchController = controller;
+  if (Date.now() >= serverTtsBlockedUntil) {
+    const controller = new AbortController();
+    currentFetchController = controller;
 
-  try {
-    const res = await fetch(getApiUrl('/api/assistant/tts'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: clean, voiceType }),
-      signal: controller.signal,
-    });
-    if (myToken !== speechToken) {
-      finish();
-      return { ok: false, source: 'cancelled' };
-    }
-    if (res.ok) {
-      const data = (await res.json()) as {
-        audioBase64?: string;
-        mimeType?: string;
-        fallbackToBrowser?: boolean;
-        notice?: string;
-      };
+    try {
+      const res = await fetch(getApiUrl('/api/assistant/tts'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: clean, voiceType }),
+        signal: controller.signal,
+      });
       if (myToken !== speechToken) {
         finish();
         return { ok: false, source: 'cancelled' };
       }
-      if (data.audioBase64) {
-        const objUrl = base64ToBlobUrl(
-          data.audioBase64,
-          data.mimeType || 'audio/wav'
-        );
-        currentSpeechObjectUrl = objUrl;
-        const audio = new Audio(objUrl);
-        currentSpeechAudio = audio;
-        audio.onended = () => {
-          if (currentSpeechAudio === audio) {
-            currentSpeechAudio = null;
-          }
-          if (currentSpeechObjectUrl === objUrl) {
-            URL.revokeObjectURL(objUrl);
-            currentSpeechObjectUrl = null;
-          }
-          finish();
+      if (res.ok) {
+        const data = (await res.json()) as {
+          audioBase64?: string;
+          mimeType?: string;
+          fallbackToBrowser?: boolean;
+          quotaExhausted?: boolean;
+          notice?: string;
         };
-        audio.onerror = () => {
-          if (currentSpeechAudio === audio) {
-            currentSpeechAudio = null;
-          }
-          if (currentSpeechObjectUrl === objUrl) {
-            URL.revokeObjectURL(objUrl);
-            currentSpeechObjectUrl = null;
-          }
+        if (myToken !== speechToken) {
           finish();
-        };
-        await audio.play();
-        return { ok: true, source: 'gemini' };
+          return { ok: false, source: 'cancelled' };
+        }
+        if (data.quotaExhausted) {
+          serverTtsBlockedUntil = Date.now() + 60 * 1000;
+        }
+        if (data.audioBase64) {
+          const objUrl = base64ToBlobUrl(
+            data.audioBase64,
+            data.mimeType || 'audio/wav'
+          );
+          currentSpeechObjectUrl = objUrl;
+          const audio = new Audio(objUrl);
+          currentSpeechAudio = audio;
+          audio.onended = () => {
+            if (currentSpeechAudio === audio) {
+              currentSpeechAudio = null;
+            }
+            if (currentSpeechObjectUrl === objUrl) {
+              URL.revokeObjectURL(objUrl);
+              currentSpeechObjectUrl = null;
+            }
+            finish();
+          };
+          audio.onerror = () => {
+            if (currentSpeechAudio === audio) {
+              currentSpeechAudio = null;
+            }
+            if (currentSpeechObjectUrl === objUrl) {
+              URL.revokeObjectURL(objUrl);
+              currentSpeechObjectUrl = null;
+            }
+            finish();
+          };
+          await audio.play();
+          return { ok: true, source: 'gemini' };
+        }
+        if (data.notice) {
+          ttsError = data.notice;
+        }
+      } else {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        ttsError = errData.error || `TTS service error (${res.status})`;
       }
-      if (data.notice) {
-        ttsError = data.notice;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        finish();
+        return { ok: false, source: 'cancelled' };
       }
-    } else {
-      const errData = (await res.json().catch(() => ({}))) as { error?: string };
-      ttsError = errData.error || `TTS service error (${res.status})`;
-    }
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      finish();
-      return { ok: false, source: 'cancelled' };
-    }
-    ttsError = err instanceof Error ? err.message : 'TTS request failed';
-  } finally {
-    if (currentFetchController === controller) {
-      currentFetchController = null;
+      ttsError = err instanceof Error ? err.message : 'TTS request failed';
+    } finally {
+      if (currentFetchController === controller) {
+        currentFetchController = null;
+      }
     }
   }
 

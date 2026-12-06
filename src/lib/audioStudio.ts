@@ -16,6 +16,7 @@ export interface StudioAudioMeta {
   keyScale?: string;
   tempoBpm?: number;
   isInstrumental?: boolean;
+  ttsQuotaFallback?: boolean;
 }
 
 export function encodeStudioAudioMeta(meta: StudioAudioMeta): string {

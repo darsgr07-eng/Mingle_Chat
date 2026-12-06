@@ -171,11 +171,13 @@ function concatAudioClipsAsWavBase64(
 let cachedAi: GoogleGenAI | null = null;
 let cachedTtsAi: GoogleGenAI | null = null;
 let cachedKey: string | undefined;
+const ttsCooldownUntil: Record<string, number> = {};
 
 function getAiClients(): { ai: GoogleGenAI; ttsAi: GoogleGenAI } {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!cachedAi || !cachedTtsAi || cachedKey !== apiKey) {
     cachedKey = apiKey;
+    Object.keys(ttsCooldownUntil).forEach((k) => delete ttsCooldownUntil[k]);
     cachedAi = new GoogleGenAI({
       apiKey,
       httpOptions: {
@@ -195,6 +197,17 @@ function getAiClients(): { ai: GoogleGenAI; ttsAi: GoogleGenAI } {
     });
   }
   return { ai: cachedAi, ttsAi: cachedTtsAi };
+}
+
+function recordTtsCooldown(model: string, err: unknown): void {
+  const rawMsg = err instanceof Error ? err.message : String(err || '');
+  const isDaily = /PerDay|GenerateRequestsPerDay/i.test(rawMsg);
+  const delayMatch = rawMsg.match(/"retryDelay"\s*:\s*"(\d+)s"/i) || rawMsg.match(/retry in\s+(\d+)/i);
+  const parsedSec = delayMatch ? Number(delayMatch[1]) : 0;
+  const cooldownMs = isDaily
+    ? 10 * 60 * 1000
+    : Math.min(120 * 1000, Math.max(45 * 1000, (parsedSec + 3) * 1000));
+  ttsCooldownUntil[model] = Date.now() + cooldownMs;
 }
 
 function normalizeMimeType(rawMime: string, fallback: string): string {
@@ -261,7 +274,8 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 1): Promise<T> {
     } catch (err) {
       lastError = err;
       const { status } = extractErrorDetails(err);
-      const isRetryable = status === 429 || status === 503 || status >= 500;
+      // Never retry 429 quota limits immediately as it wastes quota and triggers cascading rate limits
+      const isRetryable = status === 503 || status >= 500;
       if (!isRetryable || attempt === maxRetries) {
         throw err;
       }
@@ -269,6 +283,95 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 1): Promise<T> {
     }
   }
   throw lastError;
+}
+
+async function synthesizeSpeechWithQuotaGuard(
+  ttsAi: GoogleGenAI,
+  text: string,
+  voiceName: string,
+  style: string
+): Promise<{
+  audioBase64: string;
+  mimeType: string;
+  quotaExhausted: boolean;
+  notice?: string;
+}> {
+  const now = Date.now();
+  let sawQuota = false;
+
+  for (let i = 0; i < TTS_MODELS.length; i++) {
+    const ttsModel = TTS_MODELS[i];
+    if ((ttsCooldownUntil[ttsModel] || 0) > now) {
+      sawQuota = true;
+      continue;
+    }
+
+    try {
+      const response = await withRetry(
+        () =>
+          ttsAi.models.generateContent({
+            model: ttsModel,
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    text,
+                    speechMetadata: { style },
+                  },
+                ],
+              },
+            ],
+            config: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName },
+                },
+              },
+            },
+          }),
+        1
+      );
+
+      const inline = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+      if (inline?.data) {
+        const rawMime = (inline.mimeType || 'audio/wav').toLowerCase();
+        if (rawMime.includes('l16') || rawMime.includes('pcm')) {
+          return {
+            audioBase64: wrapPcmAsWav(inline.data, 24000),
+            mimeType: 'audio/wav',
+            quotaExhausted: false,
+          };
+        }
+        return {
+          audioBase64: inline.data,
+          mimeType: inline.mimeType || 'audio/wav',
+          quotaExhausted: false,
+        };
+      }
+    } catch (err) {
+      const { status } = extractErrorDetails(err);
+      if (status === 429) {
+        sawQuota = true;
+        recordTtsCooldown(ttsModel, err);
+        continue;
+      }
+      if (status === 503 || status >= 500 || status === 404) {
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  return {
+    audioBase64: '',
+    mimeType: 'audio/wav',
+    quotaExhausted: sawQuota,
+    notice: sawQuota
+      ? 'Free-tier Gemini TTS quota reached right now; using instrumental / device voice fallback.'
+      : 'Using device speech synthesis.',
+  };
 }
 
 async function generateWithModelFallback<T>(
@@ -1208,72 +1311,23 @@ Return JSON with:
             : `${voiceProfile.style}. ${composed.vocalStyle || `Perform this ${cleanStyle} in a melodious, deeply soulful, expressive studio vocal voice.`}`;
 
       let audioBase64 = '';
-      const audioMime = 'audio/wav';
+      let audioMime = 'audio/wav';
+      let ttsQuotaExhausted = false;
+      let ttsNotice = '';
 
       if (!isPureInstrumental && stanzas.length > 0) {
-        const synthStanza = async (
-          stanzaText: string
-        ): Promise<{ base64: string; isPcm: boolean } | null> => {
-          for (let i = 0; i < TTS_MODELS.length; i++) {
-            try {
-              const ttsResp = await withRetry(
-                () =>
-                  ttsAi.models.generateContent({
-                    model: TTS_MODELS[i],
-                    contents: [
-                      {
-                        role: 'user',
-                        parts: [
-                          {
-                            text: stanzaText.slice(0, 650),
-                            speechMetadata: { style: ttsStyle },
-                          },
-                        ],
-                      },
-                    ],
-                    config: {
-                      responseModalities: ['AUDIO'],
-                      speechConfig: {
-                        voiceConfig: {
-                          prebuiltVoiceConfig: { voiceName: voiceProfile.voiceName },
-                        },
-                      },
-                    },
-                  }),
-                1
-              );
-              const inline = ttsResp.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-              if (inline?.data) {
-                const rawMime = (inline.mimeType || 'audio/wav').toLowerCase();
-                return {
-                  base64: inline.data,
-                  isPcm: rawMime.includes('l16') || rawMime.includes('pcm'),
-                };
-              }
-            } catch (ttsErr) {
-              if (i === TTS_MODELS.length - 1) {
-                console.warn('Stanza TTS fallback failed:', ttsErr);
-              }
-            }
-          }
-          return null;
-        };
-
-        // Synthesize stanzas in parallel for fast assembly
-        const results = await Promise.all(stanzas.map((st) => synthStanza(st)));
-        const validClips = results.filter(
-          (r): r is { base64: string; isPcm: boolean } => r !== null
+        // Synthesize combined stanzas in ONE single TTS call to conserve Free Tier RPM/RPD quota
+        const singlePassText = stanzas.join('\n<breath>\n').slice(0, 1150);
+        const ttsResult = await synthesizeSpeechWithQuotaGuard(
+          ttsAi,
+          singlePassText,
+          voiceProfile.voiceName,
+          ttsStyle
         );
-        if (validClips.length > 0) {
-          const gapMs = isRap
-            ? 320
-            : isPopSong
-              ? 850
-              : withMusic
-                ? 1500
-                : 900;
-          audioBase64 = concatAudioClipsAsWavBase64(validClips, gapMs, 24000);
-        }
+        audioBase64 = ttsResult.audioBase64;
+        audioMime = ttsResult.mimeType;
+        ttsQuotaExhausted = ttsResult.quotaExhausted;
+        ttsNotice = ttsResult.notice || '';
       }
 
       const defaultBeatStyle = isRap
@@ -1295,6 +1349,8 @@ Return JSON with:
           (withMusic ? 'Studio vocals with punchy drum beat & music' : 'Pure studio vocal recitation'),
         audioBase64,
         mimeType: audioMime,
+        ttsQuotaExhausted,
+        ttsNotice,
         voiceType: selectedVoiceKey,
         withMusic: Boolean(withMusic || isPureInstrumental),
         style: cleanStyle,
@@ -1546,79 +1602,25 @@ Technical & Design Standards:
       const voiceProfile = VOICE_PROFILES[voiceKey];
 
       const { ttsAi } = getAiClients();
-      let lastTtsError: unknown;
-      let audioBase64 = '';
-      let audioMime = 'audio/wav';
+      const ttsResult = await synthesizeSpeechWithQuotaGuard(
+        ttsAi,
+        cleanText,
+        voiceProfile.voiceName,
+        voiceProfile.style
+      );
 
-      for (let i = 0; i < TTS_MODELS.length; i++) {
-        const ttsModel = TTS_MODELS[i];
-        try {
-          const response = await withRetry(
-            () =>
-              ttsAi.models.generateContent({
-                model: ttsModel,
-                contents: [
-                  {
-                    role: 'user',
-                    parts: [
-                      {
-                        text: cleanText,
-                        speechMetadata: {
-                          style: voiceProfile.style,
-                        },
-                      },
-                    ],
-                  },
-                ],
-                config: {
-                  responseModalities: ['AUDIO'],
-                  speechConfig: {
-                    voiceConfig: {
-                      prebuiltVoiceConfig: { voiceName: voiceProfile.voiceName },
-                    },
-                  },
-                },
-              }),
-            2
-          );
-
-          const inline = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-          if (inline?.data) {
-            const rawMime = (inline.mimeType || 'audio/wav').toLowerCase();
-            if (rawMime.includes('l16') || rawMime.includes('pcm')) {
-              audioBase64 = wrapPcmAsWav(inline.data, 24000);
-              audioMime = 'audio/wav';
-            } else {
-              audioBase64 = inline.data;
-              audioMime = inline.mimeType || 'audio/wav';
-            }
-            break;
-          }
-        } catch (err) {
-          lastTtsError = err;
-          const { status } = extractErrorDetails(err);
-          const canFallback =
-            i < TTS_MODELS.length - 1 &&
-            (status === 429 || status === 503 || status >= 500 || status === 404);
-          if (!canFallback) {
-            throw err;
-          }
-          console.warn(`TTS model ${ttsModel} unavailable (${status}), falling back to ${TTS_MODELS[i + 1]}`);
-        }
-      }
-
-      if (!audioBase64) {
-        if (lastTtsError) throw lastTtsError;
+      if (!ttsResult.audioBase64) {
         return res.json({
           audioBase64: '',
           fallbackToBrowser: true,
-          notice: 'Using device speech synthesis.',
+          quotaExhausted: ttsResult.quotaExhausted,
+          notice: ttsResult.notice || 'Using device speech synthesis.',
         });
       }
 
       return res.json({
-        audioBase64,
-        mimeType: audioMime,
+        audioBase64: ttsResult.audioBase64,
+        mimeType: ttsResult.mimeType,
         voiceType: voiceKey,
       });
     } catch (err) {

@@ -52,7 +52,7 @@ import {
   sanitizePhoneLookupKey,
 } from './lib/firebase';
 import firebaseConfig from '../firebase-applet-config.json';
-import { apiFetch } from './lib/api';
+import { apiFetch, formatApiHttpError } from './lib/api';
 import {
   notifyServerOfBugReport,
   notifyServerOfIncomingCall,
@@ -1640,7 +1640,9 @@ export default function App() {
           error?: string;
         };
         if (!res.ok || !data.imageUrl) {
-          throw new Error(data.error || `Image studio error (${res.status})`);
+          throw new Error(
+            data.error || formatApiHttpError(res.status, `Image studio error (${res.status})`)
+          );
         }
         const safeImageUrl = await ensureFitImageDataUrl(data.imageUrl, 190000);
         const caption = data.title
@@ -1687,7 +1689,9 @@ export default function App() {
           error?: string;
         };
         if (!res.ok || !data.lyrics) {
-          throw new Error(data.error || `Audio studio error (${res.status})`);
+          throw new Error(
+            data.error || formatApiHttpError(res.status, `Audio studio error (${res.status})`)
+          );
         }
 
         const replyId = generateId('msg');
@@ -1760,7 +1764,9 @@ export default function App() {
           error?: string;
         };
         if (!res.ok || !data.htmlCode) {
-          throw new Error(data.error || `Website builder error (${res.status})`);
+          throw new Error(
+            data.error || formatApiHttpError(res.status, `Website builder error (${res.status})`)
+          );
         }
 
         let htmlDataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(data.htmlCode)}`;
@@ -1810,7 +1816,9 @@ export default function App() {
       try {
         data = JSON.parse(rawText);
       } catch {
-        data = { error: res.ok ? rawText : `Server error (${res.status}). Please try again.` };
+        data = {
+          error: res.ok ? rawText : formatApiHttpError(res.status, rawText),
+        };
       }
 
       const replyText = res.ok
@@ -1871,10 +1879,10 @@ export default function App() {
 
   const handleToggleChatArrayField = async (
     chat: ChatThread,
-    field: 'pinnedBy' | 'archivedBy' | 'mutedBy'
+    field: 'pinnedBy' | 'archivedBy' | 'mutedBy' | 'lockedBy'
   ) => {
     if (!account) return;
-    const current = chat[field];
+    const current = chat[field] || [];
     const next = current.includes(account.uid)
       ? current.filter((id) => id !== account.uid)
       : [...current, account.uid];
@@ -1967,7 +1975,7 @@ export default function App() {
 
   const handleUpdateChatSettings = async (
     chat: ChatThread,
-    updates: Partial<Pick<ChatThread, 'title' | 'subtitle' | 'whoCanSend'>>
+    updates: Partial<Pick<ChatThread, 'title' | 'subtitle' | 'whoCanSend' | 'avatar'>>
   ) => {
     if (!account) return;
     const isAdminUser =
@@ -1981,8 +1989,20 @@ export default function App() {
     if (updates.title !== undefined) payload.title = updates.title.trim().slice(0, 100);
     if (updates.subtitle !== undefined) payload.subtitle = updates.subtitle.trim().slice(0, 140);
     if (updates.whoCanSend !== undefined) payload.whoCanSend = updates.whoCanSend;
+    if (updates.avatar !== undefined) payload.avatar = updates.avatar.slice(0, 50000);
 
     await updateDoc(doc(db, 'chats', chat.chatId), payload);
+
+    // Sync avatar change back to parent Community when editing its announcement chat
+    if (chat.type === 'community' && updates.avatar !== undefined) {
+      const parentComm = communities.find((c) => c.announcementChatId === chat.chatId);
+      if (parentComm) {
+        await updateDoc(doc(db, 'communities', parentComm.communityId), {
+          avatar: updates.avatar.slice(0, 50000),
+          updatedAt: serverTimestamp(),
+        }).catch(() => undefined);
+      }
+    }
   };
 
   const handleToggleChatAdmin = async (
@@ -3777,6 +3797,7 @@ export default function App() {
             onTogglePin={(chat) => handleToggleChatArrayField(chat, 'pinnedBy')}
             onToggleArchive={(chat) => handleToggleChatArrayField(chat, 'archivedBy')}
             onToggleMute={(chat) => handleToggleChatArrayField(chat, 'mutedBy')}
+            onToggleLock={(chat) => handleToggleChatArrayField(chat, 'lockedBy')}
             onDeleteChat={handleDeleteChat}
             onLeaveChat={handleLeaveChat}
           />

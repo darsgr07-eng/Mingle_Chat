@@ -87,6 +87,7 @@
         "pinnedBy": { "type": "array" },
         "archivedBy": { "type": "array" },
         "mutedBy": { "type": "array" },
+        "lockedBy": { "type": "array", "description": "Bounded list (max 25) of UIDs who locked this chat." },
         "lastMessageText": { "type": "string", "minLength": 0, "maxLength": 500 },
         "lastMessageSenderId": { "type": "string", "minLength": 0, "maxLength": 128 },
         "lastMessageStatus": { "type": "string", "enum": ["sent", "delivered", "read"] },

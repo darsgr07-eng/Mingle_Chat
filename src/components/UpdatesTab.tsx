@@ -413,7 +413,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
   return (
     <div className="flex flex-col h-full bg-white dark:bg-[#111B21] relative">
       {/* Header */}
-      <header className="h-14 px-4 flex items-center justify-between bg-[#008069] md:bg-white dark:bg-[#202C33] md:dark:bg-[#111B21] text-white md:text-[#111B21] md:dark:text-[#E9EDEF] border-b border-black/5 dark:border-white/10 shrink-0">
+      <header className="min-h-[56px] pt-safe px-4 flex items-center justify-between bg-[#008069] md:bg-white dark:bg-[#202C33] md:dark:bg-[#111B21] text-white md:text-[#111B21] md:dark:text-[#E9EDEF] border-b border-black/5 dark:border-white/10 shrink-0">
         <h1 className="text-xl font-bold tracking-tight">Updates</h1>
         <div className="flex items-center gap-0.5">
           <button
@@ -796,7 +796,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
           style={{ height: 'var(--visual-viewport-height, 100dvh)' }}
           className="fixed inset-0 z-40 md:absolute md:inset-0 md:h-full bg-[#EFEAE2] dark:bg-[#0B141A] flex flex-col min-h-0"
         >
-          <header className="h-14 px-2 sm:px-4 flex items-center justify-between bg-[#008069] dark:bg-[#202C33] text-white shrink-0">
+          <header className="min-h-[56px] pt-safe px-2 sm:px-4 flex items-center justify-between bg-[#008069] dark:bg-[#202C33] text-white shrink-0">
             <div className="flex items-center gap-2 min-w-0 flex-1">
               <button
                 type="button"

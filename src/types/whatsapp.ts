@@ -62,6 +62,7 @@ export interface ChatThread {
   pinnedBy: string[];
   archivedBy: string[];
   mutedBy: string[];
+  lockedBy?: string[];
   lastMessageText: string;
   lastMessageSenderId: string;
   lastMessageStatus: MessageStatus;

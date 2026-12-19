@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Camera,
   Loader2,
   Lock,
   LogOut,
@@ -22,7 +23,11 @@ import {
   sanitizeEmailLookupKey,
   sanitizePhoneLookupKey,
 } from '../lib/firebase';
-import { getResolvedChatTitle, MINGLE_ASSISTANT_ID } from '../lib/seedData';
+import {
+  compressImageToDataUrl,
+  getResolvedChatTitle,
+  MINGLE_ASSISTANT_ID,
+} from '../lib/seedData';
 import type {
   CallType,
   ChatThread,
@@ -44,7 +49,7 @@ interface ChatInfoModalProps {
   onLeaveChat: (chat: ChatThread) => Promise<void>;
   onUpdateChatSettings?: (
     chat: ChatThread,
-    updates: Partial<Pick<ChatThread, 'title' | 'subtitle' | 'whoCanSend'>>
+    updates: Partial<Pick<ChatThread, 'title' | 'subtitle' | 'whoCanSend' | 'avatar'>>
   ) => Promise<void>;
   onToggleChatAdmin?: (
     chat: ChatThread,
@@ -81,10 +86,12 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
 
   const [editTitle, setEditTitle] = useState(chat.title);
   const [editSubtitle, setEditSubtitle] = useState(chat.subtitle || '');
+  const [editAvatar, setEditAvatar] = useState(chat.avatar || '');
   const [editWhoCanSend, setEditWhoCanSend] = useState<SendPermission>(
     chat.whoCanSend || (chat.type === 'community' ? 'admins' : 'everyone')
   );
   const [savingSettings, setSavingSettings] = useState(false);
+  const [savingAvatar, setSavingAvatar] = useState(false);
   const [settingsNotice, setSettingsNotice] = useState('');
   const [settingsError, setSettingsError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -93,6 +100,52 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
   const [searching, setSearching] = useState(false);
   const [addError, setAddError] = useState('');
   const [addSuccess, setAddSuccess] = useState('');
+
+  useEffect(() => {
+    setEditTitle(chat.title);
+    setEditSubtitle(chat.subtitle || '');
+    setEditAvatar(chat.avatar || '');
+    setEditWhoCanSend(chat.whoCanSend || (chat.type === 'community' ? 'admins' : 'everyone'));
+  }, [chat.chatId, chat.title, chat.subtitle, chat.avatar, chat.whoCanSend, chat.type]);
+
+  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onUpdateChatSettings) return;
+    setSavingAvatar(true);
+    setSettingsError('');
+    setSettingsNotice('');
+    try {
+      const compressed = await compressImageToDataUrl(file, 320, 0.72, 45000);
+      setEditAvatar(compressed);
+      await onUpdateChatSettings(chat, { avatar: compressed });
+      setSettingsNotice('Profile photo updated.');
+    } catch (err) {
+      setSettingsError(
+        err instanceof Error ? err.message : 'Unable to update profile photo.'
+      );
+    } finally {
+      setSavingAvatar(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    if (!onUpdateChatSettings || savingAvatar) return;
+    setSavingAvatar(true);
+    setSettingsError('');
+    setSettingsNotice('');
+    try {
+      setEditAvatar('');
+      await onUpdateChatSettings(chat, { avatar: '' });
+      setSettingsNotice('Profile photo removed.');
+    } catch (err) {
+      setSettingsError(
+        err instanceof Error ? err.message : 'Unable to remove profile photo.'
+      );
+    } finally {
+      setSavingAvatar(false);
+    }
+  };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,6 +157,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
       await onUpdateChatSettings(chat, {
         title: editTitle.trim().slice(0, 100),
         subtitle: editSubtitle.trim().slice(0, 140),
+        avatar: editAvatar,
         whoCanSend: editWhoCanSend,
       });
       setSettingsNotice('Settings updated.');
@@ -158,7 +212,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
-      <div className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-2xl max-h-[88vh] overflow-y-auto shadow-xl border border-black/10 dark:border-white/10">
+      <div className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-2xl max-h-[90dvh] overflow-y-auto shadow-xl border border-black/10 dark:border-white/10 pb-safe">
         <div className="px-4 py-3 flex items-center justify-between border-b border-black/10 dark:border-white/10 sticky top-0 bg-white dark:bg-[#202C33] z-10">
           <h2 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
             {isAssistant
@@ -172,14 +226,69 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-[#667781] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-[#667781] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <div className="p-5 text-center space-y-3">
-          <Avatar src={chat.avatar} name={resolvedTitle} size="xl" isOnline={isAssistant} />
+          {isGroupOrCommunity && isAdmin && onUpdateChatSettings ? (
+            <div className="flex flex-col items-center gap-2">
+              <label className="relative cursor-pointer inline-block">
+                <Avatar
+                  src={editAvatar}
+                  name={resolvedTitle}
+                  size="xl"
+                  isCommunity={chat.type === 'community'}
+                />
+                <span className="absolute bottom-0 right-0 w-9 h-9 rounded-full bg-[#00A884] text-white flex items-center justify-center shadow-md border-2 border-white dark:border-[#202C33]">
+                  {savingAvatar ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Camera className="w-4 h-4" />
+                  )}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleAvatarChange}
+                  disabled={savingAvatar}
+                  className="hidden"
+                />
+              </label>
+              <div className="flex items-center gap-3 text-xs">
+                <label className="font-semibold text-[#008069] dark:text-[#00A884] cursor-pointer">
+                  {editAvatar ? 'Change photo' : 'Add photo'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleAvatarChange}
+                    disabled={savingAvatar}
+                    className="hidden"
+                  />
+                </label>
+                {editAvatar && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveAvatar}
+                    disabled={savingAvatar}
+                    className="font-semibold text-red-500 cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <Avatar
+              src={chat.avatar}
+              name={resolvedTitle}
+              size="xl"
+              isOnline={isAssistant}
+              isCommunity={chat.type === 'community'}
+            />
+          )}
           <div>
             <h3 className="text-xl font-bold text-[#111B21] dark:text-[#E9EDEF]">
               {resolvedTitle}

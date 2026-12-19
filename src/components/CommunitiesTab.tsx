@@ -111,6 +111,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
   const [settingsCommunityId, setSettingsCommunityId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
+  const [editAvatar, setEditAvatar] = useState('');
   const [editVisibility, setEditVisibility] = useState<CommunityVisibility>('public');
   const [editWhoCanSend, setEditWhoCanSend] = useState<SendPermission>('admins');
   const [savingSettings, setSavingSettings] = useState(false);
@@ -143,6 +144,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
     setMemberQuery('');
     setEditName(community.name);
     setEditDesc(community.description || '');
+    setEditAvatar(community.avatar || '');
     setEditVisibility(community.visibility || 'public');
     setEditWhoCanSend(community.whoCanSend || 'admins');
     setSettingsCommunityId(community.communityId);
@@ -238,6 +240,24 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
     }
   };
 
+  const handleSettingsAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !settingsCommunity) return;
+    setSettingsError('');
+    setSettingsNotice('');
+    try {
+      const compressed = await compressImageToDataUrl(file, 320, 0.72, 45000);
+      setEditAvatar(compressed);
+      await onUpdateCommunitySettings(settingsCommunity, { avatar: compressed });
+      setSettingsNotice('Community profile photo updated.');
+    } catch (err) {
+      setSettingsError(
+        err instanceof Error ? err.message : 'Unable to update photo. Please choose another image.'
+      );
+    }
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!settingsCommunity || !editName.trim() || savingSettings) return;
@@ -248,6 +268,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
       await onUpdateCommunitySettings(settingsCommunity, {
         name: editName.trim().slice(0, 80),
         description: editDesc.trim().slice(0, 300),
+        avatar: editAvatar,
         visibility: editVisibility,
         whoCanSend: editWhoCanSend,
       });
@@ -301,7 +322,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
   return (
     <div className="flex flex-col h-full bg-[#F0F2F5] dark:bg-[#0B141A]">
       {/* Header */}
-      <header className="h-14 px-4 flex items-center justify-between bg-[#008069] md:bg-white dark:bg-[#202C33] md:dark:bg-[#111B21] text-white md:text-[#111B21] md:dark:text-[#E9EDEF] border-b border-black/5 dark:border-white/10 shrink-0">
+      <header className="min-h-[56px] pt-safe px-4 flex items-center justify-between bg-[#008069] md:bg-white dark:bg-[#202C33] md:dark:bg-[#111B21] text-white md:text-[#111B21] md:dark:text-[#E9EDEF] border-b border-black/5 dark:border-white/10 shrink-0">
         <h1 className="text-xl font-bold tracking-tight">Communities</h1>
         <button
           type="button"
@@ -691,7 +712,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
         const isOwner = settingsCommunity.ownerId === currentUser.uid;
         return (
           <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
-            <div className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-2xl max-h-[90vh] overflow-y-auto shadow-xl border border-black/10 dark:border-white/10">
+            <div className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-2xl max-h-[90dvh] overflow-y-auto shadow-xl border border-black/10 dark:border-white/10 pb-safe">
               <div className="px-4 py-3 flex items-center justify-between border-b border-black/10 dark:border-white/10 sticky top-0 bg-white dark:bg-[#202C33] z-10">
                 <h2 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF] flex items-center gap-2">
                   <Settings className="w-4 h-4 text-[#00A884]" />
@@ -700,7 +721,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
                 <button
                   type="button"
                   onClick={() => setSettingsCommunityId(null)}
-                  className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-[#667781] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-[#667781] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -720,6 +741,58 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
 
                 {isAdmin ? (
                   <form onSubmit={handleSaveSettings} className="space-y-3">
+                    <div className="flex flex-col items-center gap-2 pb-1">
+                      <label className="relative cursor-pointer group">
+                        <Avatar
+                          src={editAvatar}
+                          name={editName || settingsCommunity.name}
+                          size="xl"
+                          isCommunity
+                        />
+                        <span className="absolute bottom-0 right-0 w-9 h-9 rounded-full bg-[#00A884] text-white flex items-center justify-center shadow-md border-2 border-white dark:border-[#202C33]">
+                          <Camera className="w-4 h-4" />
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleSettingsAvatarUpload}
+                          className="hidden"
+                        />
+                      </label>
+                      <div className="flex items-center gap-3 text-xs">
+                        <label className="font-semibold text-[#008069] dark:text-[#00A884] cursor-pointer">
+                          Change photo
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={handleSettingsAvatarUpload}
+                            className="hidden"
+                          />
+                        </label>
+                        {editAvatar && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setSettingsError('');
+                              setSettingsNotice('');
+                              try {
+                                setEditAvatar('');
+                                await onUpdateCommunitySettings(settingsCommunity, { avatar: '' });
+                                setSettingsNotice('Community photo removed.');
+                              } catch (err) {
+                                setSettingsError(
+                                  err instanceof Error ? err.message : 'Failed to remove photo.'
+                                );
+                              }
+                            }}
+                            className="font-semibold text-red-500 cursor-pointer"
+                          >
+                            Remove photo
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
                     <div>
                       <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
                         Community name
@@ -730,7 +803,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
                         maxLength={80}
                         value={editName}
                         onChange={(e) => setEditName(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
                       />
                     </div>
 

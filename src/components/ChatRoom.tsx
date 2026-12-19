@@ -650,7 +650,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   return (
     <div className="flex flex-col h-full min-h-0 w-full relative overflow-hidden">
       {/* Top Chat Header */}
-      <header className="h-14 px-2 md:px-4 flex items-center justify-between bg-[#008069] md:bg-[#F0F2F5] dark:bg-[#202C33] text-white md:text-[#111B21] md:dark:text-[#E9EDEF] border-b border-black/10 dark:border-white/10 shrink-0 z-20">
+      <header className="min-h-[56px] pt-safe px-2 md:px-4 flex items-center justify-between bg-[#008069] md:bg-[#F0F2F5] dark:bg-[#202C33] text-white md:text-[#111B21] md:dark:text-[#E9EDEF] border-b border-black/10 dark:border-white/10 shrink-0 z-20">
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <button
             type="button"

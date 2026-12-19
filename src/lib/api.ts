@@ -11,6 +11,20 @@ function isTransientNetworkError(err: unknown): boolean {
   );
 }
 
+export function formatApiHttpError(status: number, fallbackMessage?: string): string {
+  if (status === 405) {
+    return 'AI Assistant backend is not available on this static host (HTTP 405). Open the live MingleWaveChat app link to use AI Assistant — messaging, groups, communities, calls, and status work everywhere.';
+  }
+  if (status === 404 && fallbackMessage && /<!doctype|<html/i.test(fallbackMessage)) {
+    return 'AI Assistant backend endpoint was not found on this host. Please open the live MingleWaveChat app link to use AI Assistant.';
+  }
+  const cleanFallback = (fallbackMessage || '').trim();
+  if (cleanFallback && !/<!doctype|<html/i.test(cleanFallback)) {
+    return cleanFallback.slice(0, 260);
+  }
+  return `Server error (${status}). Please try again.`;
+}
+
 export async function apiFetch(
   path: string,
   init: RequestInit = {},
@@ -36,6 +50,7 @@ export async function apiFetch(
 
     try {
       const response = await fetch(url, {
+        cache: 'no-store',
         ...init,
         signal: init.signal || internalController?.signal,
       });

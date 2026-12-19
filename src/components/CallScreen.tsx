@@ -14,7 +14,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
-import { apiFetch } from '../lib/api';
+import { apiFetch, formatApiHttpError } from '../lib/api';
 import { formatDuration, MINGLE_ASSISTANT_ID } from '../lib/seedData';
 import {
   ASSISTANT_VOICES,
@@ -451,7 +451,9 @@ export const CallScreen: React.FC<CallScreenProps> = ({
       try {
         data = JSON.parse(rawText);
       } catch {
-        data = { error: res.ok ? rawText : `Server error (${res.status}).` };
+        data = {
+          error: res.ok ? rawText : formatApiHttpError(res.status, rawText),
+        };
       }
       if (!res.ok) {
         setLiveAnswer(data.error || 'Could not reach MingleWaveChat Assistant.');

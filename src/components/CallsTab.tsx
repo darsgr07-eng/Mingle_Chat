@@ -59,7 +59,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-white dark:bg-[#111B21]">
-      <header className="h-14 px-4 flex items-center justify-between bg-[#008069] md:bg-white dark:bg-[#202C33] md:dark:bg-[#111B21] text-white md:text-[#111B21] md:dark:text-[#E9EDEF] border-b border-black/5 dark:border-white/10 shrink-0">
+      <header className="min-h-[56px] pt-safe px-4 flex items-center justify-between bg-[#008069] md:bg-white dark:bg-[#202C33] md:dark:bg-[#111B21] text-white md:text-[#111B21] md:dark:text-[#E9EDEF] border-b border-black/5 dark:border-white/10 shrink-0">
         <h1 className="text-xl font-bold tracking-tight">Calls</h1>
         {sortedCalls.length > 0 && (
           <button

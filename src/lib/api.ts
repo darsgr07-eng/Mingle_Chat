@@ -107,7 +107,9 @@ export async function apiFetch(
   if (isTransientNetworkError(lastError)) {
     throw new Error(
       isCrossOrigin
-        ? 'AI server is unreachable from GitHub Pages/APK without a public VITE_API_ORIGIN. Please open the live AI Studio app link directly to use AI.'
+        ? ENV_API_ORIGIN
+          ? `Could not reach your AI server (${ENV_API_ORIGIN}). Check that it is awake and /api/health returns ok.`
+          : 'VITE_API_ORIGIN is not set in this GitHub Pages/APK build. Deploy your Node server (e.g. Render), set VITE_API_ORIGIN in GitHub Variables, and re-run the deploy workflow — or open the live AI Studio app link directly.'
         : 'Connection to MingleWaveChat server was interrupted. Please try again in a moment.'
     );
   }

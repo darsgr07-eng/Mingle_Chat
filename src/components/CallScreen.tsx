@@ -66,10 +66,20 @@ export const CallScreen: React.FC<CallScreenProps> = ({
   onSaveVoiceQa,
 }) => {
   const isOutgoing = call.callerId === currentUid;
+  const isGroupCall = Boolean(call.isGroup);
+  const groupMemberCount = call.participantIds?.length || 0;
   const isAssistantCall =
     call.callerId === MINGLE_ASSISTANT_ID || call.calleeId === MINGLE_ASSISTANT_ID;
-  const peerName = isOutgoing ? call.calleeName : call.callerName;
-  const peerAvatar = isOutgoing ? call.calleeAvatar : call.callerAvatar;
+  const peerName = isGroupCall
+    ? call.groupTitle || call.calleeName
+    : isOutgoing
+      ? call.calleeName
+      : call.callerName;
+  const peerAvatar = isGroupCall
+    ? call.calleeAvatar || call.callerAvatar
+    : isOutgoing
+      ? call.calleeAvatar
+      : call.callerAvatar;
 
   const [muted, setMuted] = useState(false);
   const [speaker, setSpeaker] = useState(true);
@@ -366,7 +376,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
         processedSignalIdsRef.current.add(sig.signalId);
 
         try {
-          if (sig.type === 'offer' && !isOutgoing) {
+          if (sig.type === 'offer' && !isOutgoing && pc.signalingState === 'stable') {
             const desc = JSON.parse(sig.payload) as RTCSessionDescriptionInit;
             await pc.setRemoteDescription(new RTCSessionDescription(desc));
             await flushPendingIce();
@@ -547,17 +557,28 @@ export const CallScreen: React.FC<CallScreenProps> = ({
           <span>
             {isAssistantCall
               ? 'MingleWaveChat Voice & Video Assistant'
-              : `MingleWaveChat ${call.callType === 'video' ? 'Video' : 'Voice'} Call`}
+              : isGroupCall
+                ? `MingleWaveChat Group ${call.callType === 'video' ? 'Video' : 'Voice'} Call`
+                : `MingleWaveChat ${call.callType === 'video' ? 'Video' : 'Voice'} Call`}
           </span>
         </div>
         <h2 className="text-2xl font-bold tracking-tight">{peerName}</h2>
+        {isGroupCall && (
+          <p className="text-xs text-white/65 tabular-nums">
+            {groupMemberCount} group {groupMemberCount === 1 ? 'member' : 'members'}
+          </p>
+        )}
         <p className="text-sm text-white/80 tabular-nums">
           {call.status === 'ringing'
             ? isOutgoing
               ? isAssistantCall
                 ? 'Connecting...'
-                : 'Ringing...'
-              : `Incoming ${call.callType} call...`
+                : isGroupCall
+                  ? `Ringing ${Math.max(1, groupMemberCount - 1)} members...`
+                  : 'Ringing...'
+              : isGroupCall
+                ? `${call.callerName} started a group ${call.callType} call...`
+                : `Incoming ${call.callType} call...`
             : call.status === 'connected'
               ? isAssistantCall
                 ? speaking
@@ -567,7 +588,9 @@ export const CallScreen: React.FC<CallScreenProps> = ({
                     : listening
                       ? `Listening · ${formatDuration(elapsedSec)}`
                       : formatDuration(elapsedSec)
-                : `${peerConnState} · ${formatDuration(elapsedSec)}`
+                : isGroupCall
+                  ? `${peerConnState === 'Connected · Live' ? 'Group call live' : peerConnState} · ${formatDuration(elapsedSec)}`
+                  : `${peerConnState} · ${formatDuration(elapsedSec)}`
               : 'Call ended'}
         </p>
 

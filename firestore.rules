@@ -47,6 +47,18 @@ service cloud.firestore {
       return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
     }
 
+    function isChatAdmin(data) {
+      return isVerifiedUser()
+        && (data.ownerId == request.auth.uid
+            || ('adminIds' in data && request.auth.uid in data.adminIds));
+    }
+
+    function isCommunityAdmin(data) {
+      return isVerifiedUser()
+        && (data.ownerId == request.auth.uid
+            || ('adminIds' in data && request.auth.uid in data.adminIds));
+    }
+
     // --- Entity Validation Blueprints ---
     function isValidUserAccount(data) {
       return data.keys().hasAll([
@@ -124,9 +136,10 @@ service cloud.firestore {
         'unreadCount', 'disappearingMode', 'lastMessageAtMs', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
         'chatId', 'ownerId', 'type', 'title', 'subtitle', 'avatar',
-        'participantIds', 'participantNames', 'pinnedBy', 'archivedBy',
-        'mutedBy', 'lastMessageText', 'lastMessageSenderId', 'lastMessageStatus',
-        'unreadCount', 'disappearingMode', 'lastMessageAtMs', 'createdAt', 'updatedAt'
+        'participantIds', 'participantNames', 'adminIds', 'whoCanSend', 'isPrivate',
+        'pinnedBy', 'archivedBy', 'mutedBy', 'lastMessageText', 'lastMessageSenderId',
+        'lastMessageStatus', 'unreadCount', 'disappearingMode', 'lastMessageAtMs',
+        'createdAt', 'updatedAt'
       ])
       && isValidId(data.chatId)
       && isValidId(data.ownerId)
@@ -139,6 +152,9 @@ service cloud.firestore {
       && data.participantIds.size() <= 25
       && data.participantIds[0] is string
       && isBoundedStringList(data.participantNames, 25)
+      && (!('adminIds' in data) || (data.adminIds is list && data.adminIds.size() >= 1 && data.adminIds.size() <= 25 && data.adminIds[0] is string))
+      && (!('whoCanSend' in data) || data.whoCanSend in ['everyone', 'admins'])
+      && (!('isPrivate' in data) || data.isPrivate is bool)
       && isBoundedStringList(data.pinnedBy, 25)
       && isBoundedStringList(data.archivedBy, 25)
       && isBoundedStringList(data.mutedBy, 25)
@@ -205,7 +221,8 @@ service cloud.firestore {
       ]) && data.keys().hasOnly([
         'callId', 'callerId', 'callerName', 'callerAvatar', 'calleeId',
         'calleeName', 'calleeAvatar', 'participantIds', 'callType',
-        'status', 'durationSec', 'createdAtMs', 'createdAt', 'updatedAt'
+        'status', 'durationSec', 'isGroup', 'groupChatId', 'groupTitle',
+        'createdAtMs', 'createdAt', 'updatedAt'
       ])
       && isValidId(data.callId)
       && isValidId(data.callerId)
@@ -216,13 +233,16 @@ service cloud.firestore {
       && isStringBounded(data.calleeAvatar, 0, 50000)
       && data.participantIds is list
       && data.participantIds.size() >= 1
-      && data.participantIds.size() <= 10
+      && data.participantIds.size() <= 25
       && data.participantIds[0] is string
       && data.callType in ['audio', 'video']
       && data.status in ['ringing', 'connected', 'ended', 'declined', 'missed']
       && data.durationSec is number
       && data.durationSec >= 0
       && data.durationSec <= 86400
+      && (!('isGroup' in data) || data.isGroup is bool)
+      && (!('groupChatId' in data) || isStringBounded(data.groupChatId, 0, 128))
+      && (!('groupTitle' in data) || isStringBounded(data.groupTitle, 0, 100))
       && data.createdAtMs is number
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
@@ -241,7 +261,7 @@ service cloud.firestore {
       && isValidId(data.senderId)
       && data.participantIds is list
       && data.participantIds.size() >= 1
-      && data.participantIds.size() <= 10
+      && data.participantIds.size() <= 25
       && data.participantIds[0] is string
       && data.type in ['offer', 'answer', 'candidate']
       && isStringBounded(data.payload, 1, 20000)
@@ -258,7 +278,7 @@ service cloud.firestore {
       ]) && data.keys().hasOnly([
         'statusId', 'ownerId', 'authorDisplayId', 'authorName', 'authorAvatar',
         'visibleToIds', 'type', 'text', 'bgColor', 'mediaUrl', 'viewerIds',
-        'createdAtMs', 'createdAt', 'updatedAt'
+        'likedBy', 'createdAtMs', 'createdAt', 'updatedAt'
       ])
       && isValidId(data.statusId)
       && isValidId(data.ownerId)
@@ -274,6 +294,7 @@ service cloud.firestore {
       && isStringBounded(data.bgColor, 1, 32)
       && isStringBounded(data.mediaUrl, 0, 800000)
       && isBoundedStringList(data.viewerIds, 50)
+      && (!('likedBy' in data) || isBoundedStringList(data.likedBy, 50))
       && data.createdAtMs is number
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
@@ -365,6 +386,7 @@ service cloud.firestore {
       ]) && data.keys().hasOnly([
         'communityId', 'ownerId', 'ownerName', 'name', 'description',
         'avatar', 'announcementChatId', 'groupChatIds', 'memberIds',
+        'adminIds', 'visibility', 'whoCanSend',
         'createdAtMs', 'createdAt', 'updatedAt'
       ])
       && isValidId(data.communityId)
@@ -379,6 +401,9 @@ service cloud.firestore {
       && data.memberIds.size() >= 1
       && data.memberIds.size() <= 50
       && data.memberIds[0] is string
+      && (!('adminIds' in data) || (data.adminIds is list && data.adminIds.size() >= 1 && data.adminIds.size() <= 50 && data.adminIds[0] is string))
+      && (!('visibility' in data) || data.visibility in ['public', 'private'])
+      && (!('whoCanSend' in data) || data.whoCanSend in ['everyone', 'admins'])
       && data.createdAtMs is number
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
@@ -502,7 +527,7 @@ service cloud.firestore {
         && (
           resource == null
           || request.auth.uid in existing().participantIds
-          || existing().type == 'community'
+          || (existing().type == 'community' && (!('isPrivate' in existing()) || existing().isPrivate == false))
         );
 
       allow list: if isVerifiedUser()
@@ -512,6 +537,7 @@ service cloud.firestore {
         && isVerifiedUser()
         && isValidChatThread(incoming())
         && incoming().chatId == chatId
+        && incoming().ownerId == request.auth.uid
         && request.auth.uid in incoming().participantIds
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -520,19 +546,62 @@ service cloud.firestore {
         && isVerifiedUser()
         && isValidChatThread(incoming())
         && incoming().chatId == existing().chatId
-        && incoming().ownerId == existing().ownerId
+        && incoming().type == existing().type
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (request.auth.uid in existing().participantIds
-            && request.auth.uid in incoming().participantIds)
-          || (existing().type == 'community'
-            && request.auth.uid in incoming().participantIds)
+          // Tier 1: Direct chat participant updates chat prefs / summary
+          (existing().type == 'direct'
+            && request.auth.uid in existing().participantIds
+            && incoming().ownerId == existing().ownerId
+            && incoming().participantIds == existing().participantIds)
+          ||
+          // Tier 2: Group or Community Admin manages settings, admins, members, and ownership transfer
+          (existing().type in ['group', 'community']
+            && isChatAdmin(existing())
+            && incoming().ownerId in incoming().participantIds)
+          ||
+          // Tier 3: Non-admin member updates personal prefs / lastMessage summary only (cannot change settings or admins)
+          (existing().type in ['group', 'community']
+            && request.auth.uid in existing().participantIds
+            && incoming().ownerId == existing().ownerId
+            && incoming().participantIds == existing().participantIds
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'pinnedBy', 'archivedBy', 'mutedBy', 'lastMessageText',
+              'lastMessageSenderId', 'lastMessageStatus', 'unreadCount', 'updatedAt', 'lastMessageAtMs'
+            ]))
+          ||
+          // Tier 4: Non-admin member leaves group/community (removes self only)
+          (existing().type in ['group', 'community']
+            && request.auth.uid in existing().participantIds
+            && existing().ownerId != request.auth.uid
+            && !(request.auth.uid in incoming().participantIds)
+            && incoming().ownerId == existing().ownerId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'participantIds', 'participantNames', 'adminIds', 'updatedAt'
+            ]))
+          ||
+          // Tier 5: Public community self-join
+          (existing().type == 'community'
+            && (!('isPrivate' in existing()) || existing().isPrivate == false)
+            && !(request.auth.uid in existing().participantIds)
+            && request.auth.uid in incoming().participantIds
+            && incoming().ownerId == existing().ownerId
+            && incoming().participantIds.hasAll(existing().participantIds)
+            && incoming().participantIds.size() == existing().participantIds.size() + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'participantIds', 'participantNames', 'updatedAt'
+            ]))
         );
 
       allow delete: if isValidId(chatId)
         && isVerifiedUser()
-        && existing().ownerId == request.auth.uid;
+        && (
+          (existing().type == 'direct'
+            && (request.auth.uid in existing().participantIds || existing().ownerId == request.auth.uid))
+          ||
+          (existing().type in ['group', 'community'] && isChatAdmin(existing()))
+        );
 
       // 5. Chat Messages Subcollection
       match /messages/{messageId} {
@@ -554,6 +623,12 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/chats/$(chatId))
           && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds
           && incoming().participantIds == get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds
+          && (
+            get(/databases/$(database)/documents/chats/$(chatId)).data.type == 'direct'
+            || !('whoCanSend' in get(/databases/$(database)/documents/chats/$(chatId)).data)
+            || get(/databases/$(database)/documents/chats/$(chatId)).data.whoCanSend == 'everyone'
+            || isChatAdmin(get(/databases/$(database)/documents/chats/$(chatId)).data)
+          )
           && (
             incoming().senderId == request.auth.uid
             || (
@@ -596,7 +671,7 @@ service cloud.firestore {
         allow delete: if isValidId(chatId) && isValidId(messageId)
           && isVerifiedUser()
           && (existing().senderId == request.auth.uid
-              || get(/databases/$(database)/documents/chats/$(chatId)).data.ownerId == request.auth.uid);
+              || isChatAdmin(get(/databases/$(database)/documents/chats/$(chatId)).data));
       }
     }
 
@@ -693,7 +768,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'viewerIds', 'updatedAt'
+          'viewerIds', 'likedBy', 'updatedAt'
         ]);
 
       allow delete: if isValidId(statusId)
@@ -839,10 +914,24 @@ service cloud.firestore {
       }
     }
 
-    // 9. Communities (WhatsApp-style)
+    // 9. Communities (WhatsApp-style, Public & Private, Admin-only settings & delete)
     match /communities/{communityId} {
-      allow get: if isValidId(communityId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
+      allow get: if isValidId(communityId)
+        && isVerifiedUser()
+        && (
+          resource == null
+          || !('visibility' in existing())
+          || existing().visibility == 'public'
+          || request.auth.uid in existing().memberIds
+          || isCommunityAdmin(existing())
+        );
+      allow list: if isVerifiedUser()
+        && (
+          !('visibility' in existing())
+          || existing().visibility == 'public'
+          || request.auth.uid in existing().memberIds
+          || isCommunityAdmin(existing())
+        );
 
       allow create: if isValidId(communityId)
         && isVerifiedUser()
@@ -857,23 +946,25 @@ service cloud.firestore {
         && isVerifiedUser()
         && isValidCommunity(incoming())
         && incoming().communityId == existing().communityId
-        && incoming().ownerId == existing().ownerId
         && incoming().announcementChatId == existing().announcementChatId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Tier 1: Community Admin manages details, groups, or members
-          (existing().ownerId == request.auth.uid
-            && request.auth.uid in incoming().memberIds
+          // Tier 1: Community Admin manages settings, visibility, whoCanSend, admins, groups, members, or owner transfer
+          (isCommunityAdmin(existing())
+            && incoming().ownerId in incoming().memberIds
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'description', 'avatar', 'groupChatIds', 'memberIds', 'updatedAt'
+              'ownerId', 'ownerName', 'name', 'description', 'avatar',
+              'groupChatIds', 'memberIds', 'adminIds', 'visibility', 'whoCanSend', 'updatedAt'
             ]))
           ||
-          // Tier 2: Verified user joins or leaves community (self only, owner remains)
-          (incoming().diff(existing()).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
+          // Tier 2: Verified user joins PUBLIC community or leaves community (self only)
+          (incoming().ownerId == existing().ownerId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberIds', 'adminIds', 'updatedAt'])
             && existing().ownerId in incoming().memberIds
             && (
-              (request.auth.uid in incoming().memberIds
+              ((!('visibility' in existing()) || existing().visibility == 'public')
+                && request.auth.uid in incoming().memberIds
                 && !(request.auth.uid in existing().memberIds)
                 && incoming().memberIds.hasAll(existing().memberIds)
                 && incoming().memberIds.size() == existing().memberIds.size() + 1)
@@ -886,8 +977,7 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(communityId)
-        && isVerifiedUser()
-        && existing().ownerId == request.auth.uid;
+        && isCommunityAdmin(existing());
     }
 
     // 10. Bug Reports (Owner-Isolated + Admin Support Account)

@@ -161,11 +161,14 @@ export async function compressVideoToDataUrl(
   }
 
   const objectUrl = URL.createObjectURL(file);
+  let audioCtx: AudioContext | null = null;
   try {
     const video = document.createElement('video');
     video.src = objectUrl;
-    video.muted = true;
+    video.crossOrigin = 'anonymous';
     video.playsInline = true;
+    video.muted = false;
+    video.volume = 1;
 
     await new Promise<void>((resolve, reject) => {
       video.onloadedmetadata = () => resolve();
@@ -183,13 +186,49 @@ export async function compressVideoToDataUrl(
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Video canvas unavailable.');
 
-    const stream = canvas.captureStream(15);
-    const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
-      ? 'video/webm;codecs=vp8'
-      : 'video/webm';
+    const canvasStream = canvas.captureStream(15);
+    const combinedTracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
+
+    // Preserve original video audio track without playing aloud during compression
+    try {
+      const AudioCtx =
+        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx) {
+        audioCtx = new AudioCtx();
+        const source = audioCtx.createMediaElementSource(video);
+        const dest = audioCtx.createMediaStreamDestination();
+        source.connect(dest);
+        dest.stream.getAudioTracks().forEach((track) => combinedTracks.push(track));
+        if (audioCtx.state === 'suspended') {
+          await audioCtx.resume().catch(() => undefined);
+        }
+      }
+    } catch {
+      try {
+        const capVideo = video as HTMLVideoElement & {
+          captureStream?: () => MediaStream;
+          mozCaptureStream?: () => MediaStream;
+        };
+        const rawStream = capVideo.captureStream?.() || capVideo.mozCaptureStream?.();
+        rawStream?.getAudioTracks().forEach((track) => combinedTracks.push(track));
+        video.muted = true;
+      } catch {
+        video.muted = true;
+      }
+    }
+
+    const stream = new MediaStream(combinedTracks);
+    const hasAudio = combinedTracks.some((t) => t.kind === 'audio');
+    const mimeType =
+      hasAudio && MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
+        ? 'video/webm;codecs=vp8,opus'
+        : MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
+          ? 'video/webm;codecs=vp8'
+          : 'video/webm';
     const recorder = new MediaRecorder(stream, {
       mimeType,
-      videoBitsPerSecond: 220000,
+      videoBitsPerSecond: 190000,
+      ...(hasAudio ? { audioBitsPerSecond: 48000 } : {}),
     });
     const chunks: Blob[] = [];
     recorder.ondataavailable = (e) => {
@@ -243,6 +282,9 @@ export async function compressVideoToDataUrl(
     }
     return dataUrl;
   } finally {
+    if (audioCtx) {
+      audioCtx.close().catch(() => undefined);
+    }
     URL.revokeObjectURL(objectUrl);
   }
 }

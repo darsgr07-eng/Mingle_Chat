@@ -1,9 +1,15 @@
 import React, { useState } from 'react';
 import {
   Loader2,
+  Lock,
+  LogOut,
   Phone,
   Search,
+  Settings,
+  Shield,
+  ShieldCheck,
   Trash2,
+  UserMinus,
   UserPlus,
   Users,
   Video,
@@ -17,7 +23,16 @@ import {
   sanitizePhoneLookupKey,
 } from '../lib/firebase';
 import { getResolvedChatTitle, MINGLE_ASSISTANT_ID } from '../lib/seedData';
-import type { CallType, ChatThread, UserLookupProfile } from '../types/whatsapp';
+import type {
+  CallType,
+  ChatThread,
+  SendPermission,
+  UserLookupProfile,
+} from '../types/whatsapp';
+
+export function isUserChatAdmin(chat: ChatThread, uid: string): boolean {
+  return chat.ownerId === uid || (chat.adminIds || []).includes(uid);
+}
 
 interface ChatInfoModalProps {
   currentUid: string;
@@ -25,6 +40,19 @@ interface ChatInfoModalProps {
   onClose: () => void;
   onStartCall: (type: CallType) => void;
   onClearChat: () => void;
+  onDeleteChat: (chat: ChatThread) => Promise<void>;
+  onLeaveChat: (chat: ChatThread) => Promise<void>;
+  onUpdateChatSettings?: (
+    chat: ChatThread,
+    updates: Partial<Pick<ChatThread, 'title' | 'subtitle' | 'whoCanSend'>>
+  ) => Promise<void>;
+  onToggleChatAdmin?: (
+    chat: ChatThread,
+    targetUid: string,
+    makeAdmin: boolean
+  ) => Promise<void>;
+  onTransferChatOwner?: (chat: ChatThread, newOwnerUid: string) => Promise<void>;
+  onRemoveGroupMember?: (chat: ChatThread, targetUid: string) => Promise<void>;
   onLookupUser?: (lookupKey: string) => Promise<UserLookupProfile | null>;
   onAddGroupMember?: (chat: ChatThread, member: UserLookupProfile) => Promise<void>;
 }
@@ -35,17 +63,58 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
   onClose,
   onStartCall,
   onClearChat,
+  onDeleteChat,
+  onLeaveChat,
+  onUpdateChatSettings,
+  onToggleChatAdmin,
+  onTransferChatOwner,
+  onRemoveGroupMember,
   onLookupUser,
   onAddGroupMember,
 }) => {
   const isAssistant = chat.participantIds.includes(MINGLE_ASSISTANT_ID);
   const resolvedTitle = getResolvedChatTitle(chat, currentUid);
+  const isGroupOrCommunity = chat.type === 'group' || chat.type === 'community';
   const isOwner = chat.ownerId === currentUid;
+  const isAdmin = isUserChatAdmin(chat, currentUid);
+  const canDelete = !isGroupOrCommunity || isAdmin;
+
+  const [editTitle, setEditTitle] = useState(chat.title);
+  const [editSubtitle, setEditSubtitle] = useState(chat.subtitle || '');
+  const [editWhoCanSend, setEditWhoCanSend] = useState<SendPermission>(
+    chat.whoCanSend || (chat.type === 'community' ? 'admins' : 'everyone')
+  );
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsNotice, setSettingsNotice] = useState('');
+  const [settingsError, setSettingsError] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const [memberQuery, setMemberQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [addError, setAddError] = useState('');
   const [addSuccess, setAddSuccess] = useState('');
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpdateChatSettings || !editTitle.trim() || savingSettings) return;
+    setSavingSettings(true);
+    setSettingsError('');
+    setSettingsNotice('');
+    try {
+      await onUpdateChatSettings(chat, {
+        title: editTitle.trim().slice(0, 100),
+        subtitle: editSubtitle.trim().slice(0, 140),
+        whoCanSend: editWhoCanSend,
+      });
+      setSettingsNotice('Settings updated.');
+    } catch (err) {
+      setSettingsError(
+        err instanceof Error ? err.message : 'Only admins can update settings.'
+      );
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   const handleAddMemberByQuery = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,7 +148,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
       }
       await onAddGroupMember(chat, user);
       setMemberQuery('');
-      setAddSuccess(`${user.displayName} added to group!`);
+      setAddSuccess(`${user.displayName} added!`);
     } catch (err) {
       setAddError(err instanceof Error ? err.message : 'Failed to add member.');
     } finally {
@@ -89,15 +158,15 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
-      <div className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-2xl max-h-[85vh] overflow-y-auto shadow-xl border border-black/10 dark:border-white/10">
-        <div className="px-4 py-3 flex items-center justify-between border-b border-black/10 dark:border-white/10">
+      <div className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-2xl max-h-[88vh] overflow-y-auto shadow-xl border border-black/10 dark:border-white/10">
+        <div className="px-4 py-3 flex items-center justify-between border-b border-black/10 dark:border-white/10 sticky top-0 bg-white dark:bg-[#202C33] z-10">
           <h2 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
             {isAssistant
               ? 'Assistant info'
               : chat.type === 'group'
-                ? 'Group info'
+                ? 'Group info & settings'
                 : chat.type === 'community'
-                  ? 'Community Announcements'
+                  ? 'Community settings'
                   : 'Contact info'}
           </h2>
           <button
@@ -109,7 +178,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
           </button>
         </div>
 
-        <div className="p-6 text-center space-y-3">
+        <div className="p-5 text-center space-y-3">
           <Avatar src={chat.avatar} name={resolvedTitle} size="xl" isOnline={isAssistant} />
           <div>
             <h3 className="text-xl font-bold text-[#111B21] dark:text-[#E9EDEF]">
@@ -126,8 +195,8 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
             </p>
           </div>
 
-          {(isAssistant || chat.type === 'direct') && (
-            <div className="flex justify-center gap-4 pt-2">
+          {(isAssistant || chat.type === 'direct' || chat.type === 'group') && (
+            <div className="flex justify-center gap-4 pt-1">
               <button
                 type="button"
                 onClick={() => {
@@ -137,7 +206,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                 className="px-5 py-2.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] text-[#008069] dark:text-[#00A884] text-xs font-semibold flex flex-col items-center gap-1 cursor-pointer"
               >
                 <Phone className="w-5 h-5" />
-                <span>Voice Call</span>
+                <span>{chat.type === 'group' ? 'Group Voice' : 'Voice Call'}</span>
               </button>
               <button
                 type="button"
@@ -148,25 +217,117 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                 className="px-5 py-2.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] text-[#008069] dark:text-[#00A884] text-xs font-semibold flex flex-col items-center gap-1 cursor-pointer"
               >
                 <Video className="w-5 h-5" />
-                <span>Video Call</span>
+                <span>{chat.type === 'group' ? 'Group Video' : 'Video Call'}</span>
               </button>
             </div>
           )}
         </div>
 
         <div className="px-5 pb-6 space-y-3">
-          <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942]">
-            <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
-              About
-            </div>
-            <p className="text-sm text-[#111B21] dark:text-[#E9EDEF] mt-1">
-              {isAssistant
-                ? 'Answers every question across text, photos, voice notes, and live voice or video calls in any language.'
-                : chat.subtitle || 'Connected on MingleWaveChat.'}
-            </p>
-          </div>
+          {/* Group / Community Settings (Admin Only Edit) */}
+          {isGroupOrCommunity && (
+            <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] space-y-3">
+              <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884] flex items-center gap-1.5">
+                <Settings className="w-3.5 h-3.5" />
+                <span>{chat.type === 'group' ? 'Group Settings' : 'Community Settings'}</span>
+              </div>
 
-          {(chat.type === 'group' || chat.type === 'community') && (
+              {settingsError && (
+                <div className="p-2 rounded-lg bg-red-500/10 text-[11px] text-red-500">
+                  {settingsError}
+                </div>
+              )}
+              {settingsNotice && (
+                <div className="p-2 rounded-lg bg-[#00A884]/15 text-[11px] text-[#008069] dark:text-[#25D366]">
+                  {settingsNotice}
+                </div>
+              )}
+
+              {isAdmin && onUpdateChatSettings ? (
+                <form onSubmit={handleSaveSettings} className="space-y-2.5">
+                  <input
+                    type="text"
+                    required
+                    maxLength={100}
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    placeholder="Group name"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#202C33] text-xs text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-1 focus:ring-[#00A884]"
+                  />
+                  <input
+                    type="text"
+                    maxLength={140}
+                    value={editSubtitle}
+                    onChange={(e) => setEditSubtitle(e.target.value)}
+                    placeholder="Description"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#202C33] text-xs text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-1 focus:ring-[#00A884]"
+                  />
+                  <div>
+                    <div className="text-[11px] font-medium text-[#54656F] dark:text-[#AEBAC1] mb-1">
+                      Who can send messages
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditWhoCanSend('everyone')}
+                        className={`py-2 px-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                          editWhoCanSend === 'everyone'
+                            ? 'border-[#00A884] bg-[#00A884]/15 text-[#008069] dark:text-[#25D366]'
+                            : 'border-black/10 dark:border-white/10 bg-white dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1]'
+                        }`}
+                      >
+                        All members
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditWhoCanSend('admins')}
+                        className={`py-2 px-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                          editWhoCanSend === 'admins'
+                            ? 'border-[#00A884] bg-[#00A884]/15 text-[#008069] dark:text-[#25D366]'
+                            : 'border-black/10 dark:border-white/10 bg-white dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1]'
+                        }`}
+                      >
+                        Only admins
+                      </button>
+                    </div>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={savingSettings}
+                    className="w-full py-2 rounded-xl bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {savingSettings ? 'Saving...' : 'Save Settings'}
+                  </button>
+                </form>
+              ) : (
+                <div className="text-xs text-[#54656F] dark:text-[#AEBAC1] space-y-1">
+                  <p>
+                    Messages:{' '}
+                    <span className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                      {editWhoCanSend === 'admins' ? 'Only admins' : 'All members'}
+                    </span>
+                  </p>
+                  <p className="text-[11px] flex items-center gap-1">
+                    <Lock className="w-3 h-3" />
+                    Only admins can change settings or delete this {chat.type}.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {!isGroupOrCommunity && (
+            <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942]">
+              <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">About</div>
+              <p className="text-sm text-[#111B21] dark:text-[#E9EDEF] mt-1">
+                {isAssistant
+                  ? 'Answers every question across text, photos, voice notes, and live voice or video calls in any language.'
+                  : chat.subtitle || 'Connected on MingleWaveChat.'}
+              </p>
+            </div>
+          )}
+
+          {isGroupOrCommunity && (
             <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] space-y-2.5">
               <div className="flex items-center justify-between text-xs font-semibold text-[#008069] dark:text-[#00A884]">
                 <span className="flex items-center gap-1.5">
@@ -175,26 +336,71 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                 </span>
               </div>
 
-              <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                {chat.participantIds.map((pid, idx) => (
-                  <div
-                    key={pid}
-                    className="flex items-center justify-between text-xs text-[#111B21] dark:text-[#E9EDEF] py-1"
-                  >
-                    <span className="font-medium truncate">
-                      {pid === currentUid ? 'You' : chat.participantNames[idx] || 'Member'}
-                    </span>
-                    {pid === chat.ownerId && (
-                      <span className="px-2 py-0.5 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#00A884] text-[10px] font-semibold">
-                        Admin
-                      </span>
-                    )}
-                  </div>
-                ))}
+              <div className="space-y-2 max-h-48 overflow-y-auto">
+                {chat.participantIds.map((pid, idx) => {
+                  const memberIsOwner = pid === chat.ownerId;
+                  const memberIsAdmin = isUserChatAdmin(chat, pid);
+                  return (
+                    <div
+                      key={pid}
+                      className="flex items-center justify-between gap-2 text-xs text-[#111B21] dark:text-[#E9EDEF] py-1"
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-medium truncate">
+                          {pid === currentUid ? 'You' : chat.participantNames[idx] || 'Member'}
+                        </span>
+                        {memberIsAdmin && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#00A884] text-[10px] font-semibold shrink-0">
+                            {memberIsOwner ? 'Owner' : 'Admin'}
+                          </span>
+                        )}
+                      </div>
+
+                      {isAdmin && pid !== currentUid && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          {onToggleChatAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => onToggleChatAdmin(chat, pid, !memberIsAdmin)}
+                              className="px-2 py-1 rounded-lg bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/10 text-[10px] font-semibold text-[#008069] dark:text-[#00A884] flex items-center gap-0.5 cursor-pointer"
+                              title={memberIsAdmin ? 'Remove admin' : 'Make admin'}
+                            >
+                              <Shield className="w-3 h-3" />
+                              {memberIsAdmin ? 'Dismiss' : 'Admin'}
+                            </button>
+                          )}
+                          {isOwner && onTransferChatOwner && (
+                            <button
+                              type="button"
+                              onClick={() => onTransferChatOwner(chat, pid)}
+                              className="p-1 rounded-lg bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/10 text-amber-600 dark:text-amber-400 cursor-pointer"
+                              title="Transfer owner role"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {onRemoveGroupMember && !memberIsOwner && (
+                            <button
+                              type="button"
+                              onClick={() => onRemoveGroupMember(chat, pid)}
+                              className="p-1 rounded-lg bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/10 text-red-500 cursor-pointer"
+                              title="Remove member"
+                            >
+                              <UserMinus className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
-              {chat.type === 'group' && isOwner && onLookupUser && onAddGroupMember && (
-                <form onSubmit={handleAddMemberByQuery} className="pt-2 border-t border-black/10 dark:border-white/10 space-y-2">
+              {isAdmin && onLookupUser && onAddGroupMember && (
+                <form
+                  onSubmit={handleAddMemberByQuery}
+                  className="pt-2 border-t border-black/10 dark:border-white/10 space-y-2"
+                >
                   <div className="text-[11px] font-medium text-[#54656F] dark:text-[#AEBAC1] flex items-center gap-1">
                     <UserPlus className="w-3.5 h-3.5 text-[#00A884]" />
                     <span>Add member by +91 phone or email</span>
@@ -216,7 +422,11 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                       disabled={searching || !memberQuery.trim()}
                       className="px-3 py-2 rounded-xl bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
                     >
-                      {searching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                      {searching ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Search className="w-3.5 h-3.5" />
+                      )}
                       <span>Add</span>
                     </button>
                   </div>
@@ -233,11 +443,69 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
               onClearChat();
               onClose();
             }}
-            className="w-full px-4 py-3 rounded-2xl bg-red-500/10 text-red-600 dark:text-red-400 text-sm font-medium flex items-center gap-3 cursor-pointer"
+            className="w-full px-4 py-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-sm font-medium flex items-center gap-3 cursor-pointer"
           >
-            <Trash2 className="w-4 h-4" />
+            <Trash2 className="w-4 h-4 text-[#667781]" />
             <span>Clear conversation</span>
           </button>
+
+          {isGroupOrCommunity && !isOwner && (
+            <button
+              type="button"
+              onClick={async () => {
+                await onLeaveChat(chat);
+                onClose();
+              }}
+              className="w-full px-4 py-3 rounded-2xl bg-amber-500/10 text-amber-700 dark:text-amber-300 text-sm font-medium flex items-center gap-3 cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>{chat.type === 'group' ? 'Exit group' : 'Leave community'}</span>
+            </button>
+          )}
+
+          {canDelete && (
+            confirmDelete ? (
+              <div className="p-3 rounded-2xl bg-red-500/10 border border-red-500/30 space-y-2">
+                <p className="text-xs text-red-600 dark:text-red-400 font-medium">
+                  Delete this {chat.type === 'direct' ? 'chat' : chat.type} permanently?
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await onDeleteChat(chat);
+                      onClose();
+                    }}
+                    className="flex-1 py-2 rounded-xl bg-red-600 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Yes, Delete
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="flex-1 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="w-full px-4 py-3 rounded-2xl bg-red-500/10 text-red-600 dark:text-red-400 text-sm font-medium flex items-center gap-3 cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>
+                  {chat.type === 'group'
+                    ? 'Delete group'
+                    : chat.type === 'community'
+                      ? 'Delete community chat'
+                      : 'Delete chat'}
+                </span>
+              </button>
+            )
+          )}
         </div>
       </div>
     </div>
@@ -271,4 +539,3 @@ export const ImageLightbox: React.FC<{
     {caption && <p className="text-sm text-white/85 mt-3">{caption}</p>}
   </div>
 );
-

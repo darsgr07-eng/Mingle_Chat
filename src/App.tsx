@@ -100,8 +100,10 @@ import type {
   ChatMessage,
   ChatThread,
   Community,
+  CommunityVisibility,
   ContactEntry,
   DisappearingMode,
+  SendPermission,
   StatusUpdate,
   StatusViewRecord,
   UserAccount,
@@ -627,7 +629,10 @@ export default function App() {
           const freshIncoming = list.filter(
             (c) =>
               !seen.has(c.callId) &&
-              c.calleeId === uid &&
+              (c.calleeId === uid ||
+                (Boolean(c.isGroup) &&
+                  c.callerId !== uid &&
+                  c.participantIds.includes(uid))) &&
               c.status === 'ringing' &&
               Date.now() - (c.createdAtMs || 0) < 90_000
           );
@@ -688,10 +693,41 @@ export default function App() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'channels')
     );
 
-    const unsubCommunities = onSnapshot(
-      collection(db, 'communities'),
+    const publicCommunitiesMap = new Map<string, Community>();
+    const memberCommunitiesMap = new Map<string, Community>();
+    const syncMergedCommunities = () => {
+      const merged = new Map<string, Community>();
+      publicCommunitiesMap.forEach((val, key) => merged.set(key, val));
+      memberCommunitiesMap.forEach((val, key) => merged.set(key, val));
+      setCommunities(
+        Array.from(merged.values()).sort(
+          (a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0)
+        )
+      );
+    };
+
+    const unsubPublicCommunities = onSnapshot(
+      query(collection(db, 'communities'), where('visibility', '==', 'public')),
       (snap) => {
-        setCommunities(snap.docs.map((d) => d.data() as Community));
+        publicCommunitiesMap.clear();
+        snap.docs.forEach((d) => {
+          const item = d.data() as Community;
+          publicCommunitiesMap.set(item.communityId, item);
+        });
+        syncMergedCommunities();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'communities')
+    );
+
+    const unsubMemberCommunities = onSnapshot(
+      query(collection(db, 'communities'), where('memberIds', 'array-contains', uid)),
+      (snap) => {
+        memberCommunitiesMap.clear();
+        snap.docs.forEach((d) => {
+          const item = d.data() as Community;
+          memberCommunitiesMap.set(item.communityId, item);
+        });
+        syncMergedCommunities();
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'communities')
     );
@@ -739,7 +775,8 @@ export default function App() {
       unsubCalls();
       unsubStatuses();
       unsubChannels();
-      unsubCommunities();
+      unsubPublicCommunities();
+      unsubMemberCommunities();
       unsubBugReports();
     };
   }, [firebaseUser, account?.onboarded, account?.displayName, account?.email, account?.notificationsEnabled]);
@@ -1369,6 +1406,15 @@ export default function App() {
     }
   ) => {
     if (!account) return;
+    if (
+      (targetChat.type === 'group' || targetChat.type === 'community') &&
+      targetChat.whoCanSend === 'admins'
+    ) {
+      const isAdminSender =
+        targetChat.ownerId === account.uid ||
+        (targetChat.adminIds || []).includes(account.uid);
+      if (!isAdminSender) return;
+    }
     const msgId = generateId('msg');
     const now = Date.now();
     const isAudioQuestion = payload.type === 'audio' && Boolean(payload.mediaUrl);
@@ -1869,6 +1915,161 @@ export default function App() {
     }
   };
 
+  const handleDeleteChat = async (chat: ChatThread) => {
+    if (!account) return;
+    const isGroupOrCommunity = chat.type === 'group' || chat.type === 'community';
+    const isAdminUser =
+      chat.ownerId === account.uid || (chat.adminIds || []).includes(account.uid);
+    if (isGroupOrCommunity && !isAdminUser) {
+      throw new Error('Only admins can delete this group or community.');
+    }
+    try {
+      await deleteDoc(doc(db, 'chats', chat.chatId));
+      setActiveChatId((prev) => (prev === chat.chatId ? null : prev));
+      setShowChatInfo(false);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `chats/${chat.chatId}`);
+      throw err;
+    }
+  };
+
+  const handleLeaveChat = async (chat: ChatThread) => {
+    if (!account) return;
+    if (chat.type === 'direct') return;
+    if (chat.ownerId === account.uid) {
+      throw new Error('Transfer ownership to another admin before leaving.');
+    }
+    const idx = chat.participantIds.indexOf(account.uid);
+    if (idx === -1) return;
+    const nextIds = chat.participantIds.filter((id) => id !== account.uid);
+    const nextNames = chat.participantNames.filter((_, i) => i !== idx);
+    const nextAdmins = Array.from(
+      new Set([
+        chat.ownerId,
+        ...(chat.adminIds || []).filter((id) => id !== account.uid),
+      ])
+    ).filter((id) => nextIds.includes(id));
+
+    try {
+      await updateDoc(doc(db, 'chats', chat.chatId), {
+        participantIds: nextIds,
+        participantNames: nextNames,
+        adminIds: nextAdmins.length > 0 ? nextAdmins : [chat.ownerId],
+        updatedAt: serverTimestamp(),
+      });
+      setActiveChatId((prev) => (prev === chat.chatId ? null : prev));
+      setShowChatInfo(false);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `chats/${chat.chatId}`);
+      throw err;
+    }
+  };
+
+  const handleUpdateChatSettings = async (
+    chat: ChatThread,
+    updates: Partial<Pick<ChatThread, 'title' | 'subtitle' | 'whoCanSend'>>
+  ) => {
+    if (!account) return;
+    const isAdminUser =
+      chat.ownerId === account.uid || (chat.adminIds || []).includes(account.uid);
+    if (!isAdminUser) {
+      throw new Error('Only admins can change settings.');
+    }
+    const payload: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    if (updates.title !== undefined) payload.title = updates.title.trim().slice(0, 100);
+    if (updates.subtitle !== undefined) payload.subtitle = updates.subtitle.trim().slice(0, 140);
+    if (updates.whoCanSend !== undefined) payload.whoCanSend = updates.whoCanSend;
+
+    await updateDoc(doc(db, 'chats', chat.chatId), payload);
+  };
+
+  const handleToggleChatAdmin = async (
+    chat: ChatThread,
+    targetUid: string,
+    makeAdmin: boolean
+  ) => {
+    if (!account) return;
+    const isAdminUser =
+      chat.ownerId === account.uid || (chat.adminIds || []).includes(account.uid);
+    if (!isAdminUser) {
+      throw new Error('Only admins can manage admins.');
+    }
+    if (!makeAdmin && targetUid === chat.ownerId) {
+      throw new Error('Owner cannot be dismissed as admin.');
+    }
+    const baseAdmins = new Set([chat.ownerId, ...(chat.adminIds || [])]);
+    if (makeAdmin) {
+      if (chat.participantIds.includes(targetUid)) {
+        baseAdmins.add(targetUid);
+      }
+    } else {
+      baseAdmins.delete(targetUid);
+    }
+    const nextAdmins = Array.from(baseAdmins).filter((id) =>
+      chat.participantIds.includes(id)
+    );
+    await updateDoc(doc(db, 'chats', chat.chatId), {
+      adminIds: nextAdmins.length > 0 ? nextAdmins : [chat.ownerId],
+      updatedAt: serverTimestamp(),
+    });
+  };
+
+  const handleTransferChatOwner = async (
+    chat: ChatThread,
+    newOwnerUid: string
+  ) => {
+    if (!account) return;
+    if (chat.ownerId !== account.uid) {
+      throw new Error('Only the current owner can transfer ownership.');
+    }
+    if (!chat.participantIds.includes(newOwnerUid)) {
+      throw new Error('New owner must be a member of this chat.');
+    }
+    const nextAdmins = Array.from(
+      new Set([newOwnerUid, account.uid, ...(chat.adminIds || [])])
+    ).filter((id) => chat.participantIds.includes(id));
+
+    await updateDoc(doc(db, 'chats', chat.chatId), {
+      ownerId: newOwnerUid,
+      adminIds: nextAdmins,
+      updatedAt: serverTimestamp(),
+    });
+  };
+
+  const handleRemoveGroupMember = async (
+    chat: ChatThread,
+    targetUid: string
+  ) => {
+    if (!account) return;
+    const isAdminUser =
+      chat.ownerId === account.uid || (chat.adminIds || []).includes(account.uid);
+    if (!isAdminUser) {
+      throw new Error('Only admins can remove members.');
+    }
+    if (targetUid === chat.ownerId) {
+      throw new Error('Cannot remove the owner.');
+    }
+    const idx = chat.participantIds.indexOf(targetUid);
+    if (idx === -1) return;
+    const nextIds = chat.participantIds.filter((id) => id !== targetUid);
+    const nextNames = chat.participantNames.filter((_, i) => i !== idx);
+    const nextAdmins = Array.from(
+      new Set([
+        chat.ownerId,
+        ...(chat.adminIds || []).filter((id) => id !== targetUid),
+      ])
+    ).filter((id) => nextIds.includes(id));
+
+    await updateDoc(doc(db, 'chats', chat.chatId), {
+      participantIds: nextIds,
+      participantNames: nextNames,
+      adminIds: nextAdmins.length > 0 ? nextAdmins : [chat.ownerId],
+      updatedAt: serverTimestamp(),
+    });
+  };
+
   const handleEditMessage = async (msg: ChatMessage, newText: string) => {
     if (
       !account ||
@@ -2006,10 +2207,89 @@ export default function App() {
     }
   };
 
+  const handleStartGroupCall = async (chat: ChatThread, callType: CallType) => {
+    if (!account) return;
+    const nowCheck = Date.now();
+    calls
+      .filter((c) => c.status === 'ringing' && nowCheck - (c.createdAtMs || 0) >= RINGING_TTL_MS)
+      .forEach((stale) => {
+        updateDoc(doc(db, 'calls', stale.callId), {
+          status: 'missed',
+          durationSec: 0,
+          updatedAt: serverTimestamp(),
+        }).catch(() => undefined);
+      });
+
+    if (calls.some((c) => isCallActiveWindow(c, nowCheck))) {
+      return;
+    }
+
+    const recipients = chat.participantIds.filter(
+      (id) => id !== account.uid && !isFakeDemoId(id)
+    );
+    const participantIds = Array.from(new Set([account.uid, ...recipients])).slice(0, 25);
+    const primaryCalleeId = recipients[0] || account.uid;
+    const safeCallerName =
+      (account.displayName || '').trim().slice(0, 80) || 'User';
+    const safeGroupTitle = (chat.title || 'Group Call').trim().slice(0, 100);
+
+    const callId = generateId('call');
+    const now = Date.now();
+    const callDoc: CallLog = {
+      callId,
+      callerId: account.uid,
+      callerName: safeCallerName,
+      callerAvatar: (account.photoURL || '').slice(0, 50000),
+      calleeId: primaryCalleeId,
+      calleeName: safeGroupTitle.slice(0, 80),
+      calleeAvatar: (chat.avatar || '').slice(0, 50000),
+      participantIds,
+      callType,
+      status: 'ringing',
+      durationSec: 0,
+      isGroup: true,
+      groupChatId: chat.chatId,
+      groupTitle: safeGroupTitle,
+      createdAtMs: now,
+    };
+
+    try {
+      await setDoc(doc(db, 'calls', callId), {
+        ...callDoc,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      if (firebaseUser && recipients.length > 0) {
+        firebaseUser
+          .getIdToken()
+          .then((token) =>
+            Promise.allSettled(
+              recipients.map((calleeId) =>
+                notifyServerOfIncomingCall(token, {
+                  calleeId,
+                  callId,
+                  callerName: `${safeCallerName} (${safeGroupTitle})`,
+                  callType,
+                })
+              )
+            )
+          )
+          .catch(() => undefined);
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `calls/${callId}`);
+    }
+  };
+
   const handleCallFromChat = async (chat: ChatThread, callType: CallType) => {
     if (!account) return;
     if (chat.participantIds.includes(MINGLE_ASSISTANT_ID)) {
       await handleStartCall(callType);
+      return;
+    }
+    if (chat.type === 'group') {
+      await handleStartGroupCall(chat, callType);
       return;
     }
     const peerUid = chat.participantIds.find((id) => id !== account.uid);
@@ -2140,6 +2420,8 @@ export default function App() {
         avatar: payload.avatar.slice(0, 50000),
         participantIds,
         participantNames,
+        adminIds: [account.uid],
+        whoCanSend: 'everyone',
         pinnedBy: [],
         archivedBy: [],
         mutedBy: [],
@@ -2416,7 +2698,13 @@ export default function App() {
   );
 
   const handleCreateCommunity = useCallback(
-    async (payload: { name: string; description: string; avatar: string }): Promise<Community> => {
+    async (payload: {
+      name: string;
+      description: string;
+      avatar: string;
+      visibility: CommunityVisibility;
+      whoCanSend: SendPermission;
+    }): Promise<Community> => {
       if (!account) throw new Error('Not signed in');
       const communityId = generateId('comm');
       const announcementChatId = generateId('comm_ann');
@@ -2433,6 +2721,9 @@ export default function App() {
         avatar: payload.avatar.slice(0, 50000),
         participantIds: [account.uid],
         participantNames: [safeOwnerName],
+        adminIds: [account.uid],
+        whoCanSend: payload.whoCanSend,
+        isPrivate: payload.visibility === 'private',
         pinnedBy: [],
         archivedBy: [],
         mutedBy: [],
@@ -2454,6 +2745,9 @@ export default function App() {
         announcementChatId,
         groupChatIds: [],
         memberIds: [account.uid],
+        adminIds: [account.uid],
+        visibility: payload.visibility,
+        whoCanSend: payload.whoCanSend,
         createdAtMs: now,
       };
 
@@ -2478,6 +2772,9 @@ export default function App() {
       const commRef = doc(db, 'communities', community.communityId);
       const commSnap = await getDoc(commRef);
       const liveComm = commSnap.exists() ? (commSnap.data() as Community) : community;
+      if ((liveComm.visibility || 'public') === 'private') {
+        throw new Error('This community is private. Only an admin can add you.');
+      }
       if (!liveComm.memberIds.includes(account.uid)) {
         if (liveComm.memberIds.length >= 50) {
           throw new Error('This community has reached its 50-member limit.');
@@ -2509,12 +2806,262 @@ export default function App() {
     [account]
   );
 
+  const handleLeaveCommunity = useCallback(
+    async (community: Community) => {
+      if (!account) return;
+      if (community.ownerId === account.uid) {
+        throw new Error('Transfer ownership to another admin before leaving.');
+      }
+      const commRef = doc(db, 'communities', community.communityId);
+      const commSnap = await getDoc(commRef);
+      const liveComm = commSnap.exists() ? (commSnap.data() as Community) : community;
+      if (!liveComm.memberIds.includes(account.uid)) return;
+
+      const nextMembers = liveComm.memberIds.filter((id) => id !== account.uid);
+      const nextAdmins = Array.from(
+        new Set([
+          liveComm.ownerId,
+          ...(liveComm.adminIds || []).filter((id) => id !== account.uid),
+        ])
+      ).filter((id) => nextMembers.includes(id));
+
+      await updateDoc(commRef, {
+        memberIds: nextMembers,
+        adminIds: nextAdmins.length > 0 ? nextAdmins : [liveComm.ownerId],
+        updatedAt: serverTimestamp(),
+      });
+
+      const annRef = doc(db, 'chats', liveComm.announcementChatId);
+      const annSnap = await getDoc(annRef).catch(() => null);
+      if (annSnap?.exists()) {
+        const ann = annSnap.data() as ChatThread;
+        const idx = ann.participantIds.indexOf(account.uid);
+        if (idx !== -1 && ann.ownerId !== account.uid) {
+          const nextIds = ann.participantIds.filter((id) => id !== account.uid);
+          const nextNames = ann.participantNames.filter((_, i) => i !== idx);
+          const nextAnnAdmins = Array.from(
+            new Set([
+              ann.ownerId,
+              ...(ann.adminIds || []).filter((id) => id !== account.uid),
+            ])
+          ).filter((id) => nextIds.includes(id));
+          await updateDoc(annRef, {
+            participantIds: nextIds,
+            participantNames: nextNames,
+            adminIds: nextAnnAdmins.length > 0 ? nextAnnAdmins : [ann.ownerId],
+            updatedAt: serverTimestamp(),
+          }).catch(() => undefined);
+        }
+      }
+    },
+    [account]
+  );
+
+  const handleUpdateCommunitySettings = useCallback(
+    async (
+      community: Community,
+      updates: Partial<
+        Pick<Community, 'name' | 'description' | 'avatar' | 'visibility' | 'whoCanSend'>
+      >
+    ) => {
+      if (!account) return;
+      const isAdminUser =
+        community.ownerId === account.uid ||
+        (community.adminIds || []).includes(account.uid);
+      if (!isAdminUser) {
+        throw new Error('Only community admins can change settings.');
+      }
+      const commPayload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      const annPayload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      if (updates.name !== undefined) {
+        const trimmed = updates.name.trim().slice(0, 80);
+        commPayload.name = trimmed;
+        annPayload.title = `${trimmed.slice(0, 75)} · Announcements`;
+      }
+      if (updates.description !== undefined) {
+        const trimmed = updates.description.trim().slice(0, 300);
+        commPayload.description = trimmed;
+        annPayload.subtitle = trimmed.slice(0, 140);
+      }
+      if (updates.avatar !== undefined) {
+        const safeAv = updates.avatar.slice(0, 50000);
+        commPayload.avatar = safeAv;
+        annPayload.avatar = safeAv;
+      }
+      if (updates.visibility !== undefined) {
+        commPayload.visibility = updates.visibility;
+        annPayload.isPrivate = updates.visibility === 'private';
+      }
+      if (updates.whoCanSend !== undefined) {
+        commPayload.whoCanSend = updates.whoCanSend;
+        annPayload.whoCanSend = updates.whoCanSend;
+      }
+
+      await updateDoc(doc(db, 'communities', community.communityId), commPayload);
+      await updateDoc(doc(db, 'chats', community.announcementChatId), annPayload).catch(
+        () => undefined
+      );
+    },
+    [account]
+  );
+
+  const handleAddCommunityMember = useCallback(
+    async (community: Community, member: UserLookupProfile) => {
+      if (!account) return;
+      const isAdminUser =
+        community.ownerId === account.uid ||
+        (community.adminIds || []).includes(account.uid);
+      if (!isAdminUser) {
+        throw new Error('Only community admins can add members.');
+      }
+      if (community.memberIds.includes(member.uid)) {
+        throw new Error('User is already a member.');
+      }
+      if (community.memberIds.length >= 50) {
+        throw new Error('Community limit of 50 members reached.');
+      }
+      await updateDoc(doc(db, 'communities', community.communityId), {
+        memberIds: [...community.memberIds, member.uid],
+        updatedAt: serverTimestamp(),
+      });
+
+      const annRef = doc(db, 'chats', community.announcementChatId);
+      const annSnap = await getDoc(annRef).catch(() => null);
+      if (annSnap?.exists()) {
+        const ann = annSnap.data() as ChatThread;
+        if (!ann.participantIds.includes(member.uid) && ann.participantIds.length < 25) {
+          await updateDoc(annRef, {
+            participantIds: [...ann.participantIds, member.uid],
+            participantNames: [
+              ...ann.participantNames,
+              (member.displayName || 'Member').slice(0, 80),
+            ].slice(0, 25),
+            updatedAt: serverTimestamp(),
+          }).catch(() => undefined);
+        }
+      }
+    },
+    [account]
+  );
+
+  const handleToggleCommunityAdmin = useCallback(
+    async (community: Community, targetUid: string, makeAdmin: boolean) => {
+      if (!account) return;
+      const isAdminUser =
+        community.ownerId === account.uid ||
+        (community.adminIds || []).includes(account.uid);
+      if (!isAdminUser) {
+        throw new Error('Only community admins can manage admins.');
+      }
+      if (!makeAdmin && targetUid === community.ownerId) {
+        throw new Error('Owner cannot be dismissed as admin.');
+      }
+      const nextSet = new Set([community.ownerId, ...(community.adminIds || [])]);
+      if (makeAdmin) {
+        if (community.memberIds.includes(targetUid)) nextSet.add(targetUid);
+      } else {
+        nextSet.delete(targetUid);
+      }
+      const nextAdmins = Array.from(nextSet).filter((id) =>
+        community.memberIds.includes(id)
+      );
+      await updateDoc(doc(db, 'communities', community.communityId), {
+        adminIds: nextAdmins.length > 0 ? nextAdmins : [community.ownerId],
+        updatedAt: serverTimestamp(),
+      });
+
+      const annRef = doc(db, 'chats', community.announcementChatId);
+      const annSnap = await getDoc(annRef).catch(() => null);
+      if (annSnap?.exists()) {
+        const ann = annSnap.data() as ChatThread;
+        const annAdmins = nextAdmins.filter((id) => ann.participantIds.includes(id));
+        if (annAdmins.length > 0) {
+          await updateDoc(annRef, {
+            adminIds: annAdmins,
+            updatedAt: serverTimestamp(),
+          }).catch(() => undefined);
+        }
+      }
+    },
+    [account]
+  );
+
+  const handleTransferCommunityOwner = useCallback(
+    async (community: Community, newOwnerUid: string) => {
+      if (!account) return;
+      if (community.ownerId !== account.uid) {
+        throw new Error('Only the current owner can transfer ownership.');
+      }
+      if (!community.memberIds.includes(newOwnerUid)) {
+        throw new Error('New owner must be a member of this community.');
+      }
+      const nextAdmins = Array.from(
+        new Set([newOwnerUid, account.uid, ...(community.adminIds || [])])
+      ).filter((id) => community.memberIds.includes(id));
+      const newOwnerName = (
+        peerProfilesByUid[newOwnerUid]?.displayName ||
+        community.ownerName ||
+        'Admin'
+      ).slice(0, 80);
+
+      await updateDoc(doc(db, 'communities', community.communityId), {
+        ownerId: newOwnerUid,
+        ownerName: newOwnerName,
+        adminIds: nextAdmins,
+        updatedAt: serverTimestamp(),
+      });
+
+      const annRef = doc(db, 'chats', community.announcementChatId);
+      const annSnap = await getDoc(annRef).catch(() => null);
+      if (annSnap?.exists()) {
+        const ann = annSnap.data() as ChatThread;
+        if (ann.participantIds.includes(newOwnerUid)) {
+          const annAdmins = nextAdmins.filter((id) => ann.participantIds.includes(id));
+          await updateDoc(annRef, {
+            ownerId: newOwnerUid,
+            adminIds: annAdmins.length > 0 ? annAdmins : [newOwnerUid],
+            updatedAt: serverTimestamp(),
+          }).catch(() => undefined);
+        }
+      }
+    },
+    [account, peerProfilesByUid]
+  );
+
+  const handleDeleteCommunity = useCallback(
+    async (community: Community) => {
+      if (!account) return;
+      const isAdminUser =
+        community.ownerId === account.uid ||
+        (community.adminIds || []).includes(account.uid);
+      if (!isAdminUser) {
+        throw new Error('Only community admins can delete this community.');
+      }
+      const chatIdsToDelete = [
+        community.announcementChatId,
+        ...(community.groupChatIds || []),
+      ];
+      await Promise.allSettled(
+        chatIdsToDelete.map((cid) => deleteDoc(doc(db, 'chats', cid)))
+      );
+      await deleteDoc(doc(db, 'communities', community.communityId));
+      setActiveChatId((prev) => (prev && chatIdsToDelete.includes(prev) ? null : prev));
+    },
+    [account]
+  );
+
   const handleAddGroupToCommunity = useCallback(
     async (
       community: Community,
-      payload: { title: string; subtitle: string }
+      payload: { title: string; subtitle: string; whoCanSend: SendPermission }
     ) => {
       if (!account) return;
+      const isAdminUser =
+        community.ownerId === account.uid ||
+        (community.adminIds || []).includes(account.uid);
+      if (!isAdminUser) {
+        throw new Error('Only community admins can add groups.');
+      }
       const groupChatId = generateId('cgrp');
       const now = Date.now();
       const groupChat: ChatThread = {
@@ -2526,6 +3073,9 @@ export default function App() {
         avatar: community.avatar.slice(0, 50000),
         participantIds: [account.uid],
         participantNames: [account.displayName],
+        adminIds: [account.uid],
+        whoCanSend: payload.whoCanSend,
+        isPrivate: (community.visibility || 'public') === 'private',
         pinnedBy: [],
         archivedBy: [],
         mutedBy: [],
@@ -2547,6 +3097,150 @@ export default function App() {
       });
     },
     [account]
+  );
+
+  const directContactIds = useMemo(() => {
+    const ids = new Set<string>();
+    chats.forEach((c) => {
+      if (c.type !== 'direct') return;
+      c.participantIds.forEach((pid) => {
+        if (pid !== MINGLE_ASSISTANT_ID && pid !== account?.uid && !isFakeDemoId(pid)) {
+          ids.add(pid);
+        }
+      });
+    });
+    return Array.from(ids);
+  }, [chats, account?.uid]);
+
+  const handleToggleLikeStatus = useCallback(
+    async (status: StatusUpdate) => {
+      if (!account) return;
+      const currentLikes = status.likedBy || [];
+      const nextLikes = currentLikes.includes(account.uid)
+        ? currentLikes.filter((id) => id !== account.uid)
+        : [...currentLikes, account.uid].slice(0, 50);
+      try {
+        await updateDoc(doc(db, 'statuses', status.statusId), {
+          likedBy: nextLikes,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Ignore transient update error
+      }
+    },
+    [account]
+  );
+
+  const handleReplyToStatus = useCallback(
+    async (status: StatusUpdate, replyText: string) => {
+      if (!account || status.ownerId === account.uid) return;
+      const trimmed = replyText.trim();
+      if (!trimmed) return;
+      const targetUid = status.ownerId;
+      let targetChat = chats.find(
+        (c) =>
+          c.type === 'direct' &&
+          c.participantIds.length === 2 &&
+          c.participantIds.includes(account.uid) &&
+          c.participantIds.includes(targetUid)
+      );
+
+      let chatId = targetChat?.chatId || '';
+      const now = Date.now();
+      const safeMyName = (account.displayName || 'User').trim().slice(0, 80) || 'User';
+      const safePeerName = (status.authorName || 'Contact').trim().slice(0, 80) || 'Contact';
+
+      if (!targetChat) {
+        const sortedPair = [account.uid, targetUid].sort();
+        chatId = sanitizeId(`dir_${sortedPair[0]}_${sortedPair[1]}`);
+        const newChat: ChatThread = {
+          chatId,
+          ownerId: account.uid,
+          type: 'direct',
+          title: safePeerName,
+          subtitle: 'MingleWaveChat user',
+          avatar: (status.authorAvatar || '').slice(0, 50000),
+          participantIds: [account.uid, targetUid],
+          participantNames: [safeMyName, safePeerName],
+          pinnedBy: [],
+          archivedBy: [],
+          mutedBy: [],
+          lastMessageText: trimmed.slice(0, 450),
+          lastMessageSenderId: account.uid,
+          lastMessageStatus: account.readReceipts ? 'read' : 'delivered',
+          unreadCount: 0,
+          disappearingMode: 'off',
+          lastMessageAtMs: now,
+        };
+        await setDoc(doc(db, 'chats', chatId), {
+          ...newChat,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        targetChat = newChat;
+      }
+
+      const msgId = generateId('msg');
+      const quotedStatusText = (
+        status.text ||
+        (status.type === 'video'
+          ? 'Video status'
+          : status.type === 'image'
+            ? 'Photo status'
+            : 'Status update')
+      ).slice(0, 200);
+
+      await setDoc(doc(db, 'chats', chatId, 'messages', msgId), {
+        messageId: msgId,
+        chatId,
+        senderId: account.uid,
+        senderName: safeMyName,
+        participantIds: targetChat.participantIds,
+        type: 'text',
+        text: trimmed.slice(0, 3800),
+        mediaUrl: '',
+        audioDurationSec: 0,
+        replyToId: status.statusId,
+        replyToSender: `${safePeerName} · Status`.slice(0, 80),
+        replyToText: quotedStatusText,
+        reactionEmoji: '',
+        starredBy: [],
+        deletedFor: [],
+        isDeletedForEveryone: false,
+        status: account.readReceipts ? 'read' : 'delivered',
+        createdAtMs: now,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      await updateDoc(doc(db, 'chats', chatId), {
+        lastMessageText: trimmed.slice(0, 450),
+        lastMessageSenderId: account.uid,
+        lastMessageStatus: account.readReceipts ? 'read' : 'delivered',
+        lastMessageAtMs: now,
+        updatedAt: serverTimestamp(),
+      });
+
+      if (firebaseUser && !isFakeDemoId(targetUid)) {
+        firebaseUser
+          .getIdToken()
+          .then((token) =>
+            notifyServerOfNewMessage(token, {
+              recipientUids: [targetUid],
+              chatId,
+              senderName: safeMyName,
+              preview: `Replied to status: ${trimmed}`.slice(0, 200),
+            })
+          )
+          .catch(() => undefined);
+      }
+
+      playSendPop(account.notificationsEnabled);
+      setActiveTab('chats');
+      setSettingsSection(null);
+      setActiveChatId(chatId);
+    },
+    [account, chats, firebaseUser]
   );
 
   const knownPeerIds = useMemo(() => {
@@ -2729,7 +3423,12 @@ export default function App() {
 
   const activeStatuses = useMemo(() => {
     return statuses
-      .filter((st) => isStatusActive(st, statusNowMs))
+      .filter((st) => {
+        if (!isStatusActive(st, statusNowMs)) return false;
+        if (st.ownerId === account?.uid) return true;
+        if (st.authorDisplayId === MINGLE_ASSISTANT_ID) return true;
+        return directContactIds.includes(st.authorDisplayId) || directContactIds.includes(st.ownerId);
+      })
       .map((st) => {
         if (st.authorDisplayId === MINGLE_ASSISTANT_ID) {
           return { ...st, authorAvatar: '' };
@@ -2757,7 +3456,15 @@ export default function App() {
               : '',
         };
       });
-  }, [statuses, statusNowMs, account?.uid, account?.displayName, account?.photoURL, peerProfilesByUid]);
+  }, [
+    statuses,
+    statusNowMs,
+    account?.uid,
+    account?.displayName,
+    account?.photoURL,
+    peerProfilesByUid,
+    directContactIds,
+  ]);
 
   const statusAuthorSet = useMemo(() => {
     const s = new Set<string>();
@@ -3070,6 +3777,8 @@ export default function App() {
             onTogglePin={(chat) => handleToggleChatArrayField(chat, 'pinnedBy')}
             onToggleArchive={(chat) => handleToggleChatArrayField(chat, 'archivedBy')}
             onToggleMute={(chat) => handleToggleChatArrayField(chat, 'mutedBy')}
+            onDeleteChat={handleDeleteChat}
+            onLeaveChat={handleLeaveChat}
           />
         ) : activeTab === 'updates' ? (
           <UpdatesTab
@@ -3083,7 +3792,7 @@ export default function App() {
               const statusId = generateId('st');
               const now = Date.now();
               const visibleToIds = Array.from(
-                new Set([account.uid, ...knownPeerIds])
+                new Set([account.uid, ...directContactIds])
               ).slice(0, 50);
               try {
                 await setDoc(doc(db, 'statuses', statusId), {
@@ -3098,6 +3807,7 @@ export default function App() {
                   bgColor,
                   mediaUrl,
                   viewerIds: [],
+                  likedBy: [],
                   createdAtMs: now,
                   createdAt: serverTimestamp(),
                   updatedAt: serverTimestamp(),
@@ -3137,6 +3847,8 @@ export default function App() {
                 }
               }
             }}
+            onToggleLikeStatus={handleToggleLikeStatus}
+            onReplyToStatus={handleReplyToStatus}
             onFetchStatusViews={handleFetchStatusViews}
             onDeleteStatus={async (status) => {
               if (status.ownerId !== account.uid) return;
@@ -3162,8 +3874,16 @@ export default function App() {
             currentUser={account}
             communities={communities}
             chats={resolvedChats}
+            peerProfilesByUid={peerProfilesByUid}
             onCreateCommunity={handleCreateCommunity}
             onJoinCommunity={handleJoinCommunity}
+            onLeaveCommunity={handleLeaveCommunity}
+            onUpdateCommunitySettings={handleUpdateCommunitySettings}
+            onAddCommunityMember={handleAddCommunityMember}
+            onToggleCommunityAdmin={handleToggleCommunityAdmin}
+            onTransferCommunityOwner={handleTransferCommunityOwner}
+            onDeleteCommunity={handleDeleteCommunity}
+            onLookupUser={handleLookupUser}
             onAddGroupToCommunity={handleAddGroupToCommunity}
             onOpenChat={(cid) => {
               setActiveTab('chats');
@@ -3335,6 +4055,8 @@ export default function App() {
               }
             }}
             onClearChat={() => handleClearChat(activeChat)}
+            onDeleteChat={() => handleDeleteChat(activeChat)}
+            onLeaveChat={() => handleLeaveChat(activeChat)}
             onViewImage={(url, caption) => setLightbox({ url, caption })}
           />
         ) : (
@@ -3363,6 +4085,12 @@ export default function App() {
           onClose={() => setShowChatInfo(false)}
           onStartCall={(callType) => handleCallFromChat(activeChat, callType)}
           onClearChat={() => handleClearChat(activeChat)}
+          onDeleteChat={handleDeleteChat}
+          onLeaveChat={handleLeaveChat}
+          onUpdateChatSettings={handleUpdateChatSettings}
+          onToggleChatAdmin={handleToggleChatAdmin}
+          onTransferChatOwner={handleTransferChatOwner}
+          onRemoveGroupMember={handleRemoveGroupMember}
           onLookupUser={handleLookupUser}
           onAddGroupMember={handleAddGroupMember}
         />

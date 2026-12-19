@@ -233,7 +233,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       setMailDiagNotice(
         emailJsResult.error
           ? `EmailJS delivery failed (${emailJsResult.error}), so an instant OTP was generated locally.`
-          : 'GitHub Pages / static host cannot run the Node email backend without VITE_API_ORIGIN or EmailJS, so an instant OTP was generated locally.'
+          : 'Static host email backend is unavailable without EmailJS, so an instant OTP was generated locally.'
       );
     };
 

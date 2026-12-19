@@ -8,6 +8,8 @@ export type ChatType = 'direct' | 'group' | 'community';
 export type CallType = 'audio' | 'video';
 export type CallStatus = 'ringing' | 'connected' | 'ended' | 'declined' | 'missed';
 export type MainTab = 'chats' | 'updates' | 'communities' | 'calls';
+export type SendPermission = 'everyone' | 'admins';
+export type CommunityVisibility = 'public' | 'private';
 
 export interface UserAccount {
   uid: string;
@@ -54,6 +56,9 @@ export interface ChatThread {
   avatar: string;
   participantIds: string[];
   participantNames: string[];
+  adminIds?: string[];
+  whoCanSend?: SendPermission;
+  isPrivate?: boolean;
   pinnedBy: string[];
   archivedBy: string[];
   mutedBy: string[];
@@ -104,6 +109,9 @@ export interface CallLog {
   callType: CallType;
   status: CallStatus;
   durationSec: number;
+  isGroup?: boolean;
+  groupChatId?: string;
+  groupTitle?: string;
   createdAtMs: number;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -135,6 +143,7 @@ export interface StatusUpdate {
   bgColor: string;
   mediaUrl: string;
   viewerIds: string[];
+  likedBy?: string[];
   createdAtMs: number;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -198,6 +207,9 @@ export interface Community {
   announcementChatId: string;
   groupChatIds: string[];
   memberIds: string[];
+  adminIds?: string[];
+  visibility?: CommunityVisibility;
+  whoCanSend?: SendPermission;
   createdAtMs: number;
   createdAt?: unknown;
   updatedAt?: unknown;

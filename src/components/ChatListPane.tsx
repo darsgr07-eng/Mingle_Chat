@@ -8,6 +8,7 @@ import {
   Check,
   CheckCheck,
   Laptop,
+  LogOut,
   Megaphone,
   MessageSquarePlus,
   MoreVertical,
@@ -17,6 +18,7 @@ import {
   ShieldCheck,
   Star,
   Timer,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -47,6 +49,8 @@ interface ChatListPaneProps {
   onTogglePin: (chat: ChatThread) => void;
   onToggleArchive: (chat: ChatThread) => void;
   onToggleMute: (chat: ChatThread) => void;
+  onDeleteChat: (chat: ChatThread) => Promise<void>;
+  onLeaveChat: (chat: ChatThread) => Promise<void>;
 }
 
 export const ChatListPane: React.FC<ChatListPaneProps> = ({
@@ -66,6 +70,8 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
   onTogglePin,
   onToggleArchive,
   onToggleMute,
+  onDeleteChat,
+  onLeaveChat,
 }) => {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<ChatFilter>('all');
@@ -503,6 +509,39 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                         <Archive className="w-3.5 h-3.5" />
                         <span>{showArchived ? 'Unarchive chat' : 'Archive chat'}</span>
                       </button>
+                      {(chat.type === 'direct' ||
+                        chat.ownerId === currentUid ||
+                        (chat.adminIds || []).includes(currentUid)) ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setContextChatId(null);
+                            onDeleteChat(chat);
+                          }}
+                          className="w-full px-3.5 py-2.5 text-left hover:bg-red-500/10 text-red-600 dark:text-red-400 flex items-center gap-2.5 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>
+                            {chat.type === 'group'
+                              ? 'Delete group'
+                              : chat.type === 'community'
+                                ? 'Delete community'
+                                : 'Delete chat'}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setContextChatId(null);
+                            onLeaveChat(chat);
+                          }}
+                          className="w-full px-3.5 py-2.5 text-left hover:bg-amber-500/10 text-amber-700 dark:text-amber-300 flex items-center gap-2.5 cursor-pointer"
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                          <span>{chat.type === 'group' ? 'Exit group' : 'Leave'}</span>
+                        </button>
+                      )}
                     </div>
                   </>
                 )}

@@ -81,6 +81,9 @@
         "avatar": { "type": "string", "minLength": 0, "maxLength": 50000 },
         "participantIds": { "type": "array", "description": "Bounded list (max 25) of UIDs in this chat." },
         "participantNames": { "type": "array", "description": "Bounded list (max 25) of display names." },
+        "adminIds": { "type": "array", "description": "Bounded list (max 25) of admin UIDs for groups/communities." },
+        "whoCanSend": { "type": "string", "enum": ["everyone", "admins"] },
+        "isPrivate": { "type": "boolean" },
         "pinnedBy": { "type": "array" },
         "archivedBy": { "type": "array" },
         "mutedBy": { "type": "array" },
@@ -152,6 +155,9 @@
         "callType": { "type": "string", "enum": ["audio", "video"] },
         "status": { "type": "string", "enum": ["ringing", "connected", "ended", "declined", "missed"] },
         "durationSec": { "type": "number" },
+        "isGroup": { "type": "boolean" },
+        "groupChatId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "groupTitle": { "type": "string", "minLength": 0, "maxLength": 100 },
         "createdAtMs": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -198,6 +204,7 @@
         "bgColor": { "type": "string", "minLength": 1, "maxLength": 32 },
         "mediaUrl": { "type": "string", "minLength": 0, "maxLength": 800000 },
         "viewerIds": { "type": "array" },
+        "likedBy": { "type": "array" },
         "createdAtMs": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -296,6 +303,9 @@
         "announcementChatId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "groupChatIds": { "type": "array" },
         "memberIds": { "type": "array" },
+        "adminIds": { "type": "array" },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "whoCanSend": { "type": "string", "enum": ["everyone", "admins"] },
         "createdAtMs": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

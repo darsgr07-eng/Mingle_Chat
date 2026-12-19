@@ -107,6 +107,8 @@ interface ChatRoomProps {
   onToggleMute: () => void;
   onSetDisappearing: (mode: DisappearingMode) => void;
   onClearChat: () => void;
+  onDeleteChat: () => Promise<void>;
+  onLeaveChat: () => Promise<void>;
   onViewImage: (url: string, caption?: string) => void;
 }
 
@@ -132,10 +134,17 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   onToggleMute,
   onSetDisappearing,
   onClearChat,
+  onDeleteChat,
+  onLeaveChat,
   onViewImage,
 }) => {
   const isAssistantChat = chat.participantIds.includes(MINGLE_ASSISTANT_ID);
   const isDirectChat = chat.type === 'direct' && !isAssistantChat;
+  const isGroupOrCommunity = chat.type === 'group' || chat.type === 'community';
+  const isChatAdmin =
+    chat.ownerId === currentUser.uid || (chat.adminIds || []).includes(currentUser.uid);
+  const isLockedByAdminOnly =
+    isGroupOrCommunity && chat.whoCanSend === 'admins' && !isChatAdmin;
   const resolvedChatTitle = getResolvedChatTitle(chat, currentUser.uid);
 
   const [text, setText] = useState('');
@@ -702,13 +711,17 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
               {autoSpeak ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />}
             </button>
           )}
-          {(isAssistantChat || isDirectChat) && (
+          {(isAssistantChat || isDirectChat || chat.type === 'group') && (
             <>
               <button
                 type="button"
                 onClick={() => onStartCall('video')}
                 className="min-w-[40px] sm:min-w-[44px] min-h-[40px] sm:min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
-                title={`Video call ${resolvedChatTitle}`}
+                title={
+                  chat.type === 'group'
+                    ? `Group video call (${chat.participantIds.length} members)`
+                    : `Video call ${resolvedChatTitle}`
+                }
                 aria-label={`Video call ${resolvedChatTitle}`}
               >
                 <Video className="w-5 h-5" />
@@ -717,7 +730,11 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                 type="button"
                 onClick={() => onStartCall('audio')}
                 className="min-w-[40px] sm:min-w-[44px] min-h-[40px] sm:min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
-                title={`Voice call ${resolvedChatTitle}`}
+                title={
+                  chat.type === 'group'
+                    ? `Group voice call (${chat.participantIds.length} members)`
+                    : `Voice call ${resolvedChatTitle}`
+                }
                 aria-label={`Voice call ${resolvedChatTitle}`}
               >
                 <Phone className="w-5 h-5" />
@@ -810,11 +827,42 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                     setShowMenu(false);
                     onClearChat();
                   }}
-                  className="w-full px-4 py-2.5 text-left hover:bg-red-500/10 text-red-600 dark:text-red-400 flex items-center gap-3 cursor-pointer"
+                  className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-4 h-4 text-[#54656F] dark:text-[#8696A0]" />
                   <span>Clear chat</span>
                 </button>
+                {(!isGroupOrCommunity || isChatAdmin) ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMenu(false);
+                      onDeleteChat();
+                    }}
+                    className="w-full px-4 py-2.5 text-left hover:bg-red-500/10 text-red-600 dark:text-red-400 flex items-center gap-3 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>
+                      {chat.type === 'group'
+                        ? 'Delete group'
+                        : chat.type === 'community'
+                          ? 'Delete community'
+                          : 'Delete chat'}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMenu(false);
+                      onLeaveChat();
+                    }}
+                    className="w-full px-4 py-2.5 text-left hover:bg-amber-500/10 text-amber-700 dark:text-amber-300 flex items-center gap-3 cursor-pointer"
+                  >
+                    <Ban className="w-4 h-4" />
+                    <span>{chat.type === 'group' ? 'Exit group' : 'Leave community'}</span>
+                  </button>
+                )}
               </div>
             </>
           )}
@@ -1723,7 +1771,14 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
       )}
 
       {/* Composer Bar */}
-      {recordingSec !== null ? (
+      {isLockedByAdminOnly ? (
+        <div className="px-4 py-3.5 bg-[#F0F2F5] dark:bg-[#202C33] border-t border-black/10 dark:border-white/10 text-center text-xs text-[#667781] dark:text-[#8696A0] flex items-center justify-center gap-2 z-20 pb-safe">
+          <Lock className="w-3.5 h-3.5 text-[#00A884] shrink-0" />
+          <span>
+            Only <strong className="text-[#111B21] dark:text-[#E9EDEF]">admins</strong> can send messages in this {chat.type}.
+          </span>
+        </div>
+      ) : recordingSec !== null ? (
         <div className="px-3 py-2 bg-[#F0F2F5] dark:bg-[#202C33] border-t border-black/10 dark:border-white/10 flex items-center justify-between gap-3 z-20">
           <button
             type="button"

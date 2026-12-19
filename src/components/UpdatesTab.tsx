@@ -17,6 +17,8 @@ import {
   Trash2,
   Users,
   Video,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
@@ -48,6 +50,8 @@ interface UpdatesTabProps {
     mediaUrl: string;
   }) => Promise<void>;
   onMarkStatusViewed: (status: StatusUpdate) => void;
+  onToggleLikeStatus: (status: StatusUpdate) => Promise<void>;
+  onReplyToStatus: (status: StatusUpdate, replyText: string) => Promise<void>;
   onFetchStatusViews: (statusId: string) => Promise<StatusViewRecord[]>;
   onDeleteStatus: (status: StatusUpdate) => void;
   onCreateChannel: (payload: {
@@ -81,6 +85,8 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
   followedChannelIds,
   onCreateStatus,
   onMarkStatusViewed,
+  onToggleLikeStatus,
+  onReplyToStatus,
   onFetchStatusViews,
   onDeleteStatus,
   onCreateChannel,
@@ -100,6 +106,12 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [statusUploadBusy, setStatusUploadBusy] = useState(false);
   const [statusError, setStatusError] = useState('');
+  const [videoMuted, setVideoMuted] = useState(false);
+  const [statusReplyText, setStatusReplyText] = useState('');
+  const [replySending, setReplySending] = useState(false);
+  const [replySentToast, setReplySentToast] = useState(false);
+  const [likingStatusId, setLikingStatusId] = useState<string | null>(null);
+  const viewerVideoRef = useRef<HTMLVideoElement | null>(null);
 
   // Status views drawer (owner only)
   const [showViewsDrawer, setShowViewsDrawer] = useState(false);
@@ -479,7 +491,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
               Status
             </h2>
             <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
-              Valid for 24 hours
+              Visible to your contacts only · 24 hours
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -1246,22 +1258,45 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                 </div>
               </div>
 
-              {/* Strictly ONLY status owner can delete */}
-              {isStatusOwner && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = activeViewing;
-                    setViewerIndex(null);
-                    setShowViewsDrawer(false);
-                    onDeleteStatus(target);
-                  }}
-                  className="p-2 rounded-full hover:bg-white/10 cursor-pointer"
-                  aria-label="Delete status"
-                >
-                  <Trash2 className="w-5 h-5" />
-                </button>
-              )}
+              <div className="flex items-center gap-1">
+                {activeViewing.type === 'video' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !videoMuted;
+                      setVideoMuted(next);
+                      if (viewerVideoRef.current) {
+                        viewerVideoRef.current.muted = next;
+                        if (!next) {
+                          viewerVideoRef.current.volume = 1;
+                          viewerVideoRef.current.play().catch(() => undefined);
+                        }
+                      }
+                    }}
+                    className="p-2 rounded-full hover:bg-white/10 cursor-pointer"
+                    aria-label={videoMuted ? 'Unmute status video' : 'Mute status video'}
+                    title={videoMuted ? 'Unmute' : 'Mute'}
+                  >
+                    {videoMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+                  </button>
+                )}
+                {/* Strictly ONLY status owner can delete */}
+                {isStatusOwner && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = activeViewing;
+                      setViewerIndex(null);
+                      setShowViewsDrawer(false);
+                      onDeleteStatus(target);
+                    }}
+                    className="p-2 rounded-full hover:bg-white/10 cursor-pointer"
+                    aria-label="Delete status"
+                  >
+                    <Trash2 className="w-5 h-5" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -1274,14 +1309,51 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                 className="max-h-full max-w-full object-contain rounded-xl"
               />
             ) : activeViewing.type === 'video' && activeViewing.mediaUrl ? (
-              <video
-                key={activeViewing.statusId}
-                src={activeViewing.mediaUrl}
-                controls
-                autoPlay
-                playsInline
-                className="max-h-full max-w-full rounded-xl bg-black"
-              />
+              <div className="relative flex flex-col items-center justify-center max-h-full max-w-full">
+                <video
+                  ref={(el) => {
+                    viewerVideoRef.current = el;
+                    if (el) {
+                      el.muted = videoMuted;
+                      el.volume = 1;
+                    }
+                  }}
+                  key={activeViewing.statusId}
+                  src={activeViewing.mediaUrl}
+                  controls
+                  autoPlay
+                  playsInline
+                  muted={videoMuted}
+                  onCanPlay={(e) => {
+                    const v = e.currentTarget;
+                    v.volume = 1;
+                    v.play().catch(() => {
+                      // Browser blocked unmuted autoplay; fall back gracefully and offer tap to unmute
+                      setVideoMuted(true);
+                      v.muted = true;
+                      v.play().catch(() => undefined);
+                    });
+                  }}
+                  className="max-h-[65vh] max-w-full rounded-xl bg-black"
+                />
+                {videoMuted && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVideoMuted(false);
+                      if (viewerVideoRef.current) {
+                        viewerVideoRef.current.muted = false;
+                        viewerVideoRef.current.volume = 1;
+                        viewerVideoRef.current.play().catch(() => undefined);
+                      }
+                    }}
+                    className="mt-2 px-3 py-1 rounded-full bg-white/20 hover:bg-white/30 text-xs text-white flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <VolumeX className="w-3.5 h-3.5" />
+                    <span>Tap for sound</span>
+                  </button>
+                )}
+              </div>
             ) : (
               <p className="text-2xl sm:text-3xl font-semibold text-center max-w-lg leading-snug">
                 {activeViewing.text}
@@ -1294,6 +1366,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                 onClick={() => {
                   const nextIdx = viewerIndex - 1;
                   setShowViewsDrawer(false);
+                  setStatusReplyText('');
                   setViewerIndex(nextIdx);
                   const st = allViewable[nextIdx];
                   if (st && !st.viewerIds.includes(currentUser.uid)) {
@@ -1312,6 +1385,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                 onClick={() => {
                   const nextIdx = viewerIndex + 1;
                   setShowViewsDrawer(false);
+                  setStatusReplyText('');
                   setViewerIndex(nextIdx);
                   const st = allViewable[nextIdx];
                   if (st && !st.viewerIds.includes(currentUser.uid)) {
@@ -1326,25 +1400,104 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
             )}
           </div>
 
-          <div className="p-5 bg-gradient-to-t from-black/75 to-transparent text-center space-y-2 z-10">
+          <div className="p-4 sm:p-5 bg-gradient-to-t from-black/80 via-black/55 to-transparent text-center space-y-2.5 z-10">
             {(activeViewing.type === 'image' || activeViewing.type === 'video') &&
               activeViewing.text && (
                 <p className="text-sm text-white/95">{activeViewing.text}</p>
               )}
 
-            {/* Strictly ONLY status owner can see view count & viewers */}
-            {canViewStatusReaders && (
-              <button
-                type="button"
-                onClick={() => handleOpenViewsDrawer(activeViewing)}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs text-white tabular-nums cursor-pointer"
+            {replySentToast && (
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#00A884] text-white text-xs font-semibold">
+                <Check className="w-3.5 h-3.5" />
+                <span>Reply sent to {activeViewing.authorName}</span>
+              </div>
+            )}
+
+            {/* Strictly ONLY status owner can see view count, likes count & viewers */}
+            {canViewStatusReaders ? (
+              <div className="flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleOpenViewsDrawer(activeViewing)}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs text-white tabular-nums cursor-pointer"
+                >
+                  <Eye className="w-4 h-4" />
+                  <span>
+                    {activeViewing.viewerIds.length} view
+                    {activeViewing.viewerIds.length === 1 ? '' : 's'}
+                  </span>
+                </button>
+                <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/15 text-xs text-white tabular-nums">
+                  <Heart className="w-4 h-4 text-rose-400 fill-rose-400" />
+                  <span>{(activeViewing.likedBy || []).length}</span>
+                </div>
+              </div>
+            ) : (
+              /* WhatsApp-style Reply & Like bar for contacts' statuses */
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const reply = statusReplyText.trim();
+                  if (!reply || replySending) return;
+                  setReplySending(true);
+                  try {
+                    await onReplyToStatus(activeViewing, reply);
+                    setStatusReplyText('');
+                    setReplySentToast(true);
+                    window.setTimeout(() => setReplySentToast(false), 2200);
+                  } finally {
+                    setReplySending(false);
+                  }
+                }}
+                className="max-w-md mx-auto flex items-center gap-2"
               >
-                <Eye className="w-4 h-4" />
-                <span>
-                  {activeViewing.viewerIds.length} view
-                  {activeViewing.viewerIds.length === 1 ? '' : 's'} · Tap to see who viewed
-                </span>
-              </button>
+                <input
+                  type="text"
+                  maxLength={400}
+                  value={statusReplyText}
+                  onChange={(e) => setStatusReplyText(e.target.value)}
+                  placeholder="Reply to status..."
+                  className="flex-1 min-w-0 px-4 py-2.5 rounded-full bg-white/15 backdrop-blur-md text-sm text-white placeholder:text-white/70 border border-white/20 focus:outline-none focus:ring-2 focus:ring-[#25D366]"
+                />
+                <button
+                  type="button"
+                  disabled={likingStatusId === activeViewing.statusId}
+                  onClick={async () => {
+                    setLikingStatusId(activeViewing.statusId);
+                    try {
+                      await onToggleLikeStatus(activeViewing);
+                    } finally {
+                      setLikingStatusId(null);
+                    }
+                  }}
+                  aria-label="Like status"
+                  className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90 cursor-pointer border ${
+                    (activeViewing.likedBy || []).includes(currentUser.uid)
+                      ? 'bg-rose-500 border-rose-400 text-white'
+                      : 'bg-white/15 border-white/20 text-white hover:bg-white/25'
+                  }`}
+                >
+                  <Heart
+                    className={`w-5 h-5 ${
+                      (activeViewing.likedBy || []).includes(currentUser.uid)
+                        ? 'fill-current'
+                        : ''
+                    }`}
+                  />
+                </button>
+                <button
+                  type="submit"
+                  disabled={!statusReplyText.trim() || replySending}
+                  aria-label="Send status reply"
+                  className="w-11 h-11 rounded-full bg-[#25D366] hover:bg-[#1DAA61] disabled:opacity-40 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  {replySending ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Send className="w-4 h-4 ml-0.5" />
+                  )}
+                </button>
+              </form>
             )}
           </div>
 
@@ -1382,8 +1535,11 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <Avatar src={vr.viewerAvatar} name={vr.viewerName} size="sm" />
-                        <span className="text-sm font-medium truncate">
-                          {vr.viewerName}
+                        <span className="text-sm font-medium truncate flex items-center gap-1.5">
+                          <span>{vr.viewerName}</span>
+                          {(activeViewing.likedBy || []).includes(vr.viewerId) && (
+                            <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500 shrink-0" />
+                          )}
                         </span>
                       </div>
                       <span className="text-xs text-[#667781] dark:text-[#8696A0] tabular-nums shrink-0">

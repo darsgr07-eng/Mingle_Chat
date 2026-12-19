@@ -11,21 +11,130 @@ function isTransientNetworkError(err: unknown): boolean {
   );
 }
 
-export const LIVE_MINGLE_AI_URL =
-  'https://ais-pre-w7gcu7gvjzc2eechnjca7m-1024761704459.asia-east1.run.app';
-
 export function formatApiHttpError(status: number, fallbackMessage?: string): string {
   if (status === 405) {
-    return `AI Assistant is static link (GitHub Pages) par nahi chalta (HTTP 405). AI use karne ke liye live app link kholein: ${LIVE_MINGLE_AI_URL} — normal chats, groups, communities, calls aur status yahan bhi kaam karte hain.`;
+    return 'AI backend is static build (GitHub Pages) par nahi chalta (HTTP 405). Is app ke server wale build mein full AI direct yahin chalta hai — chats, groups, communities, calls, status aur basic helper yahan bina kisi link ke kaam karte hain.';
   }
   if (status === 404 && fallbackMessage && /<!doctype|<html/i.test(fallbackMessage)) {
-    return `AI backend is host par nahi mila (404). AI use karne ke liye live app link kholein: ${LIVE_MINGLE_AI_URL}`;
+    return 'AI backend endpoint is build par nahi mila (404). Full AI sirf server wale build mein yahin chalta hai.';
   }
   const cleanFallback = (fallbackMessage || '').trim();
   if (cleanFallback && !/<!doctype|<html/i.test(cleanFallback)) {
     return cleanFallback.slice(0, 260);
   }
   return `Server error (${status}). Please try again.`;
+}
+
+function evaluateSafeArithmetic(expr: string): number | null {
+  const cleaned = expr.replace(/\s+/g, '');
+  if (!/^[0-9+\-*/().%]+$/.test(cleaned) || !/[+\-*/%]/.test(cleaned)) return null;
+  let pos = 0;
+
+  const parseExpression = (): number | null => {
+    let left = parseTerm();
+    if (left === null) return null;
+    while (pos < cleaned.length && (cleaned[pos] === '+' || cleaned[pos] === '-')) {
+      const op = cleaned[pos++];
+      const right = parseTerm();
+      if (right === null) return null;
+      left = op === '+' ? left + right : left - right;
+    }
+    return left;
+  };
+
+  const parseTerm = (): number | null => {
+    let left = parseFactor();
+    if (left === null) return null;
+    while (
+      pos < cleaned.length &&
+      (cleaned[pos] === '*' || cleaned[pos] === '/' || cleaned[pos] === '%')
+    ) {
+      const op = cleaned[pos++];
+      const right = parseFactor();
+      if (right === null) return null;
+      if ((op === '/' || op === '%') && right === 0) return null;
+      left = op === '*' ? left * right : op === '/' ? left / right : left % right;
+    }
+    return left;
+  };
+
+  const parseFactor = (): number | null => {
+    if (cleaned[pos] === '+') {
+      pos++;
+      return parseFactor();
+    }
+    if (cleaned[pos] === '-') {
+      pos++;
+      const val = parseFactor();
+      return val === null ? null : -val;
+    }
+    if (cleaned[pos] === '(') {
+      pos++;
+      const val = parseExpression();
+      if (val === null || cleaned[pos] !== ')') return null;
+      pos++;
+      return val;
+    }
+    const start = pos;
+    let dots = 0;
+    while (pos < cleaned.length && ((cleaned[pos] >= '0' && cleaned[pos] <= '9') || cleaned[pos] === '.')) {
+      if (cleaned[pos] === '.') dots++;
+      if (dots > 1) return null;
+      pos++;
+    }
+    if (start === pos) return null;
+    const num = Number(cleaned.slice(start, pos));
+    return Number.isFinite(num) ? num : null;
+  };
+
+  const result = parseExpression();
+  if (result === null || pos !== cleaned.length || !Number.isFinite(result)) return null;
+  return result;
+}
+
+export function getLocalAssistantReply(
+  input: string,
+  userName?: string
+): string | null {
+  const text = (input || '').trim();
+  const q = text.toLowerCase();
+  if (!q) return null;
+
+  const mathCandidate = text.replace(/^(what is|calculate|calc|solve|kitna hoga|kitna)\s+/i, '').replace(/\?+$/, '').trim();
+  const mathVal = evaluateSafeArithmetic(mathCandidate);
+  if (mathVal !== null) {
+    const formatted = Number.isInteger(mathVal) ? String(mathVal) : Number(mathVal.toFixed(6)).toString();
+    return `${mathCandidate} = ${formatted}`;
+  }
+
+  if (/\b(time|samay|waqt|kitne baje)\b/.test(q)) {
+    return `Abhi ka time: ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+  }
+  if (/\b(date|aaj|tareekh|today|day)\b/.test(q)) {
+    return `Aaj ki date: ${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`;
+  }
+
+  if (/^(hi|hii+|hello|hey|salaam|salam|assalam|namaste|bolo|kya hal|kaise ho)\b/.test(q)) {
+    const namePart = userName ? ` ${userName}` : '';
+    return `Salam${namePart}! Main yahin hoon. Is static link par full AI server available nahi hota, lekin main date/time, math calculations, aur MingleWaveChat help abhi yahin de sakta hoon.`;
+  }
+
+  if (/\b(group|community|communities|admin|settings|lock|archive|delete|status|call)\b/.test(q)) {
+    if (q.includes('lock') || q.includes('archive') || q.includes('delete')) {
+      return 'Chat list mein kisi bhi chat ko long-press karein, phir multiple chats select karke ek saath Cancel, Delete, Archive/Unarchive ya Lock/Unlock (4-digit PIN ke saath) kar sakte hain.';
+    }
+    if (q.includes('group') || q.includes('community') || q.includes('admin')) {
+      return 'Group/Community kholkar upar naam par click karein: wahan se admin profile photo, naam, "Who can send messages" (Everyone/Only admins), members long-press multi-select (Admin/Dismiss/Remove), aur Delete options milenge.';
+    }
+    if (q.includes('status')) {
+      return 'Updates tab mein jakar aap photo/video/text status laga sakte hain. Sirf aapke contacts hi status dekh sakte hain, aur status pe like/reply bhi kar sakte hain.';
+    }
+    if (q.includes('call')) {
+      return 'Kisi bhi chat ya group mein upar phone/video icon se direct voice ya video call shuru karein. Contact profile mein phone number par Call (tel:) aur Copy option bhi hai.';
+    }
+  }
+
+  return null;
 }
 
 export async function apiFetch(

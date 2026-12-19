@@ -52,7 +52,7 @@ import {
   sanitizePhoneLookupKey,
 } from './lib/firebase';
 import firebaseConfig from '../firebase-applet-config.json';
-import { apiFetch, formatApiHttpError } from './lib/api';
+import { apiFetch, formatApiHttpError, getLocalAssistantReply } from './lib/api';
 import {
   notifyServerOfBugReport,
   notifyServerOfIncomingCall,
@@ -1860,9 +1860,19 @@ export default function App() {
         };
       }
 
+      const isStaticHostMissingBackend =
+        res.status === 405 ||
+        (res.status === 404 && /<!doctype|<html/i.test(rawText));
+      const localReply =
+        !res.ok && isStaticHostMissingBackend && !isAudioQuestion && payload.type !== 'image'
+          ? getLocalAssistantReply(payload.text, safeSenderName)
+          : null;
+
       const replyText = res.ok
         ? (data.reply || 'Here is my answer!').trim()
-        : `Assistant notice: ${data.error || 'Unable to generate answer right now. Please try again.'}`;
+        : localReply
+          ? localReply
+          : `Assistant notice: ${data.error || 'Unable to generate answer right now. Please try again.'}`;
 
       const finalReply =
         data.transcript && isAudioQuestion

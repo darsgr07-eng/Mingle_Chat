@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Camera,
+  Check,
+  Copy,
   Loader2,
   Lock,
   LogOut,
@@ -42,6 +44,7 @@ export function isUserChatAdmin(chat: ChatThread, uid: string): boolean {
 interface ChatInfoModalProps {
   currentUid: string;
   chat: ChatThread;
+  peerProfilesByUid?: Record<string, UserLookupProfile>;
   onClose: () => void;
   onStartCall: (type: CallType) => void;
   onClearChat: () => void;
@@ -56,8 +59,14 @@ interface ChatInfoModalProps {
     targetUid: string,
     makeAdmin: boolean
   ) => Promise<void>;
+  onBatchToggleChatAdmins?: (
+    chat: ChatThread,
+    targetUids: string[],
+    makeAdmin: boolean
+  ) => Promise<void>;
   onTransferChatOwner?: (chat: ChatThread, newOwnerUid: string) => Promise<void>;
   onRemoveGroupMember?: (chat: ChatThread, targetUid: string) => Promise<void>;
+  onBatchRemoveGroupMembers?: (chat: ChatThread, targetUids: string[]) => Promise<void>;
   onLookupUser?: (lookupKey: string) => Promise<UserLookupProfile | null>;
   onAddGroupMember?: (chat: ChatThread, member: UserLookupProfile) => Promise<void>;
 }
@@ -65,6 +74,7 @@ interface ChatInfoModalProps {
 export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
   currentUid,
   chat,
+  peerProfilesByUid = {},
   onClose,
   onStartCall,
   onClearChat,
@@ -72,8 +82,10 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
   onLeaveChat,
   onUpdateChatSettings,
   onToggleChatAdmin,
+  onBatchToggleChatAdmins,
   onTransferChatOwner,
   onRemoveGroupMember,
+  onBatchRemoveGroupMembers,
   onLookupUser,
   onAddGroupMember,
 }) => {
@@ -100,6 +112,149 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
   const [searching, setSearching] = useState(false);
   const [addError, setAddError] = useState('');
   const [addSuccess, setAddSuccess] = useState('');
+  const [copiedPhone, setCopiedPhone] = useState(false);
+  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
+  const [memberActionBusy, setMemberActionBusy] = useState(false);
+  const [memberActionNotice, setMemberActionNotice] = useState('');
+  const memberPressTimerRef = useRef<number | null>(null);
+  const memberPressStartRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressMemberClickRef = useRef(false);
+
+  const peerUid =
+    !isAssistant && chat.type === 'direct'
+      ? chat.participantIds.find((id) => id !== currentUid) || ''
+      : '';
+  const peerPhone = peerUid ? (peerProfilesByUid[peerUid]?.phone || '').trim() : '';
+
+  const clearMemberPressTimer = () => {
+    if (memberPressTimerRef.current !== null) {
+      window.clearTimeout(memberPressTimerRef.current);
+      memberPressTimerRef.current = null;
+    }
+    memberPressStartRef.current = null;
+  };
+
+  useEffect(() => {
+    return () => clearMemberPressTimer();
+  }, []);
+
+  useEffect(() => {
+    setSelectedMemberIds((prev) =>
+      prev.filter((id) => chat.participantIds.includes(id) && id !== currentUid)
+    );
+  }, [chat.participantIds, currentUid]);
+
+  const toggleMemberSelected = (uid: string) => {
+    if (!isAdmin || uid === currentUid) return;
+    setMemberActionNotice('');
+    setSelectedMemberIds((prev) =>
+      prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]
+    );
+  };
+
+  const startMemberLongPress = (uid: string, x: number, y: number) => {
+    if (!isAdmin || uid === currentUid) return;
+    clearMemberPressTimer();
+    suppressMemberClickRef.current = false;
+    memberPressStartRef.current = { x, y };
+    memberPressTimerRef.current = window.setTimeout(() => {
+      memberPressTimerRef.current = null;
+      memberPressStartRef.current = null;
+      suppressMemberClickRef.current = true;
+      toggleMemberSelected(uid);
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(20);
+        }
+      } catch {
+        // Ignore vibration failure
+      }
+    }, 450);
+  };
+
+  const moveMemberLongPress = (x: number, y: number) => {
+    if (!memberPressStartRef.current) return;
+    if (
+      Math.abs(x - memberPressStartRef.current.x) > 10 ||
+      Math.abs(y - memberPressStartRef.current.y) > 10
+    ) {
+      clearMemberPressTimer();
+    }
+  };
+
+  const selectableMemberIds = chat.participantIds.filter((id) => id !== currentUid);
+  const allSelectedAreAdmins =
+    selectedMemberIds.length > 0 &&
+    selectedMemberIds.every((id) => isUserChatAdmin(chat, id));
+  const removableSelectedIds = selectedMemberIds.filter(
+    (id) => id !== chat.ownerId && id !== currentUid
+  );
+
+  const handleBatchAdminAction = async () => {
+    if (!isAdmin || selectedMemberIds.length === 0 || memberActionBusy) return;
+    const makeAdmin = !allSelectedAreAdmins;
+    const eligible = makeAdmin
+      ? selectedMemberIds
+      : selectedMemberIds.filter((id) => id !== chat.ownerId);
+    if (eligible.length === 0) {
+      setMemberActionNotice('Owner cannot be dismissed as admin.');
+      return;
+    }
+    setMemberActionBusy(true);
+    setMemberActionNotice('');
+    try {
+      if (onBatchToggleChatAdmins) {
+        await onBatchToggleChatAdmins(chat, eligible, makeAdmin);
+      } else if (onToggleChatAdmin) {
+        await onToggleChatAdmin(chat, eligible[0], makeAdmin);
+      }
+      setSelectedMemberIds([]);
+      setMemberActionNotice(
+        makeAdmin
+          ? `Promoted ${eligible.length} member${eligible.length === 1 ? '' : 's'} to admin.`
+          : `Updated admin role for ${eligible.length} member${eligible.length === 1 ? '' : 's'}.`
+      );
+    } catch (err) {
+      setMemberActionNotice(
+        err instanceof Error ? err.message : 'Unable to update admin roles.'
+      );
+    } finally {
+      setMemberActionBusy(false);
+    }
+  };
+
+  const handleBatchRemoveAction = async () => {
+    if (!isAdmin || removableSelectedIds.length === 0 || memberActionBusy) return;
+    setMemberActionBusy(true);
+    setMemberActionNotice('');
+    try {
+      if (onBatchRemoveGroupMembers) {
+        await onBatchRemoveGroupMembers(chat, removableSelectedIds);
+      } else if (onRemoveGroupMember) {
+        await onRemoveGroupMember(chat, removableSelectedIds[0]);
+      }
+      setSelectedMemberIds([]);
+      setMemberActionNotice(
+        `Removed ${removableSelectedIds.length} member${removableSelectedIds.length === 1 ? '' : 's'}.`
+      );
+    } catch (err) {
+      setMemberActionNotice(
+        err instanceof Error ? err.message : 'Unable to remove selected members.'
+      );
+    } finally {
+      setMemberActionBusy(false);
+    }
+  };
+
+  const handleCopyPhone = async (num: string) => {
+    try {
+      await navigator.clipboard.writeText(num);
+      setCopiedPhone(true);
+      window.setTimeout(() => setCopiedPhone(false), 1800);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
 
   useEffect(() => {
     setEditTitle(chat.title);
@@ -426,52 +581,219 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
           )}
 
           {!isGroupOrCommunity && (
-            <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942]">
-              <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">About</div>
-              <p className="text-sm text-[#111B21] dark:text-[#E9EDEF] mt-1">
-                {isAssistant
-                  ? 'Answers every question across text, photos, voice notes, and live voice or video calls in any language.'
-                  : chat.subtitle || 'Connected on MingleWaveChat.'}
-              </p>
+            <div className="space-y-2.5">
+              {!isAssistant && (
+                <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884] flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5" />
+                      <span>Phone number</span>
+                    </div>
+                    <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF] mt-1 tabular-nums">
+                      {peerPhone || 'Not added'}
+                    </p>
+                  </div>
+                  {peerPhone && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <a
+                        href={`tel:${peerPhone.replace(/[^\d+]/g, '')}`}
+                        className="min-w-[44px] min-h-[44px] rounded-xl bg-[#00A884] hover:bg-[#008F72] text-white flex items-center justify-center cursor-pointer"
+                        aria-label={`Dial ${peerPhone}`}
+                        title={`Call ${peerPhone}`}
+                      >
+                        <Phone className="w-4 h-4" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyPhone(peerPhone)}
+                        className="min-w-[44px] min-h-[44px] rounded-xl bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/10 text-[#008069] dark:text-[#00A884] flex items-center justify-center cursor-pointer"
+                        aria-label="Copy phone number"
+                        title="Copy phone number"
+                      >
+                        {copiedPhone ? (
+                          <Check className="w-4 h-4" />
+                        ) : (
+                          <Copy className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942]">
+                <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">About</div>
+                <p className="text-sm text-[#111B21] dark:text-[#E9EDEF] mt-1">
+                  {isAssistant
+                    ? 'Answers every question across text, photos, voice notes, and live voice or video calls in any language.'
+                    : chat.subtitle || 'Connected on MingleWaveChat.'}
+                </p>
+              </div>
             </div>
           )}
 
           {isGroupOrCommunity && (
             <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] space-y-2.5">
-              <div className="flex items-center justify-between text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#008069] dark:text-[#00A884]">
                 <span className="flex items-center gap-1.5">
                   <Users className="w-3.5 h-3.5" />
-                  Members ({chat.participantIds.length})
+                  {selectedMemberIds.length > 0
+                    ? `${selectedMemberIds.length} selected`
+                    : `Members (${chat.participantIds.length})`}
                 </span>
+                {isAdmin && selectableMemberIds.length > 0 && (
+                  <span className="text-[10.5px] font-medium text-[#667781] dark:text-[#8696A0]">
+                    {selectedMemberIds.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedMemberIds(
+                            selectedMemberIds.length === selectableMemberIds.length
+                              ? []
+                              : selectableMemberIds
+                          )
+                        }
+                        className="text-[#008069] dark:text-[#00A884] font-semibold cursor-pointer"
+                      >
+                        {selectedMemberIds.length === selectableMemberIds.length
+                          ? 'Clear'
+                          : 'Select all'}
+                      </button>
+                    ) : (
+                      'Long-press to select'
+                    )}
+                  </span>
+                )}
               </div>
 
-              <div className="space-y-2 max-h-48 overflow-y-auto">
+              {memberActionNotice && (
+                <p className="text-[11px] font-medium text-[#008069] dark:text-[#00A884] bg-[#00A884]/10 rounded-lg px-2.5 py-1.5">
+                  {memberActionNotice}
+                </p>
+              )}
+
+              {isAdmin && selectedMemberIds.length > 0 && (
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={memberActionBusy}
+                    onClick={() => setSelectedMemberIds([])}
+                    className="min-h-[42px] px-2 rounded-xl bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/10 text-[11px] font-semibold text-[#54656F] dark:text-[#E9EDEF] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={memberActionBusy || (!onBatchToggleChatAdmins && !onToggleChatAdmin)}
+                    onClick={handleBatchAdminAction}
+                    className="min-h-[42px] px-2 rounded-xl bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    {allSelectedAreAdmins ? 'Dismiss' : 'Make Admin'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      memberActionBusy ||
+                      removableSelectedIds.length === 0 ||
+                      (!onBatchRemoveGroupMembers && !onRemoveGroupMember)
+                    }
+                    onClick={handleBatchRemoveAction}
+                    className="min-h-[42px] px-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-45 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    Remove ({removableSelectedIds.length})
+                  </button>
+                </div>
+              )}
+
+              <div className="space-y-1.5 max-h-56 overflow-y-auto">
                 {chat.participantIds.map((pid, idx) => {
                   const memberIsOwner = pid === chat.ownerId;
                   const memberIsAdmin = isUserChatAdmin(chat, pid);
+                  const memberIsSelected = selectedMemberIds.includes(pid);
+                  const canSelectMember = isAdmin && pid !== currentUid;
+                  const memberPhone =
+                    pid === currentUid ? '' : (peerProfilesByUid[pid]?.phone || '').trim();
                   return (
                     <div
                       key={pid}
-                      className="flex items-center justify-between gap-2 text-xs text-[#111B21] dark:text-[#E9EDEF] py-1"
+                      onTouchStart={(e) => {
+                        const t = e.touches[0];
+                        if (t) startMemberLongPress(pid, t.clientX, t.clientY);
+                      }}
+                      onTouchMove={(e) => {
+                        const t = e.touches[0];
+                        if (t) moveMemberLongPress(t.clientX, t.clientY);
+                      }}
+                      onTouchEnd={clearMemberPressTimer}
+                      onTouchCancel={clearMemberPressTimer}
+                      onMouseDown={(e) => {
+                        if (e.button !== 0) return;
+                        startMemberLongPress(pid, e.clientX, e.clientY);
+                      }}
+                      onMouseMove={(e) => moveMemberLongPress(e.clientX, e.clientY)}
+                      onMouseUp={clearMemberPressTimer}
+                      onMouseLeave={clearMemberPressTimer}
+                      onContextMenu={(e) => {
+                        if (!canSelectMember) return;
+                        e.preventDefault();
+                        clearMemberPressTimer();
+                        toggleMemberSelected(pid);
+                      }}
+                      onClick={() => {
+                        if (suppressMemberClickRef.current) {
+                          suppressMemberClickRef.current = false;
+                          return;
+                        }
+                        if (canSelectMember && selectedMemberIds.length > 0) {
+                          toggleMemberSelected(pid);
+                        }
+                      }}
+                      className={`flex items-center justify-between gap-2 text-xs text-[#111B21] dark:text-[#E9EDEF] px-2 py-2 rounded-xl select-none touch-manipulation [-webkit-touch-callout:none] transition-colors ${
+                        memberIsSelected
+                          ? 'bg-[#D9FDD3] dark:bg-[#00A884]/30 ring-1 ring-[#00A884]/50'
+                          : canSelectMember && selectedMemberIds.length > 0
+                            ? 'bg-white/60 dark:bg-[#202C33]/60 cursor-pointer'
+                            : ''
+                      }`}
                     >
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-medium truncate">
-                          {pid === currentUid ? 'You' : chat.participantNames[idx] || 'Member'}
-                        </span>
-                        {memberIsAdmin && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#00A884] text-[10px] font-semibold shrink-0">
-                            {memberIsOwner ? 'Owner' : 'Admin'}
+                      <div className="flex items-center gap-2 min-w-0">
+                        {canSelectMember && selectedMemberIds.length > 0 && (
+                          <span
+                            className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border ${
+                              memberIsSelected
+                                ? 'bg-[#00A884] border-[#00A884] text-white'
+                                : 'border-[#8696A0]/60 bg-transparent'
+                            }`}
+                          >
+                            {memberIsSelected && <Check className="w-3 h-3 stroke-[3]" />}
                           </span>
                         )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-medium truncate">
+                              {pid === currentUid ? 'You' : chat.participantNames[idx] || 'Member'}
+                            </span>
+                            {memberIsAdmin && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#00A884] text-[10px] font-semibold shrink-0">
+                                {memberIsOwner ? 'Owner' : 'Admin'}
+                              </span>
+                            )}
+                          </div>
+                          {memberPhone && (
+                            <p className="text-[11px] text-[#667781] dark:text-[#8696A0] tabular-nums truncate">
+                              {memberPhone}
+                            </p>
+                          )}
+                        </div>
                       </div>
 
-                      {isAdmin && pid !== currentUid && (
+                      {isAdmin && pid !== currentUid && selectedMemberIds.length === 0 && (
                         <div className="flex items-center gap-1 shrink-0">
                           {onToggleChatAdmin && (
                             <button
                               type="button"
                               onClick={() => onToggleChatAdmin(chat, pid, !memberIsAdmin)}
-                              className="px-2 py-1 rounded-lg bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/10 text-[10px] font-semibold text-[#008069] dark:text-[#00A884] flex items-center gap-0.5 cursor-pointer"
+                              className="min-h-[34px] px-2 py-1 rounded-lg bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/10 text-[10px] font-semibold text-[#008069] dark:text-[#00A884] flex items-center gap-0.5 cursor-pointer"
                               title={memberIsAdmin ? 'Remove admin' : 'Make admin'}
                             >
                               <Shield className="w-3 h-3" />
@@ -482,7 +804,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                             <button
                               type="button"
                               onClick={() => onTransferChatOwner(chat, pid)}
-                              className="p-1 rounded-lg bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/10 text-amber-600 dark:text-amber-400 cursor-pointer"
+                              className="min-w-[34px] min-h-[34px] p-1 rounded-lg bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/10 text-amber-600 dark:text-amber-400 flex items-center justify-center cursor-pointer"
                               title="Transfer owner role"
                             >
                               <ShieldCheck className="w-3.5 h-3.5" />
@@ -492,7 +814,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                             <button
                               type="button"
                               onClick={() => onRemoveGroupMember(chat, pid)}
-                              className="p-1 rounded-lg bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/10 text-red-500 cursor-pointer"
+                              className="min-w-[34px] min-h-[34px] p-1 rounded-lg bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/10 text-red-500 flex items-center justify-center cursor-pointer"
                               title="Remove member"
                             >
                               <UserMinus className="w-3.5 h-3.5" />

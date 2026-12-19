@@ -8,6 +8,7 @@ import {
   Code2,
   Copy,
   Download,
+  ExternalLink,
   Eye,
   FileText,
   Globe,
@@ -59,6 +60,7 @@ import {
   type AssistantVoiceId,
   type PreferredLanguage,
 } from '../lib/sound';
+import { LIVE_MINGLE_AI_URL } from '../lib/api';
 import {
   buildStudioAudioBlob,
   decodeStudioAudioMeta,
@@ -1328,6 +1330,23 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                         >
                           {msg.text}
                         </p>
+                      )}
+                    {isAssistant &&
+                      !msg.isDeletedForEveryone &&
+                      typeof msg.text === 'string' &&
+                      /HTTP 405|static host|static link|ais-pre-w7gcu7gvjzc2eechnjca7m/i.test(
+                        msg.text
+                      ) && (
+                        <a
+                          href={LIVE_MINGLE_AI_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="mt-2 inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-[#00A884] hover:bg-[#008F72] text-white text-xs font-semibold transition-colors shadow-xs"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                          <span>Open Live App for AI</span>
+                        </a>
                       )}
                   </>
                 )}

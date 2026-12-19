@@ -425,7 +425,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-white dark:bg-[#111B21]">
-      <header className="h-14 px-3 flex items-center justify-between bg-[#008069] md:bg-[#F0F2F5] dark:bg-[#202C33] text-white md:text-[#111B21] md:dark:text-[#E9EDEF] border-b border-black/10 dark:border-white/10 shrink-0">
+      <header className="min-h-[56px] pt-safe px-3 flex items-center justify-between bg-[#008069] md:bg-[#F0F2F5] dark:bg-[#202C33] text-white md:text-[#111B21] md:dark:text-[#E9EDEF] border-b border-black/10 dark:border-white/10 shrink-0">
         <div className="flex items-center gap-2">
           <button
             type="button"

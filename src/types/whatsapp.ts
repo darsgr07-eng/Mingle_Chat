@@ -237,6 +237,7 @@ export interface UserLookupProfile {
   displayName: string;
   about: string;
   photoURL: string;
+  phone?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

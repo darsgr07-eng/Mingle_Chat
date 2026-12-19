@@ -168,7 +168,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                         avatar: contact.avatar,
                       })
                     }
-                    className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-[#008069] dark:text-[#00A884] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                    className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-[#008069] dark:text-[#00A884] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                     aria-label={`Voice call ${contact.name}`}
                   >
                     <Phone className="w-4 h-4" />
@@ -182,7 +182,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                         avatar: contact.avatar,
                       })
                     }
-                    className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-[#008069] dark:text-[#00A884] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                    className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-[#008069] dark:text-[#00A884] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                     aria-label={`Video call ${contact.name}`}
                   >
                     <Video className="w-4 h-4" />

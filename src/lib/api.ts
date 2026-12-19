@@ -11,12 +11,15 @@ function isTransientNetworkError(err: unknown): boolean {
   );
 }
 
+export const LIVE_MINGLE_AI_URL =
+  'https://ais-pre-w7gcu7gvjzc2eechnjca7m-1024761704459.asia-east1.run.app';
+
 export function formatApiHttpError(status: number, fallbackMessage?: string): string {
   if (status === 405) {
-    return 'AI Assistant backend is not available on this static host (HTTP 405). Open the live MingleWaveChat app link to use AI Assistant — messaging, groups, communities, calls, and status work everywhere.';
+    return `AI Assistant is static link (GitHub Pages) par nahi chalta (HTTP 405). AI use karne ke liye live app link kholein: ${LIVE_MINGLE_AI_URL} — normal chats, groups, communities, calls aur status yahan bhi kaam karte hain.`;
   }
   if (status === 404 && fallbackMessage && /<!doctype|<html/i.test(fallbackMessage)) {
-    return 'AI Assistant backend endpoint was not found on this host. Please open the live MingleWaveChat app link to use AI Assistant.';
+    return `AI backend is host par nahi mila (404). AI use karne ke liye live app link kholein: ${LIVE_MINGLE_AI_URL}`;
   }
   const cleanFallback = (fallbackMessage || '').trim();
   if (cleanFallback && !/<!doctype|<html/i.test(cleanFallback)) {

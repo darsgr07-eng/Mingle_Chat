@@ -220,7 +220,7 @@ export default function App() {
   const syncUidLookup = useCallback(
     async (
       uid: string,
-      profile: { displayName: string; about: string; photoURL: string }
+      profile: { displayName: string; about: string; photoURL: string; phone?: string }
     ) => {
       const lookupKey = sanitizeId(`uid_${uid}`);
       if (!lookupKey) return;
@@ -230,20 +230,27 @@ export default function App() {
         'MingleWaveChat User';
       const safeAbout = (profile.about || '').trim().slice(0, 140);
       const safePhoto = (profile.photoURL || '').slice(0, 50000);
+      const safePhone =
+        profile.phone !== undefined ? profile.phone.trim().slice(0, 30) : undefined;
       const existing = await getDoc(lookupRef);
       if (existing.exists()) {
-        await updateDoc(lookupRef, {
+        const updatePayload: Record<string, unknown> = {
           displayName: safeName,
           about: safeAbout,
           photoURL: safePhoto,
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (safePhone !== undefined) {
+          updatePayload.phone = safePhone;
+        }
+        await updateDoc(lookupRef, updatePayload);
       } else {
         await setDoc(lookupRef, {
           uid,
           displayName: safeName,
           about: safeAbout,
           photoURL: safePhoto,
+          ...(safePhone !== undefined ? { phone: safePhone } : {}),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -500,6 +507,7 @@ export default function App() {
               existingData.displayName || user.displayName || 'MingleWaveChat User',
             about: existingData.about || 'Hey there! I am using MingleWaveChat.',
             photoURL: resolvedPhoto,
+            phone: existingData.phone || '',
           }).catch(() => undefined);
         }
       } catch (err) {
@@ -1047,6 +1055,7 @@ export default function App() {
   ) => {
     const newKey = sanitizePhoneLookupKey(newPhone);
     const oldKey = sanitizePhoneLookupKey(oldPhone);
+    const safePhone = newPhone.trim().slice(0, 30);
 
     if (newKey) {
       const ref = doc(db, 'userLookup', newKey);
@@ -1057,6 +1066,7 @@ export default function App() {
           displayName: profile.displayName.slice(0, 80),
           about: profile.about.slice(0, 140),
           photoURL: profile.photoURL.slice(0, 50000),
+          phone: safePhone,
           updatedAt: serverTimestamp(),
         });
       } else {
@@ -1066,6 +1076,7 @@ export default function App() {
             displayName: profile.displayName.slice(0, 80),
             about: profile.about.slice(0, 140),
             photoURL: profile.photoURL.slice(0, 50000),
+            phone: safePhone,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
@@ -1093,17 +1104,20 @@ export default function App() {
   const syncEmailLookup = async (
     uid: string,
     email: string,
-    profile: { displayName: string; about: string; photoURL: string }
+    profile: { displayName: string; about: string; photoURL: string; phone?: string }
   ) => {
     if (!email || email.endsWith('@mingle.local')) return;
     const lookupKey = sanitizeEmailLookupKey(email);
     const lookupRef = doc(db, 'userLookup', lookupKey);
     const lookupSnap = await getDoc(lookupRef);
+    const safePhone =
+      profile.phone !== undefined ? profile.phone.trim().slice(0, 30) : undefined;
     if (lookupSnap.exists()) {
       await updateDoc(lookupRef, {
         displayName: profile.displayName.slice(0, 80),
         about: profile.about.slice(0, 140),
         photoURL: profile.photoURL.slice(0, 50000),
+        ...(safePhone !== undefined ? { phone: safePhone } : {}),
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -1112,6 +1126,7 @@ export default function App() {
         displayName: profile.displayName.slice(0, 80),
         about: profile.about.slice(0, 140),
         photoURL: profile.photoURL.slice(0, 50000),
+        ...(safePhone !== undefined ? { phone: safePhone } : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -1160,6 +1175,7 @@ export default function App() {
       displayName: safeDisplayName,
       about: (updates.about ?? account.about).trim().slice(0, 140),
       photoURL: (updates.photoURL ?? account.photoURL).slice(0, 50000),
+      phone: (updates.phone ?? account.phone).trim().slice(0, 30),
     };
     const sanitizedUpdates: Partial<UserAccount> = {
       ...updates,
@@ -1180,7 +1196,8 @@ export default function App() {
       if (
         updates.displayName !== undefined ||
         updates.about !== undefined ||
-        updates.photoURL !== undefined
+        updates.photoURL !== undefined ||
+        updates.phone !== undefined
       ) {
         await syncUidLookup(account.uid, nextProfile).catch(() => undefined);
         await syncEmailLookup(account.uid, account.email, nextProfile).catch(() => undefined);
@@ -1251,11 +1268,27 @@ export default function App() {
         (snap) => {
           const chunkMap: Record<string, UserLookupProfile> = {};
           const scoreByUid: Record<string, number> = {};
+          const phoneByUid: Record<string, string> = {};
+          const derivePhoneFromLookupId = (docId: string): string => {
+            if (!docId.startsWith('ph_')) return '';
+            const digits = docId.slice(3).replace(/\D/g, '');
+            if (digits.length === 12 && digits.startsWith('91')) {
+              return `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
+            }
+            if (digits.length === 10) {
+              return `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`;
+            }
+            return digits ? `+${digits}` : '';
+          };
           snap.docs.forEach((d) => {
             const data = d.data() as UserLookupProfile & {
               updatedAt?: { toMillis?: () => number };
             };
             if (!data?.uid) return;
+            const docPhone = (data.phone || '').trim() || derivePhoneFromLookupId(d.id);
+            if (docPhone && !phoneByUid[data.uid]) {
+              phoneByUid[data.uid] = docPhone;
+            }
             const isUidDoc = d.id === sanitizeId(`uid_${data.uid}`);
             const hasPhoto = Boolean((data.photoURL || '').trim());
             const updatedMs =
@@ -1271,7 +1304,13 @@ export default function App() {
                 displayName: data.displayName || 'MingleWaveChat User',
                 about: data.about || '',
                 photoURL: (data.photoURL || '').slice(0, 50000),
+                phone: docPhone || phoneByUid[data.uid] || '',
               };
+            }
+          });
+          Object.keys(phoneByUid).forEach((uidKey) => {
+            if (chunkMap[uidKey] && !chunkMap[uidKey].phone) {
+              chunkMap[uidKey].phone = phoneByUid[uidKey];
             }
           });
           profilesByChunk.set(chunkIdx, chunkMap);
@@ -2079,6 +2118,73 @@ export default function App() {
       new Set([
         chat.ownerId,
         ...(chat.adminIds || []).filter((id) => id !== targetUid),
+      ])
+    ).filter((id) => nextIds.includes(id));
+
+    await updateDoc(doc(db, 'chats', chat.chatId), {
+      participantIds: nextIds,
+      participantNames: nextNames,
+      adminIds: nextAdmins.length > 0 ? nextAdmins : [chat.ownerId],
+      updatedAt: serverTimestamp(),
+    });
+  };
+
+  const handleBatchToggleChatAdmins = async (
+    chat: ChatThread,
+    targetUids: string[],
+    makeAdmin: boolean
+  ) => {
+    if (!account || targetUids.length === 0) return;
+    const isAdminUser =
+      chat.ownerId === account.uid || (chat.adminIds || []).includes(account.uid);
+    if (!isAdminUser) {
+      throw new Error('Only admins can manage admins.');
+    }
+    const baseAdmins = new Set([chat.ownerId, ...(chat.adminIds || [])]);
+    for (const targetUid of targetUids) {
+      if (makeAdmin) {
+        if (chat.participantIds.includes(targetUid)) {
+          baseAdmins.add(targetUid);
+        }
+      } else if (targetUid !== chat.ownerId) {
+        baseAdmins.delete(targetUid);
+      }
+    }
+    const nextAdmins = Array.from(baseAdmins).filter((id) =>
+      chat.participantIds.includes(id)
+    );
+    await updateDoc(doc(db, 'chats', chat.chatId), {
+      adminIds: nextAdmins.length > 0 ? nextAdmins : [chat.ownerId],
+      updatedAt: serverTimestamp(),
+    });
+  };
+
+  const handleBatchRemoveGroupMembers = async (
+    chat: ChatThread,
+    targetUids: string[]
+  ) => {
+    if (!account || targetUids.length === 0) return;
+    const isAdminUser =
+      chat.ownerId === account.uid || (chat.adminIds || []).includes(account.uid);
+    if (!isAdminUser) {
+      throw new Error('Only admins can remove members.');
+    }
+    const removeSet = new Set(
+      targetUids.filter((id) => id !== chat.ownerId && id !== account.uid)
+    );
+    if (removeSet.size === 0) return;
+    const nextIds: string[] = [];
+    const nextNames: string[] = [];
+    chat.participantIds.forEach((id, i) => {
+      if (!removeSet.has(id)) {
+        nextIds.push(id);
+        nextNames.push(chat.participantNames[i] || 'Member');
+      }
+    });
+    const nextAdmins = Array.from(
+      new Set([
+        chat.ownerId,
+        ...(chat.adminIds || []).filter((id) => !removeSet.has(id)),
       ])
     ).filter((id) => nextIds.includes(id));
 
@@ -4103,6 +4209,7 @@ export default function App() {
         <ChatInfoModal
           currentUid={account.uid}
           chat={activeChat}
+          peerProfilesByUid={peerProfilesByUid}
           onClose={() => setShowChatInfo(false)}
           onStartCall={(callType) => handleCallFromChat(activeChat, callType)}
           onClearChat={() => handleClearChat(activeChat)}
@@ -4110,8 +4217,10 @@ export default function App() {
           onLeaveChat={handleLeaveChat}
           onUpdateChatSettings={handleUpdateChatSettings}
           onToggleChatAdmin={handleToggleChatAdmin}
+          onBatchToggleChatAdmins={handleBatchToggleChatAdmins}
           onTransferChatOwner={handleTransferChatOwner}
           onRemoveGroupMember={handleRemoveGroupMember}
+          onBatchRemoveGroupMembers={handleBatchRemoveGroupMembers}
           onLookupUser={handleLookupUser}
           onAddGroupMember={handleAddGroupMember}
         />

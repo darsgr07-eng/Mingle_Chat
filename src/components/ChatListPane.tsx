@@ -87,8 +87,8 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
   const [menuOpen, setMenuOpen] = useState(false);
   const [contextChatId, setContextChatId] = useState<string | null>(null);
 
-  // Long-press selection state
-  const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
+  // Long-press multi-selection state
+  const [selectedChatIds, setSelectedChatIds] = useState<string[]>([]);
   const [confirmDeleteSelected, setConfirmDeleteSelected] = useState(false);
   const [selectionNotice, setSelectionNotice] = useState('');
   const [deletingSelected, setDeletingSelected] = useState(false);
@@ -96,7 +96,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
   // Locked chats PIN modal state
   const pinStorageKey = `mw_chat_lock_pin_${currentUid}`;
   const [pinModalMode, setPinModalMode] = useState<'none' | 'create' | 'unlock'>('none');
-  const [pendingLockChat, setPendingLockChat] = useState<ChatThread | null>(null);
+  const [pendingLockChats, setPendingLockChats] = useState<ChatThread[]>([]);
   const [pinInput, setPinInput] = useState('');
   const [pinConfirm, setPinConfirm] = useState('');
   const [pinError, setPinError] = useState('');
@@ -190,35 +190,53 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
     });
   }, [archivedChats, chats, currentUid, filter, lockedChats, search, showArchived, showLocked]);
 
-  const selectedChat = useMemo(
-    () => chats.find((c) => c.chatId === selectedChatId) || null,
-    [chats, selectedChatId]
+  const selectedChats = useMemo(
+    () => chats.filter((c) => selectedChatIds.includes(c.chatId)),
+    [chats, selectedChatIds]
   );
+  const hasSelection = selectedChats.length > 0;
 
   useEffect(() => {
-    if (selectedChatId && !selectedChat) {
-      setSelectedChatId(null);
+    const existingIds = new Set(chats.map((c) => c.chatId));
+    setSelectedChatIds((prev) => {
+      const next = prev.filter((id) => existingIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [chats]);
+
+  useEffect(() => {
+    if (selectedChatIds.length === 0) {
       setConfirmDeleteSelected(false);
-      setSelectionNotice('');
     }
-  }, [selectedChatId, selectedChat]);
+  }, [selectedChatIds.length]);
 
   const canDeleteChat = (chat: ChatThread): boolean =>
     chat.type === 'direct' ||
     chat.ownerId === currentUid ||
     (chat.adminIds || []).includes(currentUid);
 
+  const deletableSelectedChats = selectedChats.filter(canDeleteChat);
+
   const clearSelection = () => {
-    setSelectedChatId(null);
+    setSelectedChatIds([]);
     setConfirmDeleteSelected(false);
     setSelectionNotice('');
+  };
+
+  const toggleChatSelection = (chatId: string) => {
+    setContextChatId(null);
+    setConfirmDeleteSelected(false);
+    setSelectionNotice('');
+    setSelectedChatIds((prev) =>
+      prev.includes(chatId) ? prev.filter((id) => id !== chatId) : [...prev, chatId]
+    );
   };
 
   const enterSelection = (chatId: string) => {
     setContextChatId(null);
     setConfirmDeleteSelected(false);
     setSelectionNotice('');
-    setSelectedChatId(chatId);
+    setSelectedChatIds((prev) => (prev.includes(chatId) ? prev : [...prev, chatId]));
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
         navigator.vibrate(20);
@@ -226,6 +244,15 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
     } catch {
       // Ignore vibration errors
     }
+  };
+
+  const handleToggleSelectAllVisible = () => {
+    const visibleIds = visibleChats.map((c) => c.chatId);
+    if (visibleIds.length === 0) return;
+    const allSelected = visibleIds.every((id) => selectedChatIds.includes(id));
+    setConfirmDeleteSelected(false);
+    setSelectionNotice('');
+    setSelectedChatIds(allSelected ? [] : visibleIds);
   };
 
   const startLongPress = (chatId: string, clientX: number, clientY: number) => {
@@ -249,16 +276,37 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
     }
   };
 
-  const handleLockAction = (chat: ChatThread) => {
-    const isCurrentlyLocked = (chat.lockedBy || []).includes(currentUid);
-    if (isCurrentlyLocked) {
-      onToggleLock(chat);
+  const allSelectedAreArchived =
+    selectedChats.length > 0 &&
+    selectedChats.every((c) => c.archivedBy.includes(currentUid));
+  const allSelectedAreLocked =
+    selectedChats.length > 0 &&
+    selectedChats.every((c) => (c.lockedBy || []).includes(currentUid));
+
+  const handleBatchArchiveAction = () => {
+    if (selectedChats.length === 0) return;
+    const targetState = !allSelectedAreArchived;
+    selectedChats.forEach((chat) => {
+      const currentlyArchived = chat.archivedBy.includes(currentUid);
+      if (currentlyArchived !== targetState) {
+        onToggleArchive(chat);
+      }
+    });
+    clearSelection();
+  };
+
+  const handleLockAction = (targets: ChatThread[]) => {
+    if (targets.length === 0) return;
+    const allLocked = targets.every((c) => (c.lockedBy || []).includes(currentUid));
+    if (allLocked) {
+      targets.forEach((c) => onToggleLock(c));
       clearSelection();
       return;
     }
+    const toLock = targets.filter((c) => !(c.lockedBy || []).includes(currentUid));
     const existingPin = readSavedPin();
     if (!existingPin) {
-      setPendingLockChat(chat);
+      setPendingLockChats(toLock);
       setPinInput('');
       setPinConfirm('');
       setPinError('');
@@ -266,7 +314,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
       setPinModalMode('create');
       return;
     }
-    onToggleLock(chat);
+    toLock.forEach((c) => onToggleLock(c));
     clearSelection();
   };
 
@@ -294,9 +342,9 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
       return;
     }
     writeSavedPin(pinInput);
-    if (pendingLockChat) {
-      onToggleLock(pendingLockChat);
-      setPendingLockChat(null);
+    if (pendingLockChats.length > 0) {
+      pendingLockChats.forEach((c) => onToggleLock(c));
+      setPendingLockChats([]);
     }
     setPinModalMode('none');
     setPinInput('');
@@ -320,20 +368,33 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
   };
 
   const handleConfirmDelete = async () => {
-    if (!selectedChat || deletingSelected) return;
-    if (!canDeleteChat(selectedChat)) {
-      setSelectionNotice('Only admins can delete this group or community.');
+    if (selectedChats.length === 0 || deletingSelected) return;
+    if (deletableSelectedChats.length === 0) {
+      setSelectionNotice('Only admins can delete selected groups or communities.');
       setConfirmDeleteSelected(false);
       return;
     }
+    const skippedCount = selectedChats.length - deletableSelectedChats.length;
     setDeletingSelected(true);
     setSelectionNotice('');
     try {
-      await onDeleteChat(selectedChat);
-      clearSelection();
+      for (const chat of deletableSelectedChats) {
+        await onDeleteChat(chat);
+      }
+      if (skippedCount > 0) {
+        setSelectedChatIds(
+          selectedChats.filter((c) => !canDeleteChat(c)).map((c) => c.chatId)
+        );
+        setConfirmDeleteSelected(false);
+        setSelectionNotice(
+          `Skipped ${skippedCount} group/community chat${skippedCount === 1 ? '' : 's'} (admin only).`
+        );
+      } else {
+        clearSelection();
+      }
     } catch (err) {
       setSelectionNotice(
-        err instanceof Error ? err.message : 'Unable to delete this chat.'
+        err instanceof Error ? err.message : 'Unable to delete selected chats.'
       );
       setConfirmDeleteSelected(false);
     } finally {
@@ -341,18 +402,11 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
     }
   };
 
-  const selectedIsArchived = selectedChat
-    ? selectedChat.archivedBy.includes(currentUid)
-    : false;
-  const selectedIsLocked = selectedChat
-    ? (selectedChat.lockedBy || []).includes(currentUid)
-    : false;
-
   return (
     <div className="flex flex-col h-full bg-white dark:bg-[#111B21] relative select-none overflow-x-hidden">
       {/* Top App Bar (switches cleanly to Selection Header on Long-Press) */}
       <header className="min-h-[56px] pt-safe px-3.5 flex items-center justify-between bg-[#008069] md:bg-white dark:bg-[#202C33] md:dark:bg-[#111B21] text-white md:text-[#111B21] md:dark:text-[#E9EDEF] border-b border-black/5 dark:border-white/10 shrink-0 gap-2">
-        {selectedChat ? (
+        {hasSelection ? (
           <div className="w-full flex items-center justify-between gap-2 py-1.5">
             <div className="flex items-center gap-2 min-w-0">
               <button
@@ -365,18 +419,27 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
               </button>
               <div className="min-w-0">
                 <p className="text-sm font-bold truncate">
-                  {getResolvedChatTitle(selectedChat, currentUid)}
+                  {selectedChats.length} selected
                 </p>
-                <p className="text-[11px] opacity-80">1 selected</p>
+                <p className="text-[11px] opacity-80 truncate">
+                  {selectedChats.length === 1
+                    ? getResolvedChatTitle(selectedChats[0], currentUid)
+                    : 'Tap more chats to select'}
+                </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={clearSelection}
-              className="px-3 py-1.5 rounded-full bg-black/15 md:bg-[#F0F2F5] md:dark:bg-[#2A3942] text-xs font-semibold cursor-pointer shrink-0"
-            >
-              Cancel
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleToggleSelectAllVisible}
+                className="min-h-[36px] px-3 py-1.5 rounded-full bg-black/15 md:bg-[#F0F2F5] md:dark:bg-[#2A3942] text-xs font-semibold cursor-pointer"
+              >
+                {visibleChats.length > 0 &&
+                visibleChats.every((c) => selectedChatIds.includes(c.chatId))
+                  ? 'Clear all'
+                  : 'Select all'}
+              </button>
+            </div>
           </div>
         ) : showLocked ? (
           <div className="flex items-center gap-2.5">
@@ -411,7 +474,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
           </h1>
         )}
 
-        {!selectedChat && (
+        {!hasSelection && (
           <div className="flex items-center gap-0.5 relative shrink-0">
             <button
               type="button"
@@ -521,8 +584,8 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
         )}
       </header>
 
-      {/* Long-Press Action Bar (4 Requested Options: Cancel, Delete chat, Archive, Lock chat) */}
-      {selectedChat && (
+      {/* Long-Press Multi-Select Action Bar (Cancel, Delete, Archive, Lock chat) */}
+      {hasSelection && (
         <div className="bg-[#F0F2F5] dark:bg-[#182229] border-b border-black/10 dark:border-white/10 px-2.5 py-2 space-y-2 shrink-0">
           {selectionNotice && (
             <div className="px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-800 dark:text-amber-300 text-xs font-medium">
@@ -533,21 +596,28 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
           {confirmDeleteSelected ? (
             <div className="p-2.5 rounded-2xl bg-red-500/10 border border-red-500/25 space-y-2">
               <p className="text-xs font-semibold text-red-600 dark:text-red-400">
-                Delete &ldquo;{getResolvedChatTitle(selectedChat, currentUid)}&rdquo; permanently?
+                {selectedChats.length === 1
+                  ? `Delete “${getResolvedChatTitle(selectedChats[0], currentUid)}” permanently?`
+                  : `Delete ${deletableSelectedChats.length} selected chat${deletableSelectedChats.length === 1 ? '' : 's'} permanently?`}
               </p>
+              {selectedChats.length > deletableSelectedChats.length && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                  {selectedChats.length - deletableSelectedChats.length} non-admin group/community chat(s) will be skipped.
+                </p>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   disabled={deletingSelected}
                   onClick={handleConfirmDelete}
-                  className="min-h-[42px] rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                  className="min-h-[44px] rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                 >
                   {deletingSelected ? 'Deleting...' : 'Yes, Delete'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmDeleteSelected(false)}
-                  className="min-h-[42px] rounded-xl bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-xs font-semibold cursor-pointer"
+                  className="min-h-[44px] rounded-xl bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-xs font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -567,9 +637,9 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  if (!canDeleteChat(selectedChat)) {
+                  if (deletableSelectedChats.length === 0) {
                     setSelectionNotice(
-                      `Only admins can delete this ${selectedChat.type}.`
+                      'Only admins can delete selected groups or communities.'
                     );
                     return;
                   }
@@ -577,41 +647,42 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                   setConfirmDeleteSelected(true);
                 }}
                 className={`min-h-[54px] px-1 rounded-xl bg-white dark:bg-[#202C33] border border-black/5 dark:border-white/10 flex flex-col items-center justify-center gap-1 text-[11px] font-semibold active:scale-95 transition-transform cursor-pointer ${
-                  canDeleteChat(selectedChat)
+                  deletableSelectedChats.length > 0
                     ? 'text-red-600 dark:text-red-400'
                     : 'text-[#8696A0] opacity-70'
                 }`}
               >
                 <Trash2 className="w-4 h-4" />
-                <span className="truncate">Delete</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  onToggleArchive(selectedChat);
-                  clearSelection();
-                }}
-                className="min-h-[54px] px-1 rounded-xl bg-white dark:bg-[#202C33] border border-black/5 dark:border-white/10 text-[#008069] dark:text-[#00A884] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold active:scale-95 transition-transform cursor-pointer"
-              >
-                <Archive className="w-4 h-4" />
                 <span className="truncate">
-                  {selectedIsArchived ? 'Unarchive' : 'Archive'}
+                  {selectedChats.length > 1
+                    ? `Delete (${deletableSelectedChats.length})`
+                    : 'Delete'}
                 </span>
               </button>
 
               <button
                 type="button"
-                onClick={() => handleLockAction(selectedChat)}
+                onClick={handleBatchArchiveAction}
+                className="min-h-[54px] px-1 rounded-xl bg-white dark:bg-[#202C33] border border-black/5 dark:border-white/10 text-[#008069] dark:text-[#00A884] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold active:scale-95 transition-transform cursor-pointer"
+              >
+                <Archive className="w-4 h-4" />
+                <span className="truncate">
+                  {allSelectedAreArchived ? 'Unarchive' : 'Archive'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleLockAction(selectedChats)}
                 className="min-h-[54px] px-1 rounded-xl bg-white dark:bg-[#202C33] border border-black/5 dark:border-white/10 text-[#008069] dark:text-[#25D366] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold active:scale-95 transition-transform cursor-pointer"
               >
-                {selectedIsLocked ? (
+                {allSelectedAreLocked ? (
                   <Unlock className="w-4 h-4" />
                 ) : (
                   <Lock className="w-4 h-4" />
                 )}
                 <span className="truncate">
-                  {selectedIsLocked ? 'Unlock' : 'Lock chat'}
+                  {allSelectedAreLocked ? 'Unlock' : 'Lock chat'}
                 </span>
               </button>
             </div>
@@ -620,7 +691,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
       )}
 
       {/* Search & Filter Controls */}
-      {!selectedChat && (
+      {!hasSelection && (
         <div className="px-3 pt-2.5 pb-2 space-y-2 border-b border-black/5 dark:border-white/5 shrink-0">
           <div className="relative flex items-center">
             <Search className="w-4 h-4 text-[#54656F] dark:text-[#8696A0] absolute left-3.5 pointer-events-none" />
@@ -674,7 +745,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
       {/* Scrollable Chat List */}
       <div className="flex-1 overflow-y-auto pb-24 md:pb-4 overscroll-contain">
         {/* Quick Mobile Permissions & APK Banner */}
-        {!showArchived && !showLocked && !selectedChat && (
+        {!showArchived && !showLocked && !hasSelection && (
           <div className="px-3 pt-2 pb-1.5">
             <button
               type="button"
@@ -762,7 +833,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
         ) : (
           visibleChats.map((chat) => {
             const isSelected = activeChatId === chat.chatId;
-            const isLongSelected = selectedChatId === chat.chatId;
+            const isLongSelected = selectedChatIds.includes(chat.chatId);
             const isPinned = chat.pinnedBy.includes(currentUid);
             const isMuted = chat.mutedBy.includes(currentUid);
             const isLocked = (chat.lockedBy || []).includes(currentUid);
@@ -805,12 +876,8 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                       suppressNextClickRef.current = false;
                       return;
                     }
-                    if (selectedChatId) {
-                      if (selectedChatId === chat.chatId) {
-                        clearSelection();
-                      } else {
-                        enterSelection(chat.chatId);
-                      }
+                    if (hasSelection) {
+                      toggleChatSelection(chat.chatId);
                       return;
                     }
                     onSelectChat(chat.chatId);
@@ -913,7 +980,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                             {chat.unreadCount}
                           </span>
                         )}
-                        {!selectedChat && (
+                        {!hasSelection && (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -977,7 +1044,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                         type="button"
                         onClick={() => {
                           setContextChatId(null);
-                          handleLockAction(chat);
+                          handleLockAction([chat]);
                         }}
                         className="w-full px-3.5 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-2.5 cursor-pointer"
                       >
@@ -1030,7 +1097,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
       </div>
 
       {/* Mobile New Chat FAB */}
-      {!selectedChat && (
+      {!hasSelection && (
         <button
           type="button"
           onClick={onOpenNewChat}
@@ -1058,11 +1125,11 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                 type="button"
                 onClick={() => {
                   setPinModalMode('none');
-                  setPendingLockChat(null);
+                  setPendingLockChats([]);
                   setPinError('');
                   setConfirmResetPin(false);
                 }}
-                className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-[#667781] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-[#667781] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                 aria-label="Close PIN dialog"
               >
                 <X className="w-5 h-5" />

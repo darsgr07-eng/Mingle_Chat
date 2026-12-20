@@ -96,13 +96,20 @@ service cloud.firestore {
       return data.keys().hasAll([
         'uid', 'displayName', 'about', 'photoURL', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
-        'uid', 'displayName', 'about', 'photoURL', 'phone', 'createdAt', 'updatedAt'
+        'uid', 'displayName', 'about', 'photoURL', 'phone',
+        'isOnline', 'lastSeenMs', 'activityChatId', 'activityType', 'activityAtMs',
+        'createdAt', 'updatedAt'
       ])
       && isValidId(data.uid)
       && isStringBounded(data.displayName, 1, 80)
       && isStringBounded(data.about, 0, 140)
       && isStringBounded(data.photoURL, 0, 50000)
       && (!('phone' in data) || isStringBounded(data.phone, 0, 30))
+      && (!('isOnline' in data) || data.isOnline is bool)
+      && (!('lastSeenMs' in data) || (data.lastSeenMs is number && data.lastSeenMs >= 0))
+      && (!('activityChatId' in data) || isStringBounded(data.activityChatId, 0, 128))
+      && (!('activityType' in data) || data.activityType in ['typing', 'recording', ''])
+      && (!('activityAtMs' in data) || (data.activityAtMs is number && data.activityAtMs >= 0))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -514,7 +521,9 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'about', 'photoURL', 'phone', 'updatedAt'
+          'displayName', 'about', 'photoURL', 'phone',
+          'isOnline', 'lastSeenMs', 'activityChatId', 'activityType', 'activityAtMs',
+          'updatedAt'
         ]);
 
       allow delete: if isValidId(lookupId)

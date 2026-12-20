@@ -73,6 +73,7 @@ import type {
   ChatMessage,
   ChatThread,
   DisappearingMode,
+  PeerActivityType,
   UserAccount,
 } from '../types/whatsapp';
 
@@ -83,6 +84,10 @@ interface ChatRoomProps {
   chat: ChatThread;
   messages: ChatMessage[];
   isTyping: boolean;
+  peerOnline?: boolean;
+  peerLastSeenMs?: number;
+  peerActivity?: { type: 'typing' | 'recording'; name: string } | null;
+  onBroadcastActivity?: (type: PeerActivityType) => void;
   autoSpeak: boolean;
   preferredLanguage: PreferredLanguage;
   onChangeLanguage: (lang: PreferredLanguage) => void;
@@ -118,6 +123,10 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   chat,
   messages,
   isTyping,
+  peerOnline = false,
+  peerLastSeenMs = 0,
+  peerActivity = null,
+  onBroadcastActivity,
   autoSpeak,
   preferredLanguage,
   onChangeLanguage,
@@ -160,8 +169,14 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
   const [loadingAudioId, setLoadingAudioId] = useState<string | null>(null);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [playbackSpeed, setPlaybackSpeed] = useState<1 | 1.5 | 2>(1);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [recordingSec, setRecordingSec] = useState<number | null>(null);
   const [micWarning, setMicWarning] = useState<string | null>(null);
+  const msgPressTimerRef = useRef<number | null>(null);
+  const msgPressStartRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressMsgClickRef = useRef(false);
+  const typingIdleTimerRef = useRef<number | null>(null);
 
   // AI Studio controls (Image, Audio Naat/Song, Website Builder)
   const [aiMode, setAiMode] = useState<AssistantStudioMode>('chat');
@@ -334,15 +349,124 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [visibleMessages.length, chat.chatId, isTyping]);
 
+  const clearMsgPressTimer = () => {
+    if (msgPressTimerRef.current !== null) {
+      window.clearTimeout(msgPressTimerRef.current);
+      msgPressTimerRef.current = null;
+    }
+    msgPressStartRef.current = null;
+  };
+
+  const openMsgContextMenu = (msgId: string) => {
+    setActiveMsgId(msgId);
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(18);
+      }
+    } catch {
+      // Ignore vibration errors
+    }
+  };
+
+  const startMsgLongPress = (msgId: string, clientX: number, clientY: number) => {
+    clearMsgPressTimer();
+    suppressMsgClickRef.current = false;
+    msgPressStartRef.current = { x: clientX, y: clientY };
+    msgPressTimerRef.current = window.setTimeout(() => {
+      msgPressTimerRef.current = null;
+      msgPressStartRef.current = null;
+      suppressMsgClickRef.current = true;
+      openMsgContextMenu(msgId);
+    }, 450);
+  };
+
+  const moveMsgLongPress = (clientX: number, clientY: number) => {
+    if (!msgPressStartRef.current) return;
+    const dx = Math.abs(clientX - msgPressStartRef.current.x);
+    const dy = Math.abs(clientY - msgPressStartRef.current.y);
+    if (dx > 10 || dy > 10) {
+      clearMsgPressTimer();
+    }
+  };
+
+  const cyclePlaybackSpeed = () => {
+    const next: 1 | 1.5 | 2 = playbackSpeed === 1 ? 1.5 : playbackSpeed === 1.5 ? 2 : 1;
+    setPlaybackSpeed(next);
+    if (audioElemRef.current) {
+      audioElemRef.current.playbackRate = next;
+    }
+  };
+
+  const formatLastSeen = (ms: number): string => {
+    if (!ms) return '';
+    const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (diffSec < 60) return 'last seen just now';
+    if (diffSec < 3600) return `last seen ${Math.floor(diffSec / 60)}m ago`;
+    const d = new Date(ms);
+    const now = new Date();
+    const isToday = d.toDateString() === now.toDateString();
+    const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (isToday) return `last seen today at ${timeStr}`;
+    const dateStr = d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+    return `last seen ${dateStr} at ${timeStr}`;
+  };
+
+  const handleCopyMsg = (msg: ChatMessage) => {
+    const content =
+      msg.text ||
+      (msg.type === 'location'
+        ? 'Shared location'
+        : msg.type === 'document'
+          ? 'Shared document'
+          : '');
+    if (content) {
+      navigator.clipboard?.writeText(content).catch(() => undefined);
+    }
+    setCopiedMsgId(msg.messageId);
+    window.setTimeout(() => {
+      setCopiedMsgId((cur) => (cur === msg.messageId ? null : cur));
+      setActiveMsgId((cur) => (cur === msg.messageId ? null : cur));
+    }, 600);
+  };
+
+  // Broadcast live typing / recording indicator (debounced, quota-friendly)
+  useEffect(() => {
+    if (isAssistantChat || !onBroadcastActivity) return;
+    if (recordingSec !== null) {
+      if (typingIdleTimerRef.current) {
+        window.clearTimeout(typingIdleTimerRef.current);
+        typingIdleTimerRef.current = null;
+      }
+      onBroadcastActivity('recording');
+      return;
+    }
+    if (text.trim().length > 0 && !editingMsg) {
+      onBroadcastActivity('typing');
+      if (typingIdleTimerRef.current) window.clearTimeout(typingIdleTimerRef.current);
+      typingIdleTimerRef.current = window.setTimeout(() => {
+        onBroadcastActivity('');
+      }, 3000);
+    } else {
+      if (typingIdleTimerRef.current) {
+        window.clearTimeout(typingIdleTimerRef.current);
+        typingIdleTimerRef.current = null;
+      }
+      onBroadcastActivity('');
+    }
+  }, [text, recordingSec, editingMsg, isAssistantChat, onBroadcastActivity]);
+
   useEffect(() => {
     return () => {
+      clearMsgPressTimer();
+      if (typingIdleTimerRef.current) window.clearTimeout(typingIdleTimerRef.current);
+      onBroadcastActivity?.('');
       if (recordTimerRef.current) window.clearInterval(recordTimerRef.current);
       if (audioElemRef.current) {
         audioElemRef.current.pause();
       }
       stopActiveSpeech();
     };
-  }, []);
+  }, [chat.chatId, onBroadcastActivity]);
 
   const wallpaperObj =
     WALLPAPERS.find((w) => w.id === currentUser.wallpaper) || WALLPAPERS[0];
@@ -643,6 +767,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
           const objectUrl = URL.createObjectURL(blob);
           audioObjectUrlRef.current = objectUrl;
           const audio = new Audio(objectUrl);
+          audio.playbackRate = playbackSpeed;
           audioElemRef.current = audio;
           setPlayingAudioId(msg.messageId);
           audio.onended = () => setPlayingAudioId(null);
@@ -669,6 +794,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
     setPlayingAudioId(msg.messageId);
     if (msg.mediaUrl && msg.mediaUrl.startsWith('data:audio')) {
       const audio = new Audio(msg.mediaUrl);
+      audio.playbackRate = playbackSpeed;
       audioElemRef.current = audio;
       audio.onended = () => setPlayingAudioId(null);
       audio.play().catch(() => {
@@ -724,7 +850,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
               src={chat.avatar}
               name={resolvedChatTitle}
               size="sm"
-              isOnline={isAssistantChat}
+              isOnline={isAssistantChat || (isDirectChat && peerOnline)}
             />
             <div className="min-w-0 flex-1">
               <div className="text-[15px] font-semibold truncate leading-tight">
@@ -732,7 +858,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
               </div>
               <div
                 className={`text-xs truncate leading-tight mt-0.5 ${
-                  isTyping && isAssistantChat
+                  (isTyping && isAssistantChat) || peerActivity || (isDirectChat && peerOnline)
                     ? 'text-[#D9FDD3] md:text-[#00A884] font-medium'
                     : 'text-white/80 md:text-[#667781] md:dark:text-[#8696A0]'
                 }`}
@@ -741,11 +867,23 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                   ? isTyping
                     ? 'thinking & replying...'
                     : 'online · AI Voice & Q&A'
-                  : chat.type === 'group'
-                    ? `${chat.participantIds.length} members · ${chat.participantNames.slice(0, 3).join(', ')}`
-                    : chat.type === 'community'
-                      ? `Community Announcements · ${chat.participantIds.length} members`
-                      : chat.subtitle || 'MingleWaveChat user'}
+                  : peerActivity
+                    ? isDirectChat
+                      ? peerActivity.type === 'recording'
+                        ? 'recording audio...'
+                        : 'typing...'
+                      : peerActivity.type === 'recording'
+                        ? `${peerActivity.name} is recording audio...`
+                        : `${peerActivity.name} is typing...`
+                    : chat.type === 'group'
+                      ? `${chat.participantIds.length} members · ${chat.participantNames.slice(0, 3).join(', ')}`
+                      : chat.type === 'community'
+                        ? `Community Announcements · ${chat.participantIds.length} members`
+                        : peerOnline
+                          ? 'online'
+                          : peerLastSeenMs
+                            ? formatLastSeen(peerLastSeenMs)
+                            : chat.subtitle || 'MingleWaveChat user'}
               </div>
             </div>
           </button>
@@ -1050,13 +1188,42 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
               className={`flex flex-col ${isMine ? 'items-end' : 'items-start'} relative group`}
             >
               <div
+                onTouchStart={(e) => {
+                  const touch = e.touches[0];
+                  if (touch) startMsgLongPress(msg.messageId, touch.clientX, touch.clientY);
+                }}
+                onTouchMove={(e) => {
+                  const touch = e.touches[0];
+                  if (touch) moveMsgLongPress(touch.clientX, touch.clientY);
+                }}
+                onTouchEnd={() => clearMsgPressTimer()}
+                onTouchCancel={() => clearMsgPressTimer()}
+                onMouseDown={(e) => {
+                  if (e.button !== 0) return;
+                  startMsgLongPress(msg.messageId, e.clientX, e.clientY);
+                }}
+                onMouseMove={(e) => moveMsgLongPress(e.clientX, e.clientY)}
+                onMouseUp={() => clearMsgPressTimer()}
+                onMouseLeave={() => clearMsgPressTimer()}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  clearMsgPressTimer();
+                  openMsgContextMenu(msg.messageId);
+                }}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (suppressMsgClickRef.current) {
+                    suppressMsgClickRef.current = false;
+                    return;
+                  }
                   setActiveMsgId(
                     activeMsgId === msg.messageId ? null : msg.messageId
                   );
                 }}
-                className={`relative max-w-[85%] sm:max-w-[70%] lg:max-w-[58%] rounded-2xl px-3 py-2 shadow-xs cursor-pointer transition-transform ${
+                className={`relative max-w-[85%] sm:max-w-[70%] lg:max-w-[58%] rounded-2xl px-3 py-2 shadow-xs cursor-pointer transition-transform select-none [-webkit-touch-callout:none] ${
+                  activeMsgId === msg.messageId ? 'ring-2 ring-[#00A884]/60' : ''
+                } ${
                   isMine
                     ? 'bg-[#D9FDD3] dark:bg-[#005C4B] text-[#111B21] dark:text-[#E9EDEF] rounded-tr-sm'
                     : 'bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] rounded-tl-sm'
@@ -1258,8 +1425,19 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                                 )
                               )}
                             </div>
-                            <div className="text-[11px] text-[#667781] dark:text-[#8696A0] tabular-nums">
-                              {formatDuration(msg.audioDurationSec || 1)}
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-[#667781] dark:text-[#8696A0] tabular-nums">
+                              <span>{formatDuration(msg.audioDurationSec || 1)}</span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  cyclePlaybackSpeed();
+                                }}
+                                className="px-2 py-0.5 rounded-full bg-black/10 dark:bg-white/10 text-[10px] font-bold text-[#008069] dark:text-[#25D366] cursor-pointer"
+                                aria-label="Change playback speed"
+                              >
+                                {playbackSpeed}x
+                              </button>
                             </div>
                           </div>
                         </div>
@@ -1496,7 +1674,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                             setActiveMsgId(null);
                             window.setTimeout(() => composerInputRef.current?.focus(), 0);
                           }}
-                          className="px-2.5 py-1.5 rounded-lg hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-1.5 cursor-pointer"
+                          className="min-h-[40px] px-3 py-1.5 rounded-lg hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-1.5 cursor-pointer"
                         >
                           <Reply className="w-3.5 h-3.5" />
                           <span>Reply</span>
@@ -1511,7 +1689,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                               setActiveMsgId(null);
                               window.setTimeout(() => composerInputRef.current?.focus(), 0);
                             }}
-                            className="px-2.5 py-1.5 rounded-lg hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-1.5 cursor-pointer"
+                            className="min-h-[40px] px-3 py-1.5 rounded-lg hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-1.5 cursor-pointer"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                             <span>Edit</span>
@@ -1523,21 +1701,18 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                             onToggleStar(msg);
                             setActiveMsgId(null);
                           }}
-                          className="px-2.5 py-1.5 rounded-lg hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-1.5 cursor-pointer"
+                          className="min-h-[40px] px-3 py-1.5 rounded-lg hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-1.5 cursor-pointer"
                         >
                           <Star className="w-3.5 h-3.5" />
                           <span>{isStarred ? 'Unstar' : 'Star'}</span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            navigator.clipboard?.writeText(msg.text || '');
-                            setActiveMsgId(null);
-                          }}
-                          className="px-2.5 py-1.5 rounded-lg hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-1.5 cursor-pointer"
+                          onClick={() => handleCopyMsg(msg)}
+                          className="min-h-[40px] px-3 py-1.5 rounded-lg hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-1.5 cursor-pointer"
                         >
                           <Copy className="w-3.5 h-3.5" />
-                          <span>Copy</span>
+                          <span>{copiedMsgId === msg.messageId ? 'Copied!' : 'Copy'}</span>
                         </button>
                       </>
                     )}
@@ -1547,7 +1722,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                         onDeleteMessage(msg, false);
                         setActiveMsgId(null);
                       }}
-                      className="px-2.5 py-1.5 rounded-lg hover:bg-red-500/10 text-red-600 dark:text-red-400 flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[40px] px-3 py-1.5 rounded-lg hover:bg-red-500/10 text-red-600 dark:text-red-400 flex items-center gap-1.5 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Delete for me</span>
@@ -1559,7 +1734,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                           onDeleteMessage(msg, true);
                           setActiveMsgId(null);
                         }}
-                        className="px-2.5 py-1.5 rounded-lg hover:bg-red-500/10 text-red-600 dark:text-red-400 flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-[40px] px-3 py-1.5 rounded-lg hover:bg-red-500/10 text-red-600 dark:text-red-400 flex items-center gap-1.5 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>Delete for everyone</span>
@@ -1572,10 +1747,25 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
           );
         })}
 
-        {isTyping && (
+        {(isTyping || peerActivity) && (
           <div className="flex items-start">
-            <div className="bg-white dark:bg-[#202C33] rounded-2xl rounded-tl-sm px-4 py-2.5 shadow-xs text-xs text-[#00A884] font-medium">
-              MingleWaveChat Assistant is thinking...
+            <div className="bg-white dark:bg-[#202C33] rounded-2xl rounded-tl-sm px-4 py-2.5 shadow-xs text-xs text-[#00A884] font-medium flex items-center gap-2">
+              <span className="inline-flex gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#00A884] animate-bounce [animation-delay:0ms]" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#00A884] animate-bounce [animation-delay:150ms]" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#00A884] animate-bounce [animation-delay:300ms]" />
+              </span>
+              <span>
+                {isTyping
+                  ? 'MingleWaveChat Assistant is thinking...'
+                  : peerActivity?.type === 'recording'
+                    ? isDirectChat
+                      ? `${resolvedChatTitle} is recording audio...`
+                      : `${peerActivity.name} is recording audio...`
+                    : isDirectChat
+                      ? `${resolvedChatTitle} is typing...`
+                      : `${peerActivity?.name || 'Someone'} is typing...`}
+              </span>
             </div>
           </div>
         )}

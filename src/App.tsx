@@ -105,6 +105,8 @@ import type {
   CommunityVisibility,
   ContactEntry,
   DisappearingMode,
+  MessageStatus,
+  PeerActivityType,
   SendPermission,
   StatusUpdate,
   StatusViewRecord,
@@ -217,7 +219,131 @@ export default function App() {
   activeChatIdRef.current = activeChatId;
   const chatsRef = useRef<ChatThread[]>([]);
   chatsRef.current = chats;
+  const messagesByChatRef = useRef<Record<string, ChatMessage[]>>({});
+  messagesByChatRef.current = messagesByChat;
+  const readReceiptsRef = useRef<boolean>(true);
+  readReceiptsRef.current = account?.readReceipts ?? true;
+  const lastSeenVisibilityRef = useRef<string>('everyone');
+  lastSeenVisibilityRef.current = account?.lastSeenVisibility ?? 'everyone';
+  const lastActivitySentRef = useRef<{ chatId: string; type: PeerActivityType; at: number }>({
+    chatId: '',
+    type: '',
+    at: 0,
+  });
+  const receiptSyncingRef = useRef<Set<string>>(new Set());
+  const [presenceClockMs, setPresenceClockMs] = useState<number>(() => Date.now());
   const pendingSignupNameRef = useRef<string | null>(null);
+
+  const updateOwnPresence = useCallback(
+    async (
+      uid: string,
+      patch: {
+        isOnline?: boolean;
+        lastSeenMs?: number;
+        activityChatId?: string;
+        activityType?: PeerActivityType;
+        activityAtMs?: number;
+      }
+    ) => {
+      const lookupKey = sanitizeId(`uid_${uid}`);
+      if (!lookupKey) return;
+      try {
+        await updateDoc(doc(db, 'userLookup', lookupKey), {
+          ...patch,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Ignore if uid lookup doc has not been created yet
+      }
+    },
+    []
+  );
+
+  const handleBroadcastActivity = useCallback(
+    (chatId: string, type: PeerActivityType) => {
+      const uid = firebaseUser?.uid;
+      if (!uid) return;
+      const now = Date.now();
+      const prev = lastActivitySentRef.current;
+      // Only write on real transitions or refresh active typing/recording every 6s (quota-friendly)
+      if (
+        prev.chatId === (type ? chatId : '') &&
+        prev.type === type &&
+        (!type || now - prev.at < 6000)
+      ) {
+        return;
+      }
+      lastActivitySentRef.current = { chatId: type ? chatId : '', type, at: now };
+      updateOwnPresence(uid, {
+        activityChatId: type ? chatId : '',
+        activityType: type,
+        activityAtMs: type ? now : 0,
+      }).catch(() => undefined);
+    },
+    [firebaseUser?.uid, updateOwnPresence]
+  );
+
+  const syncIncomingReceiptStatus = useCallback(
+    async (chatId: string, list: ChatMessage[], uid: string, markRead: boolean) => {
+      const targetStatus: MessageStatus =
+        markRead && readReceiptsRef.current ? 'read' : 'delivered';
+      const toUpdate = list.filter((m) => {
+        if (m.senderId === uid || isFakeDemoId(m.senderId) || m.isDeletedForEveryone) {
+          return false;
+        }
+        if (targetStatus === 'read') {
+          return m.status === 'sent' || m.status === 'delivered';
+        }
+        return m.status === 'sent';
+      });
+      const targetThread = chatsRef.current.find((c) => c.chatId === chatId);
+      const needsChatStatusUpdate = Boolean(
+        targetThread &&
+          targetThread.lastMessageSenderId &&
+          targetThread.lastMessageSenderId !== uid &&
+          !isFakeDemoId(targetThread.lastMessageSenderId) &&
+          ((targetStatus === 'read' && targetThread.lastMessageStatus !== 'read') ||
+            (targetStatus === 'delivered' && targetThread.lastMessageStatus === 'sent'))
+      );
+      const needsUnreadClear = Boolean(
+        markRead && targetThread && targetThread.unreadCount > 0
+      );
+
+      if (toUpdate.length === 0 && !needsChatStatusUpdate && !needsUnreadClear) {
+        return;
+      }
+
+      const lockKey = `${chatId}:${targetStatus}`;
+      if (receiptSyncingRef.current.has(lockKey)) return;
+      receiptSyncingRef.current.add(lockKey);
+
+      try {
+        for (let i = 0; i < toUpdate.length; i += 400) {
+          const batch = writeBatch(db);
+          toUpdate.slice(i, i + 400).forEach((m) => {
+            batch.update(doc(db, 'chats', chatId, 'messages', m.messageId), {
+              status: targetStatus,
+              updatedAt: serverTimestamp(),
+            });
+          });
+          await batch.commit();
+        }
+        if (needsChatStatusUpdate || needsUnreadClear) {
+          const chatPatch: Record<string, unknown> = {
+            updatedAt: serverTimestamp(),
+          };
+          if (needsChatStatusUpdate) chatPatch.lastMessageStatus = targetStatus;
+          if (needsUnreadClear) chatPatch.unreadCount = 0;
+          await updateDoc(doc(db, 'chats', chatId), chatPatch);
+        }
+      } catch {
+        // Non-fatal: retry automatically on next snapshot or open
+      } finally {
+        receiptSyncingRef.current.delete(lockKey);
+      }
+    },
+    []
+  );
 
   const syncUidLookup = useCallback(
     async (
@@ -579,7 +705,7 @@ export default function App() {
           const existingContacts = contactsSnap.docs.map((d) => d.data() as ContactEntry);
           const existingCalls = callsSnap.docs.map((d) => d.data() as CallLog);
           const existingStatuses = statusesSnap.docs.map((d) => d.data() as StatusUpdate);
-          const assistantChatId = await ensureMingleAssistantWorkspace(
+          await ensureMingleAssistantWorkspace(
             uid,
             account.displayName,
             existingChats,
@@ -587,7 +713,6 @@ export default function App() {
             existingCalls,
             existingStatuses
           );
-          setActiveChatId((prev) => prev || assistantChatId);
 
           const currentProfile = {
             displayName: account.displayName || 'MingleWaveChat User',
@@ -621,11 +746,9 @@ export default function App() {
               : c
           );
         setChats(list);
-        if (list.length > 0) {
-          setActiveChatId((prev) =>
-            prev && list.some((c) => c.chatId === prev) ? prev : list[0].chatId
-          );
-        }
+        setActiveChatId((prev) =>
+          prev && list.some((c) => c.chatId === prev) ? prev : null
+        );
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'chats')
     );
@@ -838,6 +961,14 @@ export default function App() {
             .sort((a, b) => a.createdAtMs - b.createdAtMs);
           setMessagesByChat((prev) => ({ ...prev, [cid]: list }));
 
+          const isTabHidden =
+            typeof document !== 'undefined' && document.visibilityState === 'hidden';
+          const isViewingThisChat = !isTabHidden && cid === activeChatIdRef.current;
+          // Upgrade incoming peer messages: delivered (2 grey ticks) if unopened, read (2 blue ticks) only when viewed
+          syncIncomingReceiptStatus(cid, list, uid, isViewingThisChat).catch(
+            () => undefined
+          );
+
           const seenSet = seenMessageIdsByChatRef.current[cid];
           if (!seenSet) {
             seenMessageIdsByChatRef.current[cid] = new Set(list.map((m) => m.messageId));
@@ -857,8 +988,6 @@ export default function App() {
               if (!isMuted) {
                 const latest = freshMsgs[freshMsgs.length - 1];
                 playReceivePop(true);
-                const isTabHidden =
-                  typeof document !== 'undefined' && document.visibilityState === 'hidden';
                 if (isTabHidden || cid !== activeChatIdRef.current) {
                   const previewBody =
                     latest.type === 'image'
@@ -888,7 +1017,74 @@ export default function App() {
     return () => {
       unsubs.forEach((u) => u());
     };
-  }, [firebaseUser, account?.onboarded, account?.notificationsEnabled, chatIdsKey]);
+  }, [firebaseUser, account?.onboarded, account?.notificationsEnabled, chatIdsKey, syncIncomingReceiptStatus]);
+
+  // Live online/last-seen presence heartbeat + mark open chat read when tab becomes visible
+  useEffect(() => {
+    if (!firebaseUser || !account?.onboarded) return;
+    const uid = firebaseUser.uid;
+    const isVisible = () =>
+      typeof document === 'undefined' || document.visibilityState === 'visible';
+
+    const pushOnlineState = (online: boolean, clearActivity = false) => {
+      const visibleOnline = online && lastSeenVisibilityRef.current !== 'nobody';
+      updateOwnPresence(uid, {
+        isOnline: visibleOnline,
+        lastSeenMs: Date.now(),
+        ...(clearActivity
+          ? { activityChatId: '', activityType: '', activityAtMs: 0 }
+          : {}),
+      }).catch(() => undefined);
+      if (clearActivity) {
+        lastActivitySentRef.current = { chatId: '', type: '', at: 0 };
+      }
+    };
+
+    if (isVisible()) {
+      pushOnlineState(true);
+    }
+
+    const heartbeat = window.setInterval(() => {
+      setPresenceClockMs(Date.now());
+      if (isVisible()) {
+        pushOnlineState(true);
+      }
+    }, 60_000);
+
+    const clockTick = window.setInterval(() => {
+      setPresenceClockMs(Date.now());
+    }, 10_000);
+
+    const handleVisibility = () => {
+      if (isVisible()) {
+        pushOnlineState(true);
+        const openId = activeChatIdRef.current;
+        if (openId) {
+          const openMsgs = messagesByChatRef.current[openId] || [];
+          syncIncomingReceiptStatus(openId, openMsgs, uid, true).catch(() => undefined);
+        }
+      } else {
+        pushOnlineState(false, true);
+      }
+    };
+
+    const handlePageHide = () => {
+      pushOnlineState(false, true);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('beforeunload', handlePageHide);
+
+    return () => {
+      window.clearInterval(heartbeat);
+      window.clearInterval(clockTick);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handlePageHide);
+      pushOnlineState(false, true);
+    };
+  }, [firebaseUser, account?.onboarded, account?.lastSeenVisibility, updateOwnPresence, syncIncomingReceiptStatus]);
 
   const handleGoogleLogin = async () => {
     setLoginLoading(true);
@@ -1220,8 +1416,7 @@ export default function App() {
         query(collection(db, 'chats'), where('participantIds', 'array-contains', uid))
       );
       if (existingChats.empty) {
-        const cid = await seedInitialWorkspace(uid, updates.displayName);
-        setActiveChatId(cid);
+        await seedInitialWorkspace(uid, updates.displayName);
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
@@ -1367,6 +1562,14 @@ export default function App() {
                 about: data.about || '',
                 photoURL: (data.photoURL || '').slice(0, 50000),
                 phone: docPhone || phoneByUid[data.uid] || '',
+                isOnline: Boolean(data.isOnline),
+                lastSeenMs: typeof data.lastSeenMs === 'number' ? data.lastSeenMs : 0,
+                activityChatId: typeof data.activityChatId === 'string' ? data.activityChatId : '',
+                activityType:
+                  data.activityType === 'typing' || data.activityType === 'recording'
+                    ? data.activityType
+                    : '',
+                activityAtMs: typeof data.activityAtMs === 'number' ? data.activityAtMs : 0,
               };
             }
           });
@@ -1467,9 +1670,96 @@ export default function App() {
   }, [chats, account, peerProfilesByUid]);
 
   const activeChat = useMemo(
-    () => resolvedChats.find((c) => c.chatId === activeChatId) || resolvedChats[0] || null,
+    () =>
+      activeChatId
+        ? resolvedChats.find((c) => c.chatId === activeChatId) || null
+        : null,
     [resolvedChats, activeChatId]
   );
+
+  const onlineUidSet = useMemo(() => {
+    const set = new Set<string>();
+    Object.values(peerProfilesByUid).forEach((p) => {
+      if (p.isOnline && p.lastSeenMs && presenceClockMs - p.lastSeenMs < 150_000) {
+        set.add(p.uid);
+      }
+    });
+    return set;
+  }, [peerProfilesByUid, presenceClockMs]);
+
+  const activityByChatId = useMemo(() => {
+    const map: Record<string, { type: 'typing' | 'recording'; name: string }> = {};
+    if (!account) return map;
+    Object.values(peerProfilesByUid).forEach((p) => {
+      if (
+        p.uid !== account.uid &&
+        p.activityChatId &&
+        (p.activityType === 'typing' || p.activityType === 'recording') &&
+        p.activityAtMs &&
+        presenceClockMs - p.activityAtMs < 12_000
+      ) {
+        map[p.activityChatId] = {
+          type: p.activityType,
+          name: p.displayName || 'Someone',
+        };
+      }
+    });
+    Object.keys(typingChatIds).forEach((cid) => {
+      if (typingChatIds[cid]) {
+        map[cid] = { type: 'typing', name: MINGLE_ASSISTANT_NAME };
+      }
+    });
+    return map;
+  }, [peerProfilesByUid, presenceClockMs, typingChatIds, account]);
+
+  const activeDirectPeerProfile = useMemo(() => {
+    if (!activeChat || !account || activeChat.type !== 'direct') return null;
+    if (activeChat.participantIds.includes(MINGLE_ASSISTANT_ID)) return null;
+    const peerUid = activeChat.participantIds.find((id) => id !== account.uid);
+    return peerUid ? peerProfilesByUid[peerUid] || null : null;
+  }, [activeChat, account, peerProfilesByUid]);
+
+  const activePeerOnline = Boolean(
+    activeDirectPeerProfile && onlineUidSet.has(activeDirectPeerProfile.uid)
+  );
+
+  const handleExportAllChats = useCallback(() => {
+    if (!account) return;
+    const backup = {
+      exportedAt: new Date().toISOString(),
+      account: {
+        uid: account.uid,
+        displayName: account.displayName,
+        phone: account.phone,
+        email: account.email,
+      },
+      chats: resolvedChats.map((c) => ({
+        chatId: c.chatId,
+        type: c.type,
+        title: c.title,
+        participantNames: c.participantNames,
+        messages: (messagesByChat[c.chatId] || []).map((m) => ({
+          senderName: m.senderName,
+          type: m.type,
+          text: m.isDeletedForEveryone ? '[deleted]' : m.text,
+          createdAtMs: m.createdAtMs,
+          status: m.status,
+          isEdited: Boolean(m.isEdited),
+        })),
+      })),
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `minglewavechat-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }, [account, resolvedChats, messagesByChat]);
 
   const activeMessages = activeChat ? messagesByChat[activeChat.chatId] || [] : [];
 
@@ -1479,19 +1769,10 @@ export default function App() {
       setSettingsSection(null);
       if (!account) return;
 
-      const targetChat = chats.find((c) => c.chatId === chatId);
-      if (targetChat && targetChat.unreadCount > 0) {
-        try {
-          await updateDoc(doc(db, 'chats', chatId), {
-            unreadCount: 0,
-            updatedAt: serverTimestamp(),
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `chats/${chatId}`);
-        }
-      }
+      const msgs = messagesByChatRef.current[chatId] || [];
+      await syncIncomingReceiptStatus(chatId, msgs, account.uid, true);
     },
-    [account, chats]
+    [account, syncIncomingReceiptStatus]
   );
 
   const handleSendMessage = async (
@@ -1525,6 +1806,8 @@ export default function App() {
         : payload.mediaUrl || '';
 
     const safeSenderName = (account.displayName || 'MingleWaveChat User').trim().slice(0, 80) || 'MingleWaveChat User';
+    const isAssistantThread = targetChat.participantIds.includes(MINGLE_ASSISTANT_ID);
+    const initialMsgStatus: MessageStatus = isAssistantThread ? 'read' : 'sent';
     const msgDoc: ChatMessage = {
       messageId: msgId,
       chatId: targetChat.chatId,
@@ -1546,7 +1829,7 @@ export default function App() {
       starredBy: [],
       deletedFor: [],
       isDeletedForEveryone: false,
-      status: account.readReceipts ? 'read' : 'delivered',
+      status: initialMsgStatus,
       createdAtMs: now,
     };
 
@@ -1570,7 +1853,7 @@ export default function App() {
       await updateDoc(doc(db, 'chats', targetChat.chatId), {
         lastMessageText: preview.slice(0, 450),
         lastMessageSenderId: account.uid,
-        lastMessageStatus: account.readReceipts ? 'read' : 'delivered',
+        lastMessageStatus: initialMsgStatus,
         lastMessageAtMs: now,
         updatedAt: serverTimestamp(),
       });
@@ -1584,7 +1867,6 @@ export default function App() {
     }
 
     // Only invoke Gemini AI Assistant when messaging inside the Assistant thread
-    const isAssistantThread = targetChat.participantIds.includes(MINGLE_ASSISTANT_ID);
     if (!isAssistantThread) {
       const recipientUids = targetChat.participantIds.filter(
         (id) => id !== account.uid && !isFakeDemoId(id)
@@ -3365,7 +3647,7 @@ export default function App() {
           mutedBy: [],
           lastMessageText: trimmed.slice(0, 450),
           lastMessageSenderId: account.uid,
-          lastMessageStatus: account.readReceipts ? 'read' : 'delivered',
+          lastMessageStatus: 'sent',
           unreadCount: 0,
           disappearingMode: 'off',
           lastMessageAtMs: now,
@@ -3405,7 +3687,7 @@ export default function App() {
         starredBy: [],
         deletedFor: [],
         isDeletedForEveryone: false,
-        status: account.readReceipts ? 'read' : 'delivered',
+        status: 'sent',
         createdAtMs: now,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -3414,7 +3696,7 @@ export default function App() {
       await updateDoc(doc(db, 'chats', chatId), {
         lastMessageText: trimmed.slice(0, 450),
         lastMessageSenderId: account.uid,
-        lastMessageStatus: account.readReceipts ? 'read' : 'delivered',
+        lastMessageStatus: 'sent',
         lastMessageAtMs: now,
         updatedAt: serverTimestamp(),
       });
@@ -3920,8 +4202,18 @@ export default function App() {
               handleSelectChat(cid);
             }}
             onOpenNexxoraSite={handleOpenNexxoraSite}
+            onExportAllChats={handleExportAllChats}
             onQrLogin={handleQrLogin}
             onLogout={async () => {
+              if (firebaseUser) {
+                await updateOwnPresence(firebaseUser.uid, {
+                  isOnline: false,
+                  lastSeenMs: Date.now(),
+                  activityChatId: '',
+                  activityType: '',
+                  activityAtMs: 0,
+                });
+              }
               await signOut(auth);
             }}
             onDeleteAccount={async () => {
@@ -3960,6 +4252,8 @@ export default function App() {
             chats={resolvedChats}
             activeChatId={activeChat?.chatId || null}
             typingChatIds={typingChatIds}
+            onlineUidSet={onlineUidSet}
+            activityByChatId={activityByChatId}
             statusAuthorSet={statusAuthorSet}
             onSelectChat={handleSelectChat}
             onOpenNewChat={() => setNewChatModalMode('direct')}
@@ -4182,6 +4476,10 @@ export default function App() {
             chat={activeChat}
             messages={activeMessages}
             isTyping={Boolean(typingChatIds[activeChat.chatId])}
+            peerOnline={activePeerOnline}
+            peerLastSeenMs={activeDirectPeerProfile?.lastSeenMs || 0}
+            peerActivity={activityByChatId[activeChat.chatId] || null}
+            onBroadcastActivity={(type) => handleBroadcastActivity(activeChat.chatId, type)}
             autoSpeak={autoSpeak}
             preferredLanguage={preferredLanguage}
             onChangeLanguage={handleChangeLanguage}
@@ -4264,14 +4562,14 @@ export default function App() {
               <MessageCircle className="w-10 h-10" />
             </div>
             <h2 className="text-2xl font-semibold text-[#111B21] dark:text-[#E9EDEF]">
-              MingleWaveChat Assistant
+              MingleWaveChat
             </h2>
             <p className="text-sm text-[#667781] dark:text-[#8696A0] max-w-md mt-2 leading-relaxed">
-              Ask any question by typing, sharing a photo, recording a voice note, or starting a live voice or video call.
+              Select any chat, group, community, or open MingleWaveChat Assistant from the list to send messages, voice notes, photos, or start calls.
             </p>
             <div className="mt-8 inline-flex items-center gap-1.5 text-xs text-[#667781] dark:text-[#8696A0]">
               <Lock className="w-3.5 h-3.5" />
-              <span>Private MingleWaveChat Assistant</span>
+              <span>Real-time messages · Delivery & read ticks</span>
             </div>
           </div>
         )}

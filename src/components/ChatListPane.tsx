@@ -39,6 +39,8 @@ interface ChatListPaneProps {
   chats: ChatThread[];
   activeChatId: string | null;
   typingChatIds: Record<string, boolean>;
+  onlineUidSet?: Set<string>;
+  activityByChatId?: Record<string, { type: 'typing' | 'recording'; name: string }>;
   statusAuthorSet: Set<string>;
   onSelectChat: (chatId: string) => void;
   onOpenNewChat: () => void;
@@ -64,6 +66,8 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
   chats,
   activeChatId,
   typingChatIds,
+  onlineUidSet,
+  activityByChatId,
   statusAuthorSet,
   onSelectChat,
   onOpenNewChat,
@@ -838,9 +842,13 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
             const isMuted = chat.mutedBy.includes(currentUid);
             const isLocked = (chat.lockedBy || []).includes(currentUid);
             const isTyping = typingChatIds[chat.chatId];
+            const activity = activityByChatId?.[chat.chatId];
             const isAssistant = chat.participantIds.includes(MINGLE_ASSISTANT_ID);
             const displayTitle = getResolvedChatTitle(chat, currentUid);
             const otherUid = chat.participantIds.find((id) => id !== currentUid);
+            const isPeerOnline = Boolean(
+              chat.type === 'direct' && otherUid && onlineUidSet?.has(otherUid)
+            );
             const hasStatus = otherUid ? statusAuthorSet.has(otherUid) : false;
             const isLastMine = chat.lastMessageSenderId === currentUid;
 
@@ -901,7 +909,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                       src={chat.avatar}
                       name={displayTitle}
                       size="md"
-                      isOnline={isAssistant && !isLongSelected}
+                      isOnline={(isAssistant || isPeerOnline) && !isLongSelected}
                       isCommunity={chat.type === 'community'}
                       statusRing={hasStatus && !isLongSelected ? 'unseen' : 'none'}
                     />
@@ -947,6 +955,16 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                         {isTyping ? (
                           <span className="text-[13px] font-medium text-[#00A884] truncate">
                             thinking & typing...
+                          </span>
+                        ) : activity ? (
+                          <span className="text-[13px] font-medium text-[#00A884] truncate">
+                            {chat.type === 'direct'
+                              ? activity.type === 'recording'
+                                ? 'recording audio...'
+                                : 'typing...'
+                              : activity.type === 'recording'
+                                ? `${activity.name} is recording audio...`
+                                : `${activity.name} is typing...`}
                           </span>
                         ) : (
                           <>

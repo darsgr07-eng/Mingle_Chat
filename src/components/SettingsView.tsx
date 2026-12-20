@@ -37,8 +37,10 @@ import { PermissionsAndApkModal } from './PermissionsAndApkModal';
 import {
   ASSISTANT_VOICES,
   getAssistantVoiceOption,
+  playIncomingRingtone,
   speakAssistantText,
   stopActiveSpeech,
+  stopIncomingRingtone,
   type AssistantVoiceId,
   type PreferredLanguage,
 } from '../lib/sound';
@@ -114,6 +116,7 @@ interface SettingsViewProps {
   onGetIdToken?: () => Promise<string>;
   onOpenChat: (chatId: string) => void;
   onOpenNexxoraSite: () => void;
+  onExportAllChats?: () => void;
   onQrLogin: (payload: MingleQrPayload) => Promise<void>;
   onLogout: () => Promise<void>;
   onDeleteAccount: () => Promise<void>;
@@ -149,11 +152,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onGetIdToken,
   onOpenChat,
   onOpenNexxoraSite,
+  onExportAllChats,
   onQrLogin,
   onLogout,
   onDeleteAccount,
 }) => {
   const [section, setSection] = useState<SettingsSection>(initialSection);
+  const [testingRing, setTestingRing] = useState(false);
   const [nameInput, setNameInput] = useState(account.displayName);
   const [aboutInput, setAboutInput] = useState(account.about);
   const [phoneDigits, setPhoneDigits] = useState(() =>
@@ -963,6 +968,33 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div className="flex items-center justify-between pt-3 border-t border-black/5 dark:border-white/10">
+                <div>
+                  <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                    Read receipts (blue ticks)
+                  </div>
+                  <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                    Send blue double ticks only when you open & read a chat
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateAccount({ readReceipts: !account.readReceipts })
+                  }
+                  className={`w-12 h-7 rounded-full transition-colors p-1 cursor-pointer shrink-0 ${
+                    account.readReceipts ? 'bg-[#00A884]' : 'bg-[#8696A0]/40'
+                  }`}
+                  aria-label="Toggle read receipts"
+                >
+                  <div
+                    className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                      account.readReceipts ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between pt-3 border-t border-black/5 dark:border-white/10">
                 <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
                   Font size
                 </span>
@@ -978,6 +1010,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <option value="large">Large</option>
                 </select>
               </div>
+
+              {onExportAllChats && (
+                <div className="pt-3 border-t border-black/5 dark:border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onExportAllChats();
+                      flashSaved('All chats exported (.json)');
+                    }}
+                    className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-white dark:bg-[#2A3942] border border-black/10 dark:border-white/10 text-sm font-medium text-[#111B21] dark:text-[#E9EDEF] flex items-center justify-center gap-2 hover:border-[#00A884] cursor-pointer"
+                  >
+                    <Download className="w-4 h-4 text-[#00A884]" />
+                    <span>Export All Chats Backup (.json)</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1192,6 +1240,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </button>
                 )}
 
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (testingRing) {
+                      stopIncomingRingtone();
+                      setTestingRing(false);
+                      return;
+                    }
+                    setTestingRing(true);
+                    playIncomingRingtone();
+                    try {
+                      navigator.vibrate?.([400, 200, 400, 200, 400]);
+                    } catch {
+                      // Ignore vibration restrictions
+                    }
+                    window.setTimeout(() => {
+                      stopIncomingRingtone();
+                      setTestingRing(false);
+                    }, 3500);
+                  }}
+                  className="px-3.5 py-2 rounded-full bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] border border-black/10 dark:border-white/15 text-xs font-semibold cursor-pointer"
+                >
+                  {testingRing ? 'Stop Ring Test' : 'Test Ring & Vibrate'}
+                </button>
+
                 {pushSubscribed && (
                   <button
                     type="button"
@@ -1203,6 +1276,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </button>
                 )}
               </div>
+              <p className="text-[11px] text-[#667781] dark:text-[#8696A0] leading-relaxed">
+                Note: Closed-app / lock-screen push & ring alerts require HTTPS, allowed Notification permission, and the backend push server running with Web Push VAPID keys.
+              </p>
             </div>
           </div>
         )}
@@ -1253,6 +1329,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     account.mediaAutoDownload ? 'translate-x-5' : 'translate-x-0'
                   }`}
                 />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2.5">
+              <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+                Local Cache & Drafts
+              </div>
+              <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                Clear unsent message drafts stored on this device without deleting any synced chats.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    const keys: string[] = [];
+                    for (let i = 0; i < window.localStorage.length; i += 1) {
+                      const k = window.localStorage.key(i);
+                      if (k && k.startsWith('mw_draft_')) keys.push(k);
+                    }
+                    keys.forEach((k) => window.localStorage.removeItem(k));
+                    flashSaved(
+                      keys.length > 0
+                        ? `Cleared ${keys.length} saved draft(s)`
+                        : 'No local drafts to clear'
+                    );
+                  } catch {
+                    flashSaved('Cache cleared');
+                  }
+                }}
+                className="w-full min-h-[44px] py-2 px-4 rounded-xl bg-white dark:bg-[#2A3942] border border-black/10 dark:border-white/10 text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] flex items-center justify-center gap-2 hover:border-[#00A884] cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4 text-[#00A884]" />
+                <span>Clear Unsent Message Drafts</span>
               </button>
             </div>
           </div>

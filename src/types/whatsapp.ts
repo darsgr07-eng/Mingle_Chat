@@ -232,12 +232,19 @@ export interface BugReport {
   updatedAt?: unknown;
 }
 
+export type PeerActivityType = 'typing' | 'recording' | '';
+
 export interface UserLookupProfile {
   uid: string;
   displayName: string;
   about: string;
   photoURL: string;
   phone?: string;
+  isOnline?: boolean;
+  lastSeenMs?: number;
+  activityChatId?: string;
+  activityType?: PeerActivityType;
+  activityAtMs?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Bell,
+  BellOff,
   Camera,
   Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Eye,
   Heart,
   Image as ImageIcon,
@@ -13,8 +16,10 @@ import {
   Palette,
   Pencil,
   Plus,
+  Search,
   Send,
   Trash2,
+  Type,
   Users,
   Video,
   Volume2,
@@ -103,6 +108,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
   );
   const [statusText, setStatusText] = useState('');
   const [bgIndex, setBgIndex] = useState(0);
+  const [statusFontIdx, setStatusFontIdx] = useState(0);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [statusUploadBusy, setStatusUploadBusy] = useState(false);
   const [statusError, setStatusError] = useState('');
@@ -119,6 +125,16 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
   const [statusViews, setStatusViews] = useState<StatusViewRecord[]>([]);
 
   // Channels state
+  const [channelSearch, setChannelSearch] = useState('');
+  const [copiedChannelId, setCopiedChannelId] = useState<string | null>(null);
+  const [mutedChannelIds, setMutedChannelIds] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = window.localStorage.getItem('mw_muted_channels');
+      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  });
   const [likedPostIds, setLikedPostIds] = useState<Record<string, boolean>>({});
   const [showCreateChannel, setShowCreateChannel] = useState(false);
   const [newChannelName, setNewChannelName] = useState('');
@@ -621,6 +637,31 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
             </button>
           </div>
 
+          {allChannels.length > 0 && (
+            <div className="px-4 pb-2">
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33]">
+                <Search className="w-4 h-4 text-[#667781] dark:text-[#8696A0] shrink-0" />
+                <input
+                  type="text"
+                  value={channelSearch}
+                  onChange={(e) => setChannelSearch(e.target.value)}
+                  placeholder="Search channels..."
+                  className="flex-1 bg-transparent text-xs text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none"
+                />
+                {channelSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setChannelSearch('')}
+                    className="text-[#667781] hover:text-[#111B21] cursor-pointer"
+                    aria-label="Clear channel search"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {allChannels.length === 0 ? (
             <div className="px-6 py-8 text-center space-y-2">
               <div className="w-12 h-12 rounded-2xl bg-[#00A884]/15 text-[#00A884] flex items-center justify-center mx-auto">
@@ -634,7 +675,16 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
               </p>
             </div>
           ) : (
-            allChannels.map((ch) => {
+            allChannels
+              .filter((ch) => {
+                if (!channelSearch.trim()) return true;
+                const q = channelSearch.toLowerCase();
+                return (
+                  ch.name.toLowerCase().includes(q) ||
+                  ch.description.toLowerCase().includes(q)
+                );
+              })
+              .map((ch) => {
               const isFollowing = isFollowingChannel(ch);
               return (
                 <div
@@ -828,17 +878,64 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => handleFollowToggle(activeChannel)}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer ${
-                isFollowingChannel(activeChannel)
-                  ? 'bg-white/15 text-white'
-                  : 'bg-[#25D366] text-white'
-              }`}
-            >
-              {isFollowingChannel(activeChannel) ? 'Following' : 'Follow'}
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !mutedChannelIds[activeChannel.channelId];
+                  setMutedChannelIds((prev) => {
+                    const updated = { ...prev, [activeChannel.channelId]: next };
+                    try {
+                      window.localStorage.setItem(
+                        'mw_muted_channels',
+                        JSON.stringify(updated)
+                      );
+                    } catch {
+                      // Ignore storage restrictions
+                    }
+                    return updated;
+                  });
+                }}
+                className="min-w-[36px] min-h-[36px] rounded-full hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                title={mutedChannelIds[activeChannel.channelId] ? 'Unmute channel' : 'Mute channel'}
+                aria-label="Toggle channel mute"
+              >
+                {mutedChannelIds[activeChannel.channelId] ? (
+                  <BellOff className="w-4 h-4" />
+                ) : (
+                  <Bell className="w-4 h-4" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const link = `${window.location.origin}${window.location.pathname}?channel=${encodeURIComponent(activeChannel.channelId)}`;
+                  navigator.clipboard?.writeText(link).catch(() => undefined);
+                  setCopiedChannelId(activeChannel.channelId);
+                  window.setTimeout(() => setCopiedChannelId(null), 1500);
+                }}
+                className="min-w-[36px] min-h-[36px] rounded-full hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                title="Copy channel link"
+                aria-label="Copy channel link"
+              >
+                {copiedChannelId === activeChannel.channelId ? (
+                  <Check className="w-4 h-4 text-[#D9FDD3]" />
+                ) : (
+                  <Copy className="w-4 h-4" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleFollowToggle(activeChannel)}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer ${
+                  isFollowingChannel(activeChannel)
+                    ? 'bg-white/15 text-white'
+                    : 'bg-[#25D366] text-white'
+                }`}
+              >
+                {isFollowingChannel(activeChannel) ? 'Following' : 'Follow'}
+              </button>
+            </div>
           </header>
 
           <input
@@ -1166,6 +1263,15 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => setStatusFontIdx((prev) => (prev + 1) % 4)}
+                className="min-w-[44px] min-h-[44px] rounded-full bg-black/20 flex items-center justify-center cursor-pointer"
+                aria-label="Change font style"
+                title="Change font style"
+              >
+                <Type className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
                 onClick={() =>
                   setBgIndex((prev) => (prev + 1) % STATUS_BG_COLORS.length)
                 }
@@ -1185,7 +1291,15 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
               value={statusText}
               onChange={(e) => setStatusText(e.target.value)}
               placeholder="Type a MingleWaveChat status"
-              className="w-full max-w-lg text-center text-2xl sm:text-3xl font-semibold bg-transparent placeholder:text-white/50 focus:outline-none resize-none"
+              className={`w-full max-w-lg text-center text-2xl sm:text-3xl bg-transparent placeholder:text-white/50 focus:outline-none resize-none ${
+                statusFontIdx === 1
+                  ? 'font-serif italic font-medium'
+                  : statusFontIdx === 2
+                    ? 'font-mono font-semibold'
+                    : statusFontIdx === 3
+                      ? 'font-extrabold tracking-tight uppercase'
+                      : 'font-semibold'
+              }`}
             />
           </div>
 
@@ -1434,23 +1548,47 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
               </div>
             ) : (
               /* WhatsApp-style Reply & Like bar for contacts' statuses */
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const reply = statusReplyText.trim();
-                  if (!reply || replySending) return;
-                  setReplySending(true);
-                  try {
-                    await onReplyToStatus(activeViewing, reply);
-                    setStatusReplyText('');
-                    setReplySentToast(true);
-                    window.setTimeout(() => setReplySentToast(false), 2200);
-                  } finally {
-                    setReplySending(false);
-                  }
-                }}
-                className="max-w-md mx-auto flex items-center gap-2"
-              >
+              <div className="space-y-2.5 max-w-md mx-auto">
+                <div className="flex items-center justify-center gap-2">
+                  {(['❤️', '🔥', '👏', '😂', '😍', '👍'] as const).map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      disabled={replySending}
+                      onClick={async () => {
+                        setReplySending(true);
+                        try {
+                          await onReplyToStatus(activeViewing, emoji);
+                          setReplySentToast(true);
+                          window.setTimeout(() => setReplySentToast(false), 1800);
+                        } finally {
+                          setReplySending(false);
+                        }
+                      }}
+                      className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/30 active:scale-90 text-lg flex items-center justify-center transition-transform cursor-pointer"
+                      aria-label={`React with ${emoji}`}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const reply = statusReplyText.trim();
+                    if (!reply || replySending) return;
+                    setReplySending(true);
+                    try {
+                      await onReplyToStatus(activeViewing, reply);
+                      setStatusReplyText('');
+                      setReplySentToast(true);
+                      window.setTimeout(() => setReplySentToast(false), 2200);
+                    } finally {
+                      setReplySending(false);
+                    }
+                  }}
+                  className="flex items-center gap-2"
+                >
                 <input
                   type="text"
                   maxLength={400}
@@ -1497,7 +1635,8 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                     <Send className="w-4 h-4 ml-0.5" />
                   )}
                 </button>
-              </form>
+                </form>
+              </div>
             )}
           </div>
 

@@ -41,6 +41,11 @@
         "about": { "type": "string", "minLength": 0, "maxLength": 140 },
         "photoURL": { "type": "string", "minLength": 0, "maxLength": 50000 },
         "phone": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "isOnline": { "type": "boolean" },
+        "lastSeenMs": { "type": "number" },
+        "activityChatId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "activityType": { "type": "string", "enum": ["typing", "recording", ""] },
+        "activityAtMs": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

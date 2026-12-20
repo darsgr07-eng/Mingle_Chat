@@ -577,6 +577,21 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                   </p>
                 </div>
               )}
+              <div className="pt-2 border-t border-black/5 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const inviteText = `${window.location.origin}${window.location.pathname}?chatId=${encodeURIComponent(chat.chatId)}`;
+                    navigator.clipboard?.writeText(inviteText).catch(() => undefined);
+                    setSettingsNotice(`${chat.type === 'group' ? 'Group' : 'Community'} invite link copied!`);
+                    window.setTimeout(() => setSettingsNotice(''), 2000);
+                  }}
+                  className="w-full min-h-[40px] py-2 px-3 rounded-xl bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/10 text-xs font-semibold text-[#008069] dark:text-[#25D366] flex items-center justify-center gap-1.5 cursor-pointer hover:border-[#00A884]"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy {chat.type === 'group' ? 'Group' : 'Community'} Invite Link</span>
+                </button>
+              </div>
             </div>
           )}
 

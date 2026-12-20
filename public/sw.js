@@ -61,6 +61,7 @@ self.addEventListener('push', (event) => {
     renotify: true,
     requireInteraction: isCall || !isMessage,
     silent: false,
+    timestamp: Date.now(),
     vibrate: isCall
       ? [500, 220, 500, 220, 500, 220, 500, 220, 500]
       : [220, 100, 220],
@@ -69,7 +70,9 @@ self.addEventListener('push', (event) => {
           { action: 'accept', title: 'Answer' },
           { action: 'decline', title: 'Decline' },
         ]
-      : [],
+      : isMessage
+        ? [{ action: 'open', title: 'Open & Reply' }]
+        : [],
     data: {
       type: payload.type,
       url:

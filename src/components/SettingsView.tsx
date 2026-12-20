@@ -9,6 +9,8 @@ import {
   Database,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   HelpCircle,
   ImagePlus,
   KeyRound,
@@ -16,6 +18,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Mail,
   MessageSquare,
   Moon,
   QrCode,
@@ -59,6 +62,8 @@ import {
   extractIndianTenDigits,
   formatIndianPhone,
   isValidIndianTenDigits,
+  isValidUsername,
+  normalizeUsername,
 } from '../lib/firebase';
 import {
   ABOUT_PRESETS,
@@ -106,6 +111,12 @@ interface SettingsViewProps {
   initialSection?: SettingsSection;
   onClose: () => void;
   onUpdateAccount: (updates: Partial<UserAccount>) => Promise<void>;
+  hasPasswordProvider?: boolean;
+  onChangePassword?: (payload: {
+    currentPassword: string;
+    newPassword: string;
+  }) => Promise<void>;
+  onSendPasswordReset?: () => Promise<void>;
   onSubmitBugReport: (payload: {
     category: string;
     title: string;
@@ -147,6 +158,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   initialSection = 'main',
   onClose,
   onUpdateAccount,
+  hasPasswordProvider = false,
+  onChangePassword,
+  onSendPasswordReset,
   onSubmitBugReport,
   onUpdateBugStatus,
   onGetIdToken,
@@ -160,6 +174,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [testingRing, setTestingRing] = useState(false);
   const [nameInput, setNameInput] = useState(account.displayName);
+  const [usernameInput, setUsernameInput] = useState(account.username || '');
   const [aboutInput, setAboutInput] = useState(account.about);
   const [phoneDigits, setPhoneDigits] = useState(() =>
     extractIndianTenDigits(account.phone || '')
@@ -169,6 +184,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [savedNotice, setSavedNotice] = useState('');
   const [testingVoice, setTestingVoice] = useState(false);
   const [qrTab, setQrTab] = useState<'qr' | 'scan' | null>(null);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwError, setPwError] = useState('');
+  const [pwSuccess, setPwSuccess] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
 
   const [bugCategory, setBugCategory] = useState(BUG_CATEGORIES[0]);
   const [bugTitle, setBugTitle] = useState('');
@@ -199,9 +224,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   useEffect(() => {
     setNameInput(account.displayName);
+    setUsernameInput(account.username || '');
     setAboutInput(account.about);
     setPhoneDigits(extractIndianTenDigits(account.phone || ''));
-  }, [account.displayName, account.about, account.phone]);
+  }, [account.displayName, account.username, account.about, account.phone]);
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const bugImageInputRef = useRef<HTMLInputElement | null>(null);
@@ -219,11 +245,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setProfileError('Please enter an exact 10-digit +91 mobile number.');
       return;
     }
+    const cleanUsername = normalizeUsername(usernameInput);
+    if (cleanUsername && !isValidUsername(cleanUsername)) {
+      setProfileError(
+        'Username 3 se 24 characters ka hona chahiye (sirf lowercase letters, numbers aur _).'
+      );
+      return;
+    }
 
     setSavingProfile(true);
     try {
       await onUpdateAccount({
         displayName: nameInput.trim().slice(0, 80),
+        username: cleanUsername,
         about: aboutInput.trim().slice(0, 140) || 'Available',
         phone: formatIndianPhone(phoneDigits),
       });
@@ -232,10 +266,72 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setProfileError(
         err instanceof Error
           ? err.message
-          : 'Could not save profile. Phone number may already be in use.'
+          : 'Could not save profile. Phone number or username may already be in use.'
       );
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onChangePassword || pwBusy) return;
+    setPwError('');
+    setPwSuccess('');
+
+    if (hasPasswordProvider && !currentPassword) {
+      setPwError('Apna current password enter karein.');
+      return;
+    }
+    if (newPassword.length < 6) {
+      setPwError('Naya password kam se kam 6 characters ka hona chahiye.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError('New password aur confirm password match nahi kar rahe.');
+      return;
+    }
+
+    setPwBusy(true);
+    try {
+      await onChangePassword({ currentPassword, newPassword });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPwSuccess(
+        hasPasswordProvider
+          ? 'Password successfully change ho gaya!'
+          : 'Password set ho gaya! Ab aap email + password se bhi login kar sakte hain.'
+      );
+      flashSaved('Password updated');
+    } catch (err) {
+      setPwError(
+        err instanceof Error
+          ? err.message
+          : 'Password update nahi ho paya. Dubara try karein.'
+      );
+    } finally {
+      setPwBusy(false);
+    }
+  };
+
+  const handlePasswordResetEmail = async () => {
+    if (!onSendPasswordReset || resetBusy) return;
+    setPwError('');
+    setPwSuccess('');
+    setResetBusy(true);
+    try {
+      await onSendPasswordReset();
+      setPwSuccess(
+        `Password reset link ${account.email} par bhej diya gaya hai (Spam folder bhi check karein).`
+      );
+      flashSaved('Reset email sent');
+    } catch (err) {
+      setPwError(
+        err instanceof Error ? err.message : 'Reset email nahi bhej sake.'
+      );
+    } finally {
+      setResetBusy(false);
     }
   };
 
@@ -471,6 +567,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
                     {account.displayName}
                   </div>
+                  {account.username && (
+                    <div className="text-[11.5px] font-medium text-[#008069] dark:text-[#00A884] truncate">
+                      @{account.username}
+                    </div>
+                  )}
                   <div className="text-xs text-[#667781] dark:text-[#8696A0] truncate mt-0.5">
                     {account.about}
                   </div>
@@ -493,13 +594,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     id: 'profile',
                     icon: User,
                     title: 'Profile',
-                    sub: 'Edit photo, name, about & phone number',
+                    sub: 'Edit photo, name, @username, about & phone',
                   },
                   {
                     id: 'account',
                     icon: KeyRound,
-                    title: 'Account',
-                    sub: 'Security notifications, account info',
+                    title: 'Account & Password',
+                    sub: 'Change password, reset email, security & info',
                   },
                   {
                     id: 'privacy',
@@ -674,6 +775,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884]">
+                    Username (@unique, optional)
+                  </label>
+                  <span className="text-[11px] tabular-nums text-[#667781] dark:text-[#8696A0]">
+                    {usernameInput.length}/24
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] focus-within:ring-2 focus-within:ring-[#00A884]">
+                  <span className="text-sm font-semibold text-[#008069] dark:text-[#00A884] select-none">
+                    @
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={24}
+                    value={usernameInput}
+                    onChange={(e) => {
+                      setProfileError('');
+                      setUsernameInput(normalizeUsername(e.target.value));
+                    }}
+                    placeholder="rahul_123"
+                    className="w-full bg-transparent text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none"
+                  />
+                </div>
+                <p className="text-[11px] text-[#667781] dark:text-[#8696A0] mt-1">
+                  Log aapko phone/email ke bina bhi @username se dhoond sakte hain.
+                </p>
+              </div>
+
+              <div>
                 <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
                   About
                 </label>
@@ -743,14 +874,129 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="p-4 space-y-4 max-w-lg mx-auto">
             <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-1">
               <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
-                Signed-in Email
+                Signed-in Account
               </div>
               <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
                 {account.email.endsWith('@mingle.local')
                   ? account.displayName
                   : account.email}
               </div>
+              {account.username && (
+                <div className="text-xs font-medium text-[#008069] dark:text-[#25D366]">
+                  @{account.username}
+                </div>
+              )}
             </div>
+
+            {!account.email.endsWith('@mingle.local') && onChangePassword && (
+              <form
+                onSubmit={handlePasswordSubmit}
+                className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <KeyRound className="w-4 h-4 text-[#00A884]" />
+                    <span className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                      {hasPasswordProvider ? 'Change Password' : 'Set Password'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowPasswords((v) => !v)}
+                    className="p-1.5 rounded-lg text-[#667781] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                    aria-label={showPasswords ? 'Hide passwords' : 'Show passwords'}
+                  >
+                    {showPasswords ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+
+                {!hasPasswordProvider && (
+                  <p className="text-[11.5px] text-[#667781] dark:text-[#8696A0]">
+                    Aap Google/GitHub se logged in hain. Yahan password set karke aap Email + Password se bhi login kar sakte hain.
+                  </p>
+                )}
+
+                {pwError && (
+                  <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
+                    {pwError}
+                  </div>
+                )}
+
+                {pwSuccess && (
+                  <div className="p-2.5 rounded-xl bg-[#00A884]/15 border border-[#00A884]/30 text-xs text-[#008069] dark:text-[#25D366]">
+                    {pwSuccess}
+                  </div>
+                )}
+
+                {hasPasswordProvider && (
+                  <input
+                    type={showPasswords ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Current password"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                  />
+                )}
+
+                <input
+                  type={showPasswords ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="New password (min 6 characters)"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                />
+
+                <input
+                  type={showPasswords ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Confirm new password"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                />
+
+                <button
+                  type="submit"
+                  disabled={pwBusy}
+                  className="w-full py-2.5 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {pwBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>
+                    {pwBusy
+                      ? 'Updating...'
+                      : hasPasswordProvider
+                      ? 'Update Password'
+                      : 'Set Password'}
+                  </span>
+                </button>
+
+                {onSendPasswordReset && (
+                  <button
+                    type="button"
+                    disabled={resetBusy}
+                    onClick={handlePasswordResetEmail}
+                    className="w-full py-2 rounded-full border border-[#00A884]/40 text-[#008069] dark:text-[#25D366] text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#00A884]/10 disabled:opacity-50 cursor-pointer"
+                  >
+                    {resetBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Mail className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {resetBusy
+                        ? 'Sending reset email...'
+                        : 'Send Password Reset Email'}
+                    </span>
+                  </button>
+                )}
+              </form>
+            )}
 
             <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-start gap-3">
               <Shield className="w-5 h-5 text-[#00A884] shrink-0 mt-0.5" />
@@ -778,23 +1024,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <ChevronRight className="w-4 h-4 text-[#8696A0]" />
             </button>
 
-            <div className="pt-4 border-t border-black/10 dark:border-white/10">
-              <button
-                type="button"
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      'Are you sure you want to delete your MingleWaveChat account and all associated data? This action cannot be undone.'
-                    )
-                  ) {
-                    onDeleteAccount();
-                  }
-                }}
-                className="w-full px-4 py-3.5 rounded-2xl bg-red-500/10 text-red-600 dark:text-red-400 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer hover:bg-red-500/20 transition-colors"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>Delete Account</span>
-              </button>
+            <div className="pt-4 border-t border-black/10 dark:border-white/10 space-y-2.5">
+              {!confirmDeleteAccount ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteAccount(true)}
+                  className="w-full px-4 py-3.5 rounded-2xl bg-red-500/10 text-red-600 dark:text-red-400 text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer hover:bg-red-500/20 transition-colors"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>Delete Account</span>
+                </button>
+              ) : (
+                <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/30 space-y-3">
+                  <p className="text-xs font-medium text-red-700 dark:text-red-300">
+                    Kya aap apna MingleWaveChat account permanently delete karna chahte hain? Ye wapas nahi hoga.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteAccount(false)}
+                      className="flex-1 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onDeleteAccount}
+                      className="flex-1 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Yes, Delete
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

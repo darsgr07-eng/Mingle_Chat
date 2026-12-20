@@ -141,6 +141,26 @@ export function sanitizePhoneLookupKey(raw: string): string {
   return `ph_91${digits}`;
 }
 
+export function normalizeUsername(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 24);
+}
+
+export function isValidUsername(raw: string): boolean {
+  const cleaned = normalizeUsername(raw);
+  return /^[a-z0-9_]{3,24}$/.test(cleaned);
+}
+
+export function sanitizeUsernameLookupKey(raw: string): string {
+  const cleaned = normalizeUsername(raw);
+  if (!isValidUsername(cleaned)) return '';
+  return `un_${cleaned}`;
+}
+
 export function generateId(prefix = 'id'): string {
   const rand = Math.random().toString(36).slice(2, 10);
   return sanitizeId(`${prefix}_${Date.now()}_${rand}`);

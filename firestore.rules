@@ -67,7 +67,7 @@ service cloud.firestore {
         'profilePhotoVisibility', 'enterToSend', 'notificationsEnabled',
         'mediaAutoDownload', 'fontSize', 'onboarded', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
-        'uid', 'email', 'displayName', 'phone', 'about', 'photoURL',
+        'uid', 'email', 'displayName', 'username', 'phone', 'about', 'photoURL',
         'theme', 'wallpaper', 'readReceipts', 'lastSeenVisibility',
         'profilePhotoVisibility', 'enterToSend', 'notificationsEnabled',
         'mediaAutoDownload', 'fontSize', 'onboarded', 'createdAt', 'updatedAt'
@@ -75,6 +75,7 @@ service cloud.firestore {
       && isValidId(data.uid)
       && isStringBounded(data.email, 3, 200)
       && isStringBounded(data.displayName, 1, 80)
+      && (!('username' in data) || (isStringBounded(data.username, 0, 24) && data.username.matches('^[a-z0-9_]*$')))
       && isStringBounded(data.phone, 0, 30)
       && isStringBounded(data.about, 0, 140)
       && isStringBounded(data.photoURL, 0, 50000)
@@ -96,7 +97,7 @@ service cloud.firestore {
       return data.keys().hasAll([
         'uid', 'displayName', 'about', 'photoURL', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
-        'uid', 'displayName', 'about', 'photoURL', 'phone',
+        'uid', 'displayName', 'about', 'photoURL', 'username', 'phone',
         'isOnline', 'lastSeenMs', 'activityChatId', 'activityType', 'activityAtMs',
         'createdAt', 'updatedAt'
       ])
@@ -104,6 +105,7 @@ service cloud.firestore {
       && isStringBounded(data.displayName, 1, 80)
       && isStringBounded(data.about, 0, 140)
       && isStringBounded(data.photoURL, 0, 50000)
+      && (!('username' in data) || (isStringBounded(data.username, 0, 24) && data.username.matches('^[a-z0-9_]*$')))
       && (!('phone' in data) || isStringBounded(data.phone, 0, 30))
       && (!('isOnline' in data) || data.isOnline is bool)
       && (!('lastSeenMs' in data) || (data.lastSeenMs is number && data.lastSeenMs >= 0))
@@ -465,7 +467,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'phone', 'about', 'photoURL', 'theme', 'wallpaper',
+          'displayName', 'username', 'phone', 'about', 'photoURL', 'theme', 'wallpaper',
           'readReceipts', 'lastSeenVisibility', 'profilePhotoVisibility',
           'enterToSend', 'notificationsEnabled', 'mediaAutoDownload',
           'fontSize', 'onboarded', 'updatedAt'
@@ -521,7 +523,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'about', 'photoURL', 'phone',
+          'displayName', 'about', 'photoURL', 'username', 'phone',
           'isOnline', 'lastSeenMs', 'activityChatId', 'activityType', 'activityAtMs',
           'updatedAt'
         ]);

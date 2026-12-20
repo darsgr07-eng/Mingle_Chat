@@ -15,6 +15,7 @@ export interface UserAccount {
   uid: string;
   email: string;
   displayName: string;
+  username?: string;
   phone: string;
   about: string;
   photoURL: string;
@@ -239,6 +240,7 @@ export interface UserLookupProfile {
   displayName: string;
   about: string;
   photoURL: string;
+  username?: string;
   phone?: string;
   isOnline?: boolean;
   lastSeenMs?: number;

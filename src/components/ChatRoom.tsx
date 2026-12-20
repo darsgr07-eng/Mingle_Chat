@@ -9,6 +9,7 @@ import {
   Code2,
   Copy,
   Download,
+  ExternalLink,
   Eye,
   FileText,
   Globe,
@@ -21,6 +22,7 @@ import {
   Mic,
   MoreVertical,
   Music,
+  Package,
   Paperclip,
   Pause,
   Pencil,
@@ -78,6 +80,99 @@ import type {
 } from '../types/whatsapp';
 
 export type AssistantStudioMode = 'chat' | 'image' | 'audio' | 'website';
+
+const URL_MATCH_REGEX = /(https?:\/\/[^\s<>"')]+|www\.[^\s<>"')]+)/gi;
+const MAX_INLINE_FILE_BYTES = 140 * 1024; // ~140 KB raw fits safely under Firestore's 200k char mediaUrl limit
+
+function toSafeHttpUrl(raw: string): string | null {
+  const candidate = raw.toLowerCase().startsWith('www.') ? `https://${raw}` : raw;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function isApkDownloadUrl(href: string): boolean {
+  try {
+    const parsed = new URL(href);
+    return parsed.pathname.toLowerCase().endsWith('.apk');
+  } catch {
+    return false;
+  }
+}
+
+function getDownloadFileName(text: string, fallback = 'file'): string {
+  const cleaned = text.replace(/\s*\(\d+(\.\d+)?\s*(B|KB|MB)\)\s*$/i, '').trim();
+  return cleaned || fallback;
+}
+
+function getApkFileNameFromUrl(href: string): string {
+  try {
+    const seg = new URL(href).pathname.split('/').pop() || 'app.apk';
+    return decodeURIComponent(seg);
+  } catch {
+    return 'app.apk';
+  }
+}
+
+function extractApkUrls(text: string): string[] {
+  const found: string[] = [];
+  const matches = text.match(URL_MATCH_REGEX) || [];
+  for (const m of matches) {
+    const trimmed = m.replace(/[.,;:!?]+$/, '');
+    const href = toSafeHttpUrl(trimmed);
+    if (href && isApkDownloadUrl(href) && !found.includes(href)) {
+      found.push(href);
+    }
+  }
+  return found;
+}
+
+function renderMessageTextWithLinks(text: string): React.ReactNode {
+  const nodes: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let keyIdx = 0;
+  URL_MATCH_REGEX.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = URL_MATCH_REGEX.exec(text)) !== null) {
+    const start = match.index;
+    const rawMatched = match[0];
+    if (start > lastIndex) {
+      nodes.push(text.slice(lastIndex, start));
+    }
+    const stripped = rawMatched.replace(/[.,;:!?]+$/, '');
+    const trailing = rawMatched.slice(stripped.length);
+    const safeHref = toSafeHttpUrl(stripped);
+    if (safeHref) {
+      nodes.push(
+        <a
+          key={`lnk_${keyIdx++}`}
+          href={safeHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          className="text-[#027EB5] dark:text-[#53BDEB] underline underline-offset-2 break-all hover:opacity-80"
+        >
+          {stripped}
+        </a>
+      );
+      if (trailing) nodes.push(trailing);
+    } else {
+      nodes.push(rawMatched);
+    }
+    lastIndex = start + rawMatched.length;
+  }
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+  return nodes.length > 0 ? nodes : text;
+}
 
 interface ChatRoomProps {
   currentUser: UserAccount;
@@ -551,13 +646,43 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
     e.target.value = '';
     if (!file) return;
     setShowAttach(false);
+    setMicWarning(null);
     const sizeKb = Math.max(1, Math.round(file.size / 1024));
-    await onSendMessage({
-      type: 'document',
-      text: `${file.name} (${sizeKb} KB)`,
-      replyTo,
-    });
-    setReplyTo(null);
+    const sizeLabel =
+      file.size >= 1024 * 1024
+        ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
+        : `${sizeKb} KB`;
+
+    if (file.size > MAX_INLINE_FILE_BYTES) {
+      setMicWarning(
+        `"${file.name}" (${sizeLabel}) direct chat upload limit (140 KB) se bada hai. Ise Google Drive, GitHub Releases, ya MediaFire par upload karke link chat mein bhej dein — APK/file par tap karke direct download ho jayega.`
+      );
+      return;
+    }
+
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => reject(new Error('Could not read file'));
+        reader.readAsDataURL(file);
+      });
+      if (!dataUrl || dataUrl.length > 199000) {
+        setMicWarning(
+          `"${file.name}" bahut bada hai. Ise Google Drive ya GitHub Releases par upload karke link chat mein share karein.`
+        );
+        return;
+      }
+      await onSendMessage({
+        type: 'document',
+        text: `${file.name} (${sizeLabel})`,
+        mediaUrl: dataUrl,
+        replyTo,
+      });
+      setReplyTo(null);
+    } catch {
+      setMicWarning('File read nahi ho payi. Kripya dubara try karein ya link share karein.');
+    }
   };
 
   const handleShareLocation = async () => {
@@ -1550,12 +1675,60 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                         );
                       }
 
+                      const fileName = getDownloadFileName(msg.text, 'file');
+                      const isApkFile = fileName.toLowerCase().endsWith('.apk');
+                      const safeMediaHref =
+                        msg.mediaUrl &&
+                        (msg.mediaUrl.startsWith('data:') ||
+                          msg.mediaUrl.startsWith('http://') ||
+                          msg.mediaUrl.startsWith('https://'))
+                          ? msg.mediaUrl
+                          : '';
+                      const isHttpMedia =
+                        safeMediaHref.startsWith('http://') ||
+                        safeMediaHref.startsWith('https://');
+
                       return (
-                        <div className="flex items-center gap-2.5 p-2 rounded-xl bg-black/5 dark:bg-black/20 mb-1">
-                          <FileText className="w-6 h-6 text-[#00A884] shrink-0" />
-                          <span className="text-xs font-medium break-all">
-                            {msg.text}
-                          </span>
+                        <div className="flex items-center gap-2.5 p-2.5 rounded-xl bg-black/5 dark:bg-black/25 mb-1 min-w-[210px] max-w-xs">
+                          <div
+                            className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                              isApkFile
+                                ? 'bg-[#00A884] text-white'
+                                : 'bg-[#00A884]/15 text-[#00A884]'
+                            }`}
+                          >
+                            {isApkFile ? (
+                              <Package className="w-5 h-5" />
+                            ) : (
+                              <FileText className="w-5 h-5" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-semibold break-all text-[#111B21] dark:text-[#E9EDEF]">
+                              {msg.text}
+                            </div>
+                            <div className="text-[10.5px] text-[#667781] dark:text-[#AEBAC1] mt-0.5">
+                              {safeMediaHref
+                                ? isApkFile
+                                  ? 'Android APK · Ready to download'
+                                  : 'Tap to download file'
+                                : 'No file data — share link to download'}
+                            </div>
+                          </div>
+                          {safeMediaHref && (
+                            <a
+                              href={safeMediaHref}
+                              download={fileName}
+                              target={isHttpMedia ? '_blank' : undefined}
+                              rel={isHttpMedia ? 'noopener noreferrer' : undefined}
+                              onClick={(e) => e.stopPropagation()}
+                              onTouchStart={(e) => e.stopPropagation()}
+                              aria-label={`Download ${fileName}`}
+                              className="w-9 h-9 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white flex items-center justify-center shrink-0 cursor-pointer"
+                            >
+                              <Download className="w-4 h-4" />
+                            </a>
+                          )}
                         </div>
                       );
                     })()}
@@ -1570,14 +1743,48 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                     {msg.type !== 'audio' &&
                       msg.type !== 'document' &&
                       msg.type !== 'location' &&
-                      msg.text && (
-                        <p
-                          dir="auto"
-                          className={`${fontSizeClass} leading-snug whitespace-pre-wrap break-words pr-1`}
-                        >
-                          {msg.text}
-                        </p>
-                      )}
+                      msg.text && (() => {
+                        const apkUrls = extractApkUrls(msg.text);
+                        return (
+                          <div className="space-y-2">
+                            <p
+                              dir="auto"
+                              className={`${fontSizeClass} leading-snug whitespace-pre-wrap break-words pr-1`}
+                            >
+                              {renderMessageTextWithLinks(msg.text)}
+                            </p>
+                            {apkUrls.map((apkUrl) => {
+                              const apkName = getApkFileNameFromUrl(apkUrl);
+                              return (
+                                <a
+                                  key={apkUrl}
+                                  href={apkUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  download={apkName}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onTouchStart={(e) => e.stopPropagation()}
+                                  className="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#00A884]/12 hover:bg-[#00A884]/20 border border-[#00A884]/30 transition-colors cursor-pointer"
+                                >
+                                  <div className="w-9 h-9 rounded-lg bg-[#00A884] text-white flex items-center justify-center shrink-0">
+                                    <Package className="w-5 h-5" />
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                                      {apkName}
+                                    </div>
+                                    <div className="text-[10.5px] text-[#008069] dark:text-[#25D366] flex items-center gap-1">
+                                      <span>Download APK</span>
+                                      <ExternalLink className="w-3 h-3" />
+                                    </div>
+                                  </div>
+                                  <Download className="w-4 h-4 text-[#00A884] shrink-0" />
+                                </a>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
                   </>
                 )}
 
@@ -1795,6 +2002,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
       <input
         ref={docInputRef}
         type="file"
+        accept=".apk,application/vnd.android.package-archive,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.rar,.txt,.json,.csv,*/*"
         onChange={handleDocSelect}
         className="hidden"
       />

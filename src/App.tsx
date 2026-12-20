@@ -1,15 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
+  EmailAuthProvider,
   getRedirectResult,
   GoogleAuthProvider,
+  linkWithCredential,
   onAuthStateChanged,
+  reauthenticateWithCredential,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  updatePassword,
   updateProfile,
   type User as FirebaseUser,
 } from 'firebase/auth';
@@ -48,10 +52,13 @@ import {
   googleProvider,
   handleFirestoreError,
   isAdminEmail,
+  isValidUsername,
+  normalizeUsername,
   OperationType,
   sanitizeEmailLookupKey,
   sanitizeId,
   sanitizePhoneLookupKey,
+  sanitizeUsernameLookupKey,
 } from './lib/firebase';
 import firebaseConfig from '../firebase-applet-config.json';
 import { apiFetch, formatApiHttpError, getLocalAssistantReply } from './lib/api';
@@ -348,7 +355,13 @@ export default function App() {
   const syncUidLookup = useCallback(
     async (
       uid: string,
-      profile: { displayName: string; about: string; photoURL: string; phone?: string }
+      profile: {
+        displayName: string;
+        about: string;
+        photoURL: string;
+        phone?: string;
+        username?: string;
+      }
     ) => {
       const lookupKey = sanitizeId(`uid_${uid}`);
       if (!lookupKey) return;
@@ -360,6 +373,8 @@ export default function App() {
       const safePhoto = (profile.photoURL || '').slice(0, 50000);
       const safePhone =
         profile.phone !== undefined ? profile.phone.trim().slice(0, 30) : undefined;
+      const safeUsername =
+        profile.username !== undefined ? normalizeUsername(profile.username) : undefined;
       const existing = await getDoc(lookupRef);
       if (existing.exists()) {
         const updatePayload: Record<string, unknown> = {
@@ -371,6 +386,9 @@ export default function App() {
         if (safePhone !== undefined) {
           updatePayload.phone = safePhone;
         }
+        if (safeUsername !== undefined) {
+          updatePayload.username = safeUsername;
+        }
         await updateDoc(lookupRef, updatePayload);
       } else {
         await setDoc(lookupRef, {
@@ -379,6 +397,7 @@ export default function App() {
           about: safeAbout,
           photoURL: safePhoto,
           ...(safePhone !== undefined ? { phone: safePhone } : {}),
+          ...(safeUsername !== undefined ? { username: safeUsername } : {}),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -1359,10 +1378,87 @@ export default function App() {
     }
   };
 
+  const claimUsernameLookup = async (
+    uid: string,
+    newUsername: string,
+    oldUsername: string,
+    profile: { displayName: string; about: string; photoURL: string; phone?: string }
+  ) => {
+    const normalizedNew = normalizeUsername(newUsername);
+    const normalizedOld = normalizeUsername(oldUsername);
+
+    if (normalizedNew && !isValidUsername(normalizedNew)) {
+      throw new Error(
+        'Username 3 se 24 characters ka hona chahiye (sirf lowercase letters, numbers aur underscore).'
+      );
+    }
+
+    const newKey = normalizedNew ? sanitizeUsernameLookupKey(normalizedNew) : '';
+    const oldKey = normalizedOld ? sanitizeUsernameLookupKey(normalizedOld) : '';
+    const safePhone =
+      profile.phone !== undefined ? profile.phone.trim().slice(0, 30) : undefined;
+
+    if (newKey) {
+      const ref = doc(db, 'userLookup', newKey);
+      const existing = await getDoc(ref);
+      if (existing.exists()) {
+        const existingData = existing.data() as UserLookupProfile;
+        if (existingData.uid !== uid) {
+          throw new Error(
+            `@${normalizedNew} pehle se kisi aur account ka username hai. Koi aur username choose karein.`
+          );
+        }
+        await updateDoc(ref, {
+          displayName: profile.displayName.slice(0, 80),
+          about: profile.about.slice(0, 140),
+          photoURL: profile.photoURL.slice(0, 50000),
+          username: normalizedNew,
+          ...(safePhone !== undefined ? { phone: safePhone } : {}),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        try {
+          await setDoc(ref, {
+            uid,
+            displayName: profile.displayName.slice(0, 80),
+            about: profile.about.slice(0, 140),
+            photoURL: profile.photoURL.slice(0, 50000),
+            username: normalizedNew,
+            ...(safePhone !== undefined ? { phone: safePhone } : {}),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          throw new Error(
+            `@${normalizedNew} pehle se kisi aur account ka username hai. Koi aur username choose karein.`
+          );
+        }
+      }
+    }
+
+    if (oldKey && oldKey !== newKey) {
+      try {
+        const oldRef = doc(db, 'userLookup', oldKey);
+        const oldSnap = await getDoc(oldRef);
+        if (oldSnap.exists() && (oldSnap.data() as UserLookupProfile).uid === uid) {
+          await deleteDoc(oldRef);
+        }
+      } catch {
+        // Ignore cleanup failure on previous username lookup key
+      }
+    }
+  };
+
   const syncEmailLookup = async (
     uid: string,
     email: string,
-    profile: { displayName: string; about: string; photoURL: string; phone?: string }
+    profile: {
+      displayName: string;
+      about: string;
+      photoURL: string;
+      phone?: string;
+      username?: string;
+    }
   ) => {
     if (!email || email.endsWith('@mingle.local')) return;
     const lookupKey = sanitizeEmailLookupKey(email);
@@ -1370,12 +1466,15 @@ export default function App() {
     const lookupSnap = await getDoc(lookupRef);
     const safePhone =
       profile.phone !== undefined ? profile.phone.trim().slice(0, 30) : undefined;
+    const safeUsername =
+      profile.username !== undefined ? normalizeUsername(profile.username) : undefined;
     if (lookupSnap.exists()) {
       await updateDoc(lookupRef, {
         displayName: profile.displayName.slice(0, 80),
         about: profile.about.slice(0, 140),
         photoURL: profile.photoURL.slice(0, 50000),
         ...(safePhone !== undefined ? { phone: safePhone } : {}),
+        ...(safeUsername !== undefined ? { username: safeUsername } : {}),
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -1385,6 +1484,7 @@ export default function App() {
         about: profile.about.slice(0, 140),
         photoURL: profile.photoURL.slice(0, 50000),
         ...(safePhone !== undefined ? { phone: safePhone } : {}),
+        ...(safeUsername !== undefined ? { username: safeUsername } : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -1428,21 +1528,41 @@ export default function App() {
     const safeDisplayName =
       (updates.displayName ?? account.displayName).trim().slice(0, 80) ||
       'MingleWaveChat User';
+    const nextUsername =
+      updates.username !== undefined
+        ? normalizeUsername(updates.username)
+        : normalizeUsername(account.username || '');
+    if (updates.username !== undefined && nextUsername && !isValidUsername(nextUsername)) {
+      throw new Error(
+        'Username 3 se 24 characters ka hona chahiye (sirf a-z, 0-9 aur _).'
+      );
+    }
+
     const nextProfile = {
       displayName: safeDisplayName,
       about: (updates.about ?? account.about).trim().slice(0, 140),
       photoURL: (updates.photoURL ?? account.photoURL).slice(0, 50000),
       phone: (updates.phone ?? account.phone).trim().slice(0, 30),
+      username: nextUsername,
     };
     const sanitizedUpdates: Partial<UserAccount> = {
       ...updates,
       ...(updates.displayName !== undefined ? { displayName: safeDisplayName } : {}),
       ...(updates.about !== undefined ? { about: nextProfile.about } : {}),
       ...(updates.photoURL !== undefined ? { photoURL: nextProfile.photoURL } : {}),
+      ...(updates.username !== undefined ? { username: nextUsername } : {}),
     };
 
     if (updates.phone !== undefined) {
       await claimPhoneLookup(account.uid, updates.phone, account.phone, nextProfile);
+    }
+    if (updates.username !== undefined) {
+      await claimUsernameLookup(
+        account.uid,
+        nextUsername,
+        account.username || '',
+        nextProfile
+      );
     }
 
     try {
@@ -1454,7 +1574,8 @@ export default function App() {
         updates.displayName !== undefined ||
         updates.about !== undefined ||
         updates.photoURL !== undefined ||
-        updates.phone !== undefined
+        updates.phone !== undefined ||
+        updates.username !== undefined
       ) {
         await syncUidLookup(account.uid, nextProfile).catch(() => undefined);
         await syncEmailLookup(account.uid, account.email, nextProfile).catch(() => undefined);
@@ -1463,11 +1584,105 @@ export default function App() {
             () => undefined
           );
         }
+        if (updates.username === undefined && nextUsername) {
+          await claimUsernameLookup(account.uid, nextUsername, nextUsername, nextProfile).catch(
+            () => undefined
+          );
+        }
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `users/${account.uid}`);
     }
   };
+
+  const hasPasswordProvider = useMemo(
+    () =>
+      Boolean(
+        firebaseUser?.providerData?.some((p) => p.providerId === 'password')
+      ),
+    [firebaseUser]
+  );
+
+  const handleChangePassword = useCallback(
+    async ({
+      currentPassword,
+      newPassword,
+    }: {
+      currentPassword: string;
+      newPassword: string;
+    }) => {
+      if (!firebaseUser || !firebaseUser.email) {
+        throw new Error('Pehle account mein sign in karein.');
+      }
+      if (firebaseUser.email.endsWith('@mingle.local')) {
+        throw new Error(
+          'Is guest account par password set nahi hota. Kripya email ya Google se sign in karein.'
+        );
+      }
+      if (newPassword.length < 6) {
+        throw new Error('Naya password kam se kam 6 characters ka hona chahiye.');
+      }
+
+      const alreadyHasPassword = Boolean(
+        firebaseUser.providerData?.some((p) => p.providerId === 'password')
+      );
+
+      try {
+        if (alreadyHasPassword) {
+          if (!currentPassword) {
+            throw new Error('Apna current password enter karein.');
+          }
+          const cred = EmailAuthProvider.credential(
+            firebaseUser.email,
+            currentPassword
+          );
+          await reauthenticateWithCredential(firebaseUser, cred);
+          await updatePassword(firebaseUser, newPassword);
+        } else {
+          const cred = EmailAuthProvider.credential(
+            firebaseUser.email,
+            newPassword
+          );
+          await linkWithCredential(firebaseUser, cred);
+        }
+      } catch (err) {
+        const code = (err as { code?: string })?.code || '';
+        if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+          throw new Error('Current password galat hai. Dubara check karein.');
+        }
+        if (code === 'auth/weak-password') {
+          throw new Error('Password bahut weak hai. Kam se kam 6 characters use karein.');
+        }
+        if (code === 'auth/requires-recent-login') {
+          throw new Error(
+            'Security ke liye ek baar logout karke dubara login karein, ya neeche "Send Reset Link" dabayein.'
+          );
+        }
+        if (code === 'auth/too-many-requests') {
+          throw new Error('Bahut zyada tries ho gaye. Thodi der baad try karein.');
+        }
+        if (code === 'auth/provider-already-linked') {
+          throw new Error(
+            'Is account par password pehle se set hai. Page refresh karke "Change Password" use karein.'
+          );
+        }
+        throw err instanceof Error
+          ? err
+          : new Error('Password update nahi ho paya. Dubara try karein.');
+      }
+    },
+    [firebaseUser]
+  );
+
+  const handleSendPasswordReset = useCallback(async () => {
+    if (!firebaseUser || !firebaseUser.email) {
+      throw new Error('Pehle account mein sign in karein.');
+    }
+    if (firebaseUser.email.endsWith('@mingle.local')) {
+      throw new Error('Guest account par reset email nahi ja sakti.');
+    }
+    await sendPasswordResetEmail(auth, firebaseUser.email);
+  }, [firebaseUser]);
 
   // Subscribe to peer profile metadata so direct chats, calls, and statuses always show the right person's photo
   const allPeerIdsKey = useMemo(() => {
@@ -2784,9 +2999,14 @@ export default function App() {
 
   const handleLookupUser = useCallback(
     async (lookupKey: string): Promise<UserLookupProfile | null> => {
-      if (!lookupKey) return null;
+      const trimmed = (lookupKey || '').trim();
+      if (!trimmed) return null;
+      const resolvedKey = trimmed.startsWith('@')
+        ? sanitizeUsernameLookupKey(trimmed)
+        : trimmed;
+      if (!resolvedKey) return null;
       try {
-        const snap = await getDoc(doc(db, 'userLookup', lookupKey));
+        const snap = await getDoc(doc(db, 'userLookup', resolvedKey));
         return snap.exists() ? (snap.data() as UserLookupProfile) : null;
       } catch (err) {
         throw new Error(err instanceof Error ? err.message : 'Lookup failed.');
@@ -4194,6 +4414,9 @@ export default function App() {
               if (activeTab === 'settings') setActiveTab('chats');
             }}
             onUpdateAccount={handleUpdateAccount}
+            hasPasswordProvider={hasPasswordProvider}
+            onChangePassword={handleChangePassword}
+            onSendPasswordReset={handleSendPasswordReset}
             onSubmitBugReport={handleSubmitBugReport}
             onUpdateBugStatus={handleUpdateBugStatus}
             onGetIdToken={async () => (firebaseUser ? firebaseUser.getIdToken() : '')}
@@ -4224,6 +4447,12 @@ export default function App() {
                   const pKey = sanitizePhoneLookupKey(account.phone);
                   if (pKey) {
                     await deleteDoc(doc(db, 'userLookup', pKey)).catch(() => undefined);
+                  }
+                }
+                if (account.username) {
+                  const unKey = sanitizeUsernameLookupKey(account.username);
+                  if (unKey) {
+                    await deleteDoc(doc(db, 'userLookup', unKey)).catch(() => undefined);
                   }
                 }
                 if (account.email && !account.email.endsWith('@mingle.local')) {

@@ -15,8 +15,11 @@ import { Avatar } from './Avatar';
 import {
   extractIndianTenDigits,
   isValidIndianTenDigits,
+  isValidUsername,
+  normalizeUsername,
   sanitizeEmailLookupKey,
   sanitizePhoneLookupKey,
+  sanitizeUsernameLookupKey,
 } from '../lib/firebase';
 import { compressImageToDataUrl } from '../lib/seedData';
 import type { UserAccount, UserLookupProfile } from '../types/whatsapp';
@@ -44,9 +47,10 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
   onCreateGroup,
 }) => {
   const [mode, setMode] = useState<'direct' | 'group'>(initialMode);
-  const [searchBy, setSearchBy] = useState<'phone' | 'email'>('phone');
+  const [searchBy, setSearchBy] = useState<'phone' | 'email' | 'username'>('phone');
   const [phoneDigits, setPhoneDigits] = useState('');
   const [emailInput, setEmailInput] = useState('');
+  const [usernameInput, setUsernameInput] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
   const [foundUser, setFoundUser] = useState<UserLookupProfile | null>(null);
@@ -71,6 +75,13 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
         return;
       }
       key = sanitizePhoneLookupKey(phoneDigits);
+    } else if (searchBy === 'username') {
+      const clean = normalizeUsername(usernameInput);
+      if (!isValidUsername(clean)) {
+        setSearchError('Enter a valid @username (3-24 chars: a-z, 0-9, _).');
+        return;
+      }
+      key = sanitizeUsernameLookupKey(clean);
     } else {
       const email = emailInput.trim().toLowerCase();
       if (!email || !email.includes('@')) {
@@ -88,6 +99,8 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
         setSearchError(
           searchBy === 'phone'
             ? `No MingleWaveChat user found with +91 ${phoneDigits}.`
+            : searchBy === 'username'
+            ? `No MingleWaveChat user found with @${normalizeUsername(usernameInput)}.`
             : `No MingleWaveChat user found with ${emailInput.trim()}.`
         );
       } else {
@@ -134,6 +147,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
     setFoundUser(null);
     setPhoneDigits('');
     setEmailInput('');
+    setUsernameInput('');
     setHasSearched(false);
     setSearchError('');
   };
@@ -308,8 +322,8 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
                 {mode === 'direct'
-                  ? 'Find user by Phone or Email'
-                  : 'Add members by Phone or Email'}
+                  ? 'Find user by Phone, @Username or Email'
+                  : 'Add members by Phone, @Username or Email'}
               </span>
               <div className="flex items-center gap-1 bg-[#F0F2F5] dark:bg-[#2A3942] p-0.5 rounded-full">
                 <button
@@ -328,6 +342,22 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
                 >
                   <Phone className="w-3 h-3" />
                   <span>+91</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchBy('username');
+                    setSearchError('');
+                    setFoundUser(null);
+                    setHasSearched(false);
+                  }}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-0.5 cursor-pointer ${
+                    searchBy === 'username'
+                      ? 'bg-[#00A884] text-white'
+                      : 'text-[#54656F] dark:text-[#AEBAC1]'
+                  }`}
+                >
+                  <span>@</span>
                 </button>
                 <button
                   type="button"
@@ -366,6 +396,23 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
                     }}
                     placeholder="10-digit mobile number"
                     className="w-full bg-transparent text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none tabular-nums"
+                  />
+                </div>
+              ) : searchBy === 'username' ? (
+                <div className="flex-1 flex items-center gap-1 bg-[#F0F2F5] dark:bg-[#2A3942] rounded-xl px-3 py-2.5 focus-within:ring-2 focus-within:ring-[#00A884]">
+                  <span className="text-sm font-semibold text-[#008069] dark:text-[#00A884] shrink-0">
+                    @
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={24}
+                    value={usernameInput}
+                    onChange={(e) => {
+                      setSearchError('');
+                      setUsernameInput(normalizeUsername(e.target.value));
+                    }}
+                    placeholder="rahul_123"
+                    className="w-full bg-transparent text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none"
                   />
                 </div>
               ) : (

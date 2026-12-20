@@ -107,6 +107,49 @@ export function getLocalAssistantReply(
     return `${mathCandidate} = ${formatted}`;
   }
 
+  // Percentage helper: "18% of 1200" or "20% on 500"
+  const pctMatch = text.match(/(\d+(?:\.\d+)?)\s*%\s*(?:of|on|ka)\s*(\d+(?:\.\d+)?)/i);
+  if (pctMatch) {
+    const pct = Number(pctMatch[1]);
+    const total = Number(pctMatch[2]);
+    const part = (pct / 100) * total;
+    return `${pct}% of ${total} = ${Number(part.toFixed(4))}\nTotal (+${pct}%): ${Number((total + part).toFixed(4))} | Discount (-${pct}%): ${Number((total - part).toFixed(4))}`;
+  }
+
+  // Quick unit converter: km<->miles, kg<->lbs, c<->f
+  const unitMatch = text.match(/(\d+(?:\.\d+)?)\s*(km|miles?|mi|kg|lbs?|lb|c|°c|f|°f)\s+(?:to|in|mein)\s+(km|miles?|mi|kg|lbs?|lb|c|°c|f|°f)/i);
+  if (unitMatch) {
+    const val = Number(unitMatch[1]);
+    const from = unitMatch[2].toLowerCase().replace('°', '');
+    const to = unitMatch[3].toLowerCase().replace('°', '');
+    if (from === 'km' && /^mi/.test(to)) return `${val} km = ${(val * 0.621371).toFixed(3)} miles`;
+    if (/^mi/.test(from) && to === 'km') return `${val} miles = ${(val * 1.60934).toFixed(3)} km`;
+    if (from === 'kg' && /^lb/.test(to)) return `${val} kg = ${(val * 2.20462).toFixed(3)} lbs`;
+    if (/^lb/.test(from) && to === 'kg') return `${val} lbs = ${(val * 0.453592).toFixed(3)} kg`;
+    if (from === 'c' && to === 'f') return `${val}°C = ${((val * 9) / 5 + 32).toFixed(2)}°F`;
+    if (from === 'f' && to === 'c') return `${val}°F = ${(((val - 32) * 5) / 9).toFixed(2)}°C`;
+  }
+
+  // Secure random password generator using crypto.getRandomValues
+  if (/\b(password|passcode)\b/.test(q) && /\b(generate|banao|create|new|naya|random|strong)\b/.test(q)) {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*';
+    const arr = new Uint32Array(12);
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      crypto.getRandomValues(arr);
+    } else {
+      for (let i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 100000);
+    }
+    const pwd = Array.from(arr, (n) => chars[n % chars.length]).join('');
+    return `Strong 12-character password:\n${pwd}`;
+  }
+
+  if (/\b(toss|coin flip|flip coin|sikka)\b/.test(q)) {
+    return `Coin toss result: ${Math.random() < 0.5 ? 'Heads' : 'Tails'}`;
+  }
+  if (/\b(dice|roll dice|ludo)\b/.test(q)) {
+    return `Dice roll: ${Math.floor(Math.random() * 6) + 1}`;
+  }
+
   if (/\b(time|samay|waqt|kitne baje)\b/.test(q)) {
     return `Abhi ka time: ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
   }
@@ -116,10 +159,13 @@ export function getLocalAssistantReply(
 
   if (/^(hi|hii+|hello|hey|salaam|salam|assalam|namaste|bolo|kya hal|kaise ho)\b/.test(q)) {
     const namePart = userName ? ` ${userName}` : '';
-    return `Salam${namePart}! Main yahin hoon. Is static link par full AI server available nahi hota, lekin main date/time, math calculations, aur MingleWaveChat help abhi yahin de sakta hoon.`;
+    return `Salam${namePart}! Built-in helper ready hai. Yahan aap date/time, math, percentage (18% of 1200), unit convert (10 km to miles), password banao, coin toss, dice roll aur app guide pooch sakte hain.`;
   }
 
-  if (/\b(group|community|communities|admin|settings|lock|archive|delete|status|call)\b/.test(q)) {
+  if (/\b(group|community|communities|admin|settings|lock|archive|delete|status|call|export|draft)\b/.test(q)) {
+    if (q.includes('export')) {
+      return 'Chat kholkar upar 3-dot menu dabayein aur "Export chat (.txt)" select karein — puri chat file save ho jayegi.';
+    }
     if (q.includes('lock') || q.includes('archive') || q.includes('delete')) {
       return 'Chat list mein kisi bhi chat ko long-press karein, phir multiple chats select karke ek saath Cancel, Delete, Archive/Unarchive ya Lock/Unlock (4-digit PIN ke saath) kar sakte hain.';
     }

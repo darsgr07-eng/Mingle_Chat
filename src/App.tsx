@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   sendEmailVerification,
@@ -41,6 +42,7 @@ import {
 import {
   auth,
   db,
+  formatFirebaseAuthError,
   generateId,
   githubProvider,
   googleProvider,
@@ -284,6 +286,30 @@ export default function App() {
       window.history.replaceState({}, document.title, cleanUrl);
     }
   }, [pendingQrLogin]);
+
+  // Complete or surface errors from signInWithRedirect (mobile browsers / popup fallback)
+  useEffect(() => {
+    let active = true;
+    getRedirectResult(auth)
+      .then((result) => {
+        if (!active || !result?.user) return;
+        setPendingQrLogin(null);
+        setLoginError(null);
+        setSettingsSection(null);
+        setActiveTab('chats');
+      })
+      .catch((err) => {
+        if (!active) return;
+        const code = (err as { code?: string })?.code || '';
+        if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+          return;
+        }
+        setLoginError(formatFirebaseAuthError(err, 'Sign-in'));
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Sync Tailwind dark mode on <html>
   useEffect(() => {
@@ -875,13 +901,19 @@ export default function App() {
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         return;
       }
+      if (
+        code === 'auth/unauthorized-domain' ||
+        code === 'auth/operation-not-allowed' ||
+        code === 'auth/network-request-failed'
+      ) {
+        setLoginError(formatFirebaseAuthError(err, 'Google Login'));
+        return;
+      }
       try {
         await signInWithRedirect(auth, googleProvider);
         return;
       } catch (redirectErr) {
-        setLoginError(
-          redirectErr instanceof Error ? redirectErr.message : (err instanceof Error ? err.message : 'Unable to sign in with Google.')
-        );
+        setLoginError(formatFirebaseAuthError(redirectErr || err, 'Google Login'));
       }
     } finally {
       setLoginLoading(false);
@@ -899,22 +931,20 @@ export default function App() {
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         return;
       }
-      if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
-        setLoginError(
-          `GitHub Login is not enabled in Firebase Console yet. Enable GitHub under Authentication → Sign-in method for project ${firebaseConfig.projectId}.`
-        );
-      } else if (code === 'auth/account-exists-with-different-credential') {
-        setLoginError(
-          'An account already exists with this email using Google. Please sign in with Google.'
-        );
+      if (
+        code === 'auth/operation-not-allowed' ||
+        code === 'auth/configuration-not-found' ||
+        code === 'auth/account-exists-with-different-credential' ||
+        code === 'auth/unauthorized-domain' ||
+        code === 'auth/network-request-failed'
+      ) {
+        setLoginError(formatFirebaseAuthError(err, 'GitHub Login'));
       } else {
         try {
           await signInWithRedirect(auth, githubProvider);
           return;
         } catch (redirectErr) {
-          setLoginError(
-            redirectErr instanceof Error ? redirectErr.message : (err instanceof Error ? err.message : 'Unable to sign in with GitHub.')
-          );
+          setLoginError(formatFirebaseAuthError(redirectErr || err, 'GitHub Login'));
         }
       }
     } finally {
@@ -926,25 +956,57 @@ export default function App() {
     setLoginLoading(true);
     setLoginError(null);
     try {
-      if (firebaseUser && firebaseUser.email === payload.email) {
+      const targetEmail = (payload.email || '').trim().toLowerCase();
+      if (firebaseUser && (firebaseUser.email || '').trim().toLowerCase() === targetEmail) {
         setPendingQrLogin(null);
         setSettingsSection(null);
         setActiveTab('chats');
         return;
       }
+
       const qrProvider = new GoogleAuthProvider();
-      qrProvider.setCustomParameters({
-        login_hint: payload.email,
-        prompt: 'select_account',
-      });
-      await signInWithPopup(auth, qrProvider);
+      const params: Record<string, string> = { prompt: 'select_account' };
+      if (targetEmail && /^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(targetEmail)) {
+        params.login_hint = targetEmail;
+      }
+      qrProvider.setCustomParameters(params);
+
+      try {
+        await signInWithPopup(auth, qrProvider);
+      } catch (firstErr) {
+        const firstCode = (firstErr as { code?: string })?.code || '';
+        if (
+          firstCode === 'auth/popup-closed-by-user' ||
+          firstCode === 'auth/cancelled-popup-request'
+        ) {
+          return;
+        }
+        if (
+          firstCode === 'auth/unauthorized-domain' ||
+          firstCode === 'auth/network-request-failed' ||
+          firstCode === 'auth/operation-not-allowed'
+        ) {
+          throw firstErr;
+        }
+        if (firstCode === 'auth/popup-blocked') {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        }
+        // Retry once without login_hint if OAuth popup hit internal-error
+        await signInWithPopup(auth, googleProvider);
+      }
+
       setPendingQrLogin(null);
       setSettingsSection(null);
       setActiveTab('chats');
     } catch (err) {
-      setLoginError(
-        err instanceof Error ? err.message : 'Unable to complete QR login.'
-      );
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
+      const friendly = formatFirebaseAuthError(err, 'QR Login');
+      setLoginError(friendly);
+      throw new Error(friendly);
     } finally {
       setLoginLoading(false);
     }

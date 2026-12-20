@@ -16,6 +16,33 @@ export function isAdminEmail(email?: string | null): boolean {
   return (email || '').trim().toLowerCase() === ADMIN_SUPPORT_EMAIL;
 }
 
+export function formatFirebaseAuthError(err: unknown, providerLabel = 'Sign-in'): string {
+  const code = (err as { code?: string })?.code || '';
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  if (code === 'auth/unauthorized-domain') {
+    return `Domain "${host}" Firebase Authorized Domains mein add nahi hai. Firebase Console -> Authentication -> Settings -> Authorized domains mein "${host}" add karein (project: ${firebaseConfig.projectId}).`;
+  }
+  if (code === 'auth/internal-error') {
+    return `${providerLabel} fail hua (auth/internal-error). Kripya "Continue with Google" ya Email Login try karein — aur agar GitHub Pages par hain to "${host}" ko Firebase Authorized domains mein zaroor add karein.`;
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'Browser ne login popup block kar diya. Popups allow karein ya phir se try karein.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Internet connection check karein aur dubara try karein.';
+  }
+  if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
+    return `${providerLabel} Firebase Console mein enable nahi hai (project: ${firebaseConfig.projectId}).`;
+  }
+  if (code === 'auth/account-exists-with-different-credential') {
+    return 'Is email se pehle se doosra login method (jaise Google ya Email) bana hua hai. Usi se login karein.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Bahut zyada tries ho gaye. Thodi der ruk kar dubara try karein.';
+  }
+  return err instanceof Error ? err.message : `Unable to complete ${providerLabel}.`;
+}
+
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',

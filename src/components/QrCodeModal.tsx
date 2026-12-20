@@ -3,12 +3,15 @@ import QRCode from 'qrcode';
 import jsQR from 'jsqr';
 import {
   Camera,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   ImageUp,
   QrCode,
   RefreshCw,
   ScanLine,
+  SwitchCamera,
   X,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
@@ -31,9 +34,11 @@ export function encodeMingleQrUrl(payload: MingleQrPayload): string {
     bin += String.fromCharCode(b);
   });
   const b64 = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://minglewavechat.com';
-  return `${origin}/?mingleQr=${encodeURIComponent(b64)}`;
+  const baseUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}`
+      : 'https://minglewavechat.com/';
+  return `${baseUrl}?mingleQr=${encodeURIComponent(b64)}`;
 }
 
 export function parseMingleQrPayload(raw: string): MingleQrPayload | null {
@@ -128,6 +133,8 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
   const [scanError, setScanError] = useState<string | null>(null);
   const [scannedResult, setScannedResult] = useState<MingleQrPayload | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
+  const [copiedEmail, setCopiedEmail] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -182,16 +189,11 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
       setScanError(null);
       setScannedResult(parsed);
       stopCamera();
-      if (mode === 'login') {
-        setLoggingIn(true);
-        try {
-          await onQrLogin(parsed);
-        } finally {
-          setLoggingIn(false);
-        }
-      }
+      // Do NOT auto-call signInWithPopup from camera rAF callback — browsers block
+      // non-gesture popups and Firebase throws auth/internal-error or auth/popup-blocked.
+      // User taps "Log in with this QR Code" below for a direct gesture.
     },
-    [mode, onQrLogin, stopCamera]
+    [stopCamera]
   );
 
   // Start camera scanner when on "scan" tab
@@ -212,7 +214,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
       }
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
+          video: { facingMode: { ideal: facingMode } },
           audio: false,
         });
         if (cancelled) {
@@ -263,7 +265,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
       cancelled = true;
       stopCamera();
     };
-  }, [tab, scannedResult, handleDecodedString, stopCamera]);
+  }, [tab, scannedResult, facingMode, handleDecodedString, stopCamera]);
 
   const handleUploadQrImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -423,17 +425,43 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                     <div className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
                       {scannedResult.displayName}
                     </div>
-                    <div className="text-xs text-[#667781] dark:text-[#8696A0]">
-                      {scannedResult.email}
+                    <div className="flex items-center justify-center gap-2 text-xs text-[#667781] dark:text-[#8696A0]">
+                      <span className="truncate max-w-[210px]">{scannedResult.email}</span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(scannedResult.email);
+                            setCopiedEmail(true);
+                            window.setTimeout(() => setCopiedEmail(false), 1600);
+                          } catch {
+                            // Ignore clipboard error
+                          }
+                        }}
+                        className="p-1 rounded-md hover:bg-black/10 dark:hover:bg-white/10 text-[#008069] dark:text-[#00A884] cursor-pointer shrink-0"
+                        aria-label="Copy email"
+                      >
+                        {copiedEmail ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
                     </div>
                   </div>
+                  {scanError && (
+                    <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-[11px] text-red-600 dark:text-red-400 leading-relaxed text-left">
+                      {scanError}
+                    </div>
+                  )}
                   <button
                     type="button"
                     disabled={loggingIn}
                     onClick={async () => {
+                      setScanError(null);
                       setLoggingIn(true);
                       try {
                         await onQrLogin(scannedResult);
+                      } catch (err) {
+                        setScanError(
+                          err instanceof Error ? err.message : 'Unable to complete QR login.'
+                        );
                       } finally {
                         setLoggingIn(false);
                       }
@@ -444,7 +472,10 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setScannedResult(null)}
+                    onClick={() => {
+                      setScanError(null);
+                      setScannedResult(null);
+                    }}
                     className="text-xs text-[#008069] dark:text-[#00A884] font-medium hover:underline cursor-pointer"
                   >
                     Scan another QR code
@@ -461,7 +492,20 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                     />
                     <canvas ref={canvasRef} className="hidden" />
                     {cameraActive ? (
-                      <div className="absolute inset-8 rounded-2xl border-2 border-[#25D366] pointer-events-none shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
+                      <>
+                        <div className="absolute inset-8 rounded-2xl border-2 border-[#25D366] pointer-events-none shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))
+                          }
+                          className="absolute bottom-3 right-3 min-w-[40px] min-h-[40px] rounded-full bg-black/55 hover:bg-black/75 text-white flex items-center justify-center cursor-pointer backdrop-blur-xs"
+                          aria-label="Switch camera"
+                          title="Switch front/back camera"
+                        >
+                          <SwitchCamera className="w-4 h-4" />
+                        </button>
+                      </>
                     ) : (
                       <div className="p-5 text-center space-y-2">
                         <Camera className="w-9 h-9 text-white/60 mx-auto" />

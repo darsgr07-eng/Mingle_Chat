@@ -802,8 +802,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           mode="login"
           initialTab="scan"
           onQrLogin={async (payload) => {
-            setShowQrScanner(false);
             await onQrLogin(payload);
+            setShowQrScanner(false);
           }}
           onClose={() => setShowQrScanner(false)}
         />

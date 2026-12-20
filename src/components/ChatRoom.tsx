@@ -5,6 +5,7 @@ import {
   Camera,
   Check,
   CheckCheck,
+  ChevronDown,
   Code2,
   Copy,
   Download,
@@ -175,6 +176,8 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   const [previewSite, setPreviewSite] = useState<{ title: string; html: string } | null>(null);
 
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesScrollRef = useRef<HTMLDivElement | null>(null);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<number | null>(null);
@@ -265,7 +268,58 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
     setEditingMsg(null);
     setReplyTo(null);
     setActiveMsgId(null);
+    setShowScrollBottom(false);
+    try {
+      const savedDraft = window.localStorage.getItem(`mw_draft_${chat.chatId}`) || '';
+      setText(savedDraft);
+    } catch {
+      setText('');
+    }
   }, [chat.chatId]);
+
+  useEffect(() => {
+    if (editingMsg) return;
+    try {
+      const key = `mw_draft_${chat.chatId}`;
+      if (text.trim()) {
+        window.localStorage.setItem(key, text);
+      } else {
+        window.localStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [chat.chatId, text, editingMsg]);
+
+  const handleExportChatTxt = () => {
+    const lines = [
+      `MingleWaveChat - ${resolvedChatTitle}`,
+      `Exported: ${new Date().toLocaleString()}`,
+      '----------------------------------------',
+      '',
+    ];
+    for (const m of visibleMessages) {
+      if (m.isDeletedForEveryone) continue;
+      const who = m.senderId === currentUser.uid ? 'You' : m.senderName || 'Member';
+      const ts = new Date(m.createdAtMs).toLocaleString();
+      const body =
+        m.type === 'text'
+          ? m.text
+          : m.text
+            ? `[${m.type.toUpperCase()}] ${m.text}`
+            : `[${m.type.toUpperCase()}]`;
+      lines.push(`[${ts}] ${who}: ${body}`);
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${resolvedChatTitle.replace(/[^a-z0-9_-]/gi, '_').slice(0, 40) || 'chat'}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   const visibleMessages = useMemo(() => {
     const filtered = messages.filter(
@@ -825,6 +879,17 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                   type="button"
                   onClick={() => {
                     setShowMenu(false);
+                    handleExportChatTxt();
+                  }}
+                  className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer"
+                >
+                  <Download className="w-4 h-4 text-[#54656F] dark:text-[#8696A0]" />
+                  <span>Export chat (.txt)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMenu(false);
                     onClearChat();
                   }}
                   className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer"
@@ -942,6 +1007,12 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
 
       {/* Messages Canvas */}
       <div
+        ref={messagesScrollRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+          setShowScrollBottom(distFromBottom > 180);
+        }}
         style={wallpaperStyle}
         className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 md:px-10 py-4 space-y-2.5 relative overscroll-contain"
         onClick={() => setActiveMsgId(null)}
@@ -1510,6 +1581,18 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         )}
         <div ref={scrollEndRef} />
       </div>
+
+      {/* Floating Scroll-to-Bottom Button */}
+      {showScrollBottom && (
+        <button
+          type="button"
+          onClick={() => scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' })}
+          className="absolute right-4 bottom-24 z-20 w-10 h-10 rounded-full bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/15 shadow-lg text-[#54656F] dark:text-[#E9EDEF] flex items-center justify-center hover:bg-[#F0F2F5] dark:hover:bg-[#2A3942] cursor-pointer transition-transform active:scale-95"
+          aria-label="Scroll to latest message"
+        >
+          <ChevronDown className="w-5 h-5" />
+        </button>
+      )}
 
       {/* Hidden File Inputs */}
       <input

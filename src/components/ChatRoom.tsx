@@ -2,19 +2,26 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Ban,
+  BarChart2,
+  Calendar,
   Camera,
   Check,
   CheckCheck,
   ChevronDown,
+  Clock,
   Code2,
   Copy,
+  Crown,
   Download,
   ExternalLink,
   Eye,
   FileText,
+  Flag,
+  Forward,
   Globe,
   Image as ImageIcon,
   Info,
+  Languages,
   Loader2,
   Lock,
   MapPin,
@@ -27,6 +34,7 @@ import {
   Pause,
   Pencil,
   Phone,
+  Pin,
   Play,
   Reply,
   Search,
@@ -37,6 +45,7 @@ import {
   Star,
   Timer,
   Trash2,
+  UserPlus,
   Video,
   Volume2,
   VolumeX,
@@ -70,6 +79,21 @@ import {
   saveStudioAudio,
 } from '../lib/audioStudio';
 import { apiFetch } from '../lib/api';
+import {
+  BUILTIN_GIFS,
+  BUILTIN_STICKERS,
+  decodeContactCard,
+  decodeEventMessage,
+  decodePollMessage,
+  encodeContactCard,
+  encodeEventMessage,
+  encodePollMessage,
+  generateCustomStickerDataUrl,
+  isViewOnceText,
+  stripViewOncePrefix,
+  VIEW_ONCE_PREFIX,
+  type MingleFeatureState,
+} from '../lib/features';
 import type {
   CallType,
   ChatMessage,
@@ -133,6 +157,56 @@ function extractApkUrls(text: string): string[] {
   return found;
 }
 
+function renderInlineFormatting(text: string, keyPrefix: string): React.ReactNode[] {
+  const tokenRegex = /(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~|`[^`\n]+`)/g;
+  const parts: React.ReactNode[] = [];
+  let lastIdx = 0;
+  let k = 0;
+  let match: RegExpExecArray | null;
+  while ((match = tokenRegex.exec(text)) !== null) {
+    if (match.index > lastIdx) {
+      parts.push(text.slice(lastIdx, match.index));
+    }
+    const token = match[0];
+    const inner = token.slice(1, -1);
+    if (token.startsWith('*') && token.endsWith('*')) {
+      parts.push(
+        <strong key={`${keyPrefix}_b${k++}`} className="font-bold">
+          {inner}
+        </strong>
+      );
+    } else if (token.startsWith('_') && token.endsWith('_')) {
+      parts.push(
+        <em key={`${keyPrefix}_i${k++}`} className="italic">
+          {inner}
+        </em>
+      );
+    } else if (token.startsWith('~') && token.endsWith('~')) {
+      parts.push(
+        <span key={`${keyPrefix}_s${k++}`} className="line-through opacity-80">
+          {inner}
+        </span>
+      );
+    } else if (token.startsWith('`') && token.endsWith('`')) {
+      parts.push(
+        <code
+          key={`${keyPrefix}_c${k++}`}
+          className="px-1 py-0.5 rounded bg-black/10 dark:bg-white/10 font-mono text-[0.9em]"
+        >
+          {inner}
+        </code>
+      );
+    } else {
+      parts.push(token);
+    }
+    lastIdx = match.index + token.length;
+  }
+  if (lastIdx < text.length) {
+    parts.push(text.slice(lastIdx));
+  }
+  return parts;
+}
+
 function renderMessageTextWithLinks(text: string): React.ReactNode {
   const nodes: React.ReactNode[] = [];
   let lastIndex = 0;
@@ -143,7 +217,7 @@ function renderMessageTextWithLinks(text: string): React.ReactNode {
     const start = match.index;
     const rawMatched = match[0];
     if (start > lastIndex) {
-      nodes.push(text.slice(lastIndex, start));
+      nodes.push(...renderInlineFormatting(text.slice(lastIndex, start), `seg_${keyIdx++}`));
     }
     const stripped = rawMatched.replace(/[.,;:!?]+$/, '');
     const trailing = rawMatched.slice(stripped.length);
@@ -169,7 +243,7 @@ function renderMessageTextWithLinks(text: string): React.ReactNode {
     lastIndex = start + rawMatched.length;
   }
   if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
+    nodes.push(...renderInlineFormatting(text.slice(lastIndex), `seg_${keyIdx++}`));
   }
   return nodes.length > 0 ? nodes : text;
 }
@@ -211,6 +285,13 @@ interface ChatRoomProps {
   onDeleteChat: () => Promise<void>;
   onLeaveChat: () => Promise<void>;
   onViewImage: (url: string, caption?: string) => void;
+  features?: MingleFeatureState;
+  onUpdateFeatures?: (updater: (prev: MingleFeatureState) => MingleFeatureState) => void;
+  allChats?: ChatThread[];
+  onForwardMessage?: (targetChatId: string, msg: ChatMessage) => Promise<void>;
+  onScheduleMessage?: (text: string, scheduledForMs: number) => void;
+  onOpenPremium?: () => void;
+  onReportUser?: (targetLabel: string) => void;
 }
 
 export const ChatRoom: React.FC<ChatRoomProps> = ({
@@ -242,6 +323,13 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   onDeleteChat,
   onLeaveChat,
   onViewImage,
+  features,
+  onUpdateFeatures,
+  allChats = [],
+  onForwardMessage,
+  onScheduleMessage,
+  onOpenPremium,
+  onReportUser,
 }) => {
   const isAssistantChat = chat.participantIds.includes(MINGLE_ASSISTANT_ID);
   const isDirectChat = chat.type === 'direct' && !isAssistantChat;
@@ -284,6 +372,44 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   const [expandedCodeIds, setExpandedCodeIds] = useState<Record<string, boolean>>({});
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [previewSite, setPreviewSite] = useState<{ title: string; html: string } | null>(null);
+
+  // Rich messaging state (Stickers, GIFs, View Once, Polls, Events, Contacts, Translate, Transcribe, Forward, Schedule)
+  const [drawerTab, setDrawerTab] = useState<'emojis' | 'stickers' | 'create' | 'gifs'>('emojis');
+  const [stickerEmoji, setStickerEmoji] = useState('🔥');
+  const [stickerLabel, setStickerLabel] = useState('Awesome!');
+  const [stickerBg, setStickerBg] = useState('#00A884');
+  const [sendAsViewOnce, setSendAsViewOnce] = useState(false);
+  const [translatedByMsgId, setTranslatedByMsgId] = useState<Record<string, { lang: string; text: string }>>({});
+  const [translatingMsgId, setTranslatingMsgId] = useState<string | null>(null);
+  const [transcriptByMsgId, setTranscriptByMsgId] = useState<Record<string, string>>({});
+  const [transcribingMsgId, setTranscribingMsgId] = useState<string | null>(null);
+  const [forwardMsg, setForwardMsg] = useState<ChatMessage | null>(null);
+  const [showPollModal, setShowPollModal] = useState(false);
+  const [pollQuestion, setPollQuestion] = useState('');
+  const [pollOptionsText, setPollOptionsText] = useState('Yes\nNo');
+  const [pollIsQuiz, setPollIsQuiz] = useState(false);
+  const [pollCorrectIdx, setPollCorrectIdx] = useState(0);
+  const [pollIsAnonymous, setPollIsAnonymous] = useState(false);
+  const [showEventModal, setShowEventModal] = useState(false);
+  const [eventTitle, setEventTitle] = useState('');
+  const [eventDateTime, setEventDateTime] = useState('');
+  const [eventLocation, setEventLocation] = useState('');
+  const [eventDesc, setEventDesc] = useState('');
+  const [showContactModal, setShowContactModal] = useState(false);
+  const [contactName, setContactName] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
+  const [contactNote, setContactNote] = useState('');
+  const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [scheduleText, setScheduleText] = useState('');
+  const [scheduleWhen, setScheduleWhen] = useState('');
+  const [adDismissed, setAdDismissed] = useState(false);
+  const [toastInfo, setToastInfo] = useState<string | null>(null);
+  const viewOnceInputRef = useRef<HTMLInputElement | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastInfo(msg);
+    window.setTimeout(() => setToastInfo((prev) => (prev === msg ? null : prev)), 2800);
+  };
 
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const messagesScrollRef = useRef<HTMLDivElement | null>(null);
@@ -622,20 +748,27 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
     });
   };
 
-  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoSelect = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    forceViewOnce = false
+  ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setShowAttach(false);
+    const useViewOnce = forceViewOnce || sendAsViewOnce;
+    setSendAsViewOnce(false);
     try {
       const dataUrl = await compressImageToDataUrl(file, 720, 0.72);
+      const baseCaption = file.name.replace(/\.[^.]+$/, '') || 'Photo';
       await onSendMessage({
         type: 'image',
-        text: file.name.replace(/\.[^.]+$/, '') || 'Explain this photo',
+        text: useViewOnce ? `${VIEW_ONCE_PREFIX} ${baseCaption}` : baseCaption,
         mediaUrl: dataUrl,
         replyTo,
       });
       setReplyTo(null);
+      if (useViewOnce) showToast('View Once photo bheji gayi!');
     } catch {
       // Ignore error
     }
@@ -687,12 +820,219 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
 
   const handleShareLocation = async () => {
     setShowAttach(false);
+    const sendLoc = async (label: string) => {
+      await onSendMessage({
+        type: 'location',
+        text: label,
+        replyTo,
+      });
+      setReplyTo(null);
+    };
+    if (!navigator.geolocation) {
+      await sendLoc('Location unavailable — allow GPS in browser settings');
+      return;
+    }
+    showToast('Live location fetch ho rahi hai...');
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude.toFixed(5);
+        const lng = pos.coords.longitude.toFixed(5);
+        await sendLoc(`Live Location · https://maps.google.com/?q=${lat},${lng}`);
+      },
+      async () => {
+        showToast('Location permission denied — allow GPS and retry.');
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  const handleTranslateMessage = async (msg: ChatMessage, targetLanguage: string) => {
+    if (!msg.text?.trim()) return;
+    setTranslatingMsgId(msg.messageId);
+    setActiveMsgId(null);
+    try {
+      const res = await apiFetch('/api/ai/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: stripViewOncePrefix(msg.text), targetLanguage }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { translated?: string; error?: string };
+      if (!res.ok || !data.translated) {
+        showToast(data.error || 'Translation unavailable right now.');
+        return;
+      }
+      setTranslatedByMsgId((prev) => ({
+        ...prev,
+        [msg.messageId]: { lang: targetLanguage, text: data.translated || '' },
+      }));
+    } catch {
+      showToast('Translation failed. Check connection.');
+    } finally {
+      setTranslatingMsgId(null);
+    }
+  };
+
+  const handleTranscribeVoice = async (msg: ChatMessage) => {
+    if (!msg.mediaUrl || !msg.mediaUrl.startsWith('data:')) {
+      showToast('Voice note audio not available for transcription.');
+      return;
+    }
+    setTranscribingMsgId(msg.messageId);
+    try {
+      const [header, base64Data] = msg.mediaUrl.split(',');
+      const mimeType = header.match(/data:([^;]+)/)?.[1] || 'audio/webm';
+      const res = await apiFetch('/api/ai/transcribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ audioBase64: base64Data, mimeType }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { transcript?: string; error?: string };
+      if (!res.ok || !data.transcript) {
+        showToast(data.error || 'Transcription unavailable right now.');
+        return;
+      }
+      setTranscriptByMsgId((prev) => ({ ...prev, [msg.messageId]: data.transcript || '' }));
+    } catch {
+      showToast('Transcription failed. Try again.');
+    } finally {
+      setTranscribingMsgId(null);
+    }
+  };
+
+  const handleSendSticker = async (emoji: string, label: string, bg: string) => {
+    const dataUrl = generateCustomStickerDataUrl(emoji, label, bg);
+    if (!dataUrl) return;
+    setShowEmoji(false);
     await onSendMessage({
-      type: 'location',
-      text: 'Live Location · Bengaluru, India (12.9716° N, 77.5946° E)',
+      type: 'image',
+      text: label ? `Sticker: ${label}` : 'Sticker',
+      mediaUrl: dataUrl,
       replyTo,
     });
     setReplyTo(null);
+  };
+
+  const handleCreateCustomSticker = async () => {
+    const dataUrl = generateCustomStickerDataUrl(stickerEmoji, stickerLabel, stickerBg);
+    if (!dataUrl) return;
+    onUpdateFeatures?.((prev) => ({
+      ...prev,
+      customStickers: [
+        {
+          id: `stk_${Date.now()}`,
+          label: stickerLabel.trim() || stickerEmoji,
+          dataUrl,
+          createdAtMs: Date.now(),
+        },
+        ...prev.customStickers,
+      ].slice(0, 24),
+    }));
+    showToast('Custom sticker saved & sent!');
+    setShowEmoji(false);
+    await onSendMessage({
+      type: 'image',
+      text: `Sticker: ${stickerLabel.trim() || stickerEmoji}`,
+      mediaUrl: dataUrl,
+      replyTo,
+    });
+    setReplyTo(null);
+  };
+
+  const handleSendPoll = async () => {
+    const options = pollOptionsText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 6);
+    if (!pollQuestion.trim() || options.length < 2) {
+      showToast('Poll question aur kam se kam 2 options likhein.');
+      return;
+    }
+    const safeCorrect = Math.min(Math.max(0, pollCorrectIdx), options.length - 1);
+    await onSendMessage({
+      type: 'text',
+      text: encodePollMessage({
+        question: pollQuestion.trim(),
+        options,
+        isQuiz: pollIsQuiz,
+        correctIndex: pollIsQuiz ? safeCorrect : undefined,
+        isAnonymous: pollIsAnonymous,
+      }),
+      replyTo,
+    });
+    setPollQuestion('');
+    setPollOptionsText('Yes\nNo');
+    setPollIsQuiz(false);
+    setPollIsAnonymous(false);
+    setShowPollModal(false);
+    setReplyTo(null);
+  };
+
+  const handleSendEvent = async () => {
+    if (!eventTitle.trim()) {
+      showToast('Event ka title likhein.');
+      return;
+    }
+    await onSendMessage({
+      type: 'text',
+      text: encodeEventMessage({
+        title: eventTitle.trim(),
+        dateTime: eventDateTime.trim() || new Date().toLocaleString(),
+        location: eventLocation.trim(),
+        description: eventDesc.trim(),
+      }),
+      replyTo,
+    });
+    setEventTitle('');
+    setEventDateTime('');
+    setEventLocation('');
+    setEventDesc('');
+    setShowEventModal(false);
+    setReplyTo(null);
+  };
+
+  const handleSendContact = async () => {
+    if (!contactName.trim() || !contactPhone.trim()) {
+      showToast('Naam aur phone number dono daalein.');
+      return;
+    }
+    await onSendMessage({
+      type: 'text',
+      text: encodeContactCard({
+        name: contactName.trim(),
+        phone: contactPhone.trim(),
+        note: contactNote.trim() || undefined,
+      }),
+      replyTo,
+    });
+    setContactName('');
+    setContactPhone('');
+    setContactNote('');
+    setShowContactModal(false);
+    setReplyTo(null);
+  };
+
+  const handleConfirmSchedule = (offsetMs?: number) => {
+    const body = (scheduleText || text).trim();
+    if (!body) {
+      showToast('Message text likhein schedule karne ke liye.');
+      return;
+    }
+    const targetMs = offsetMs
+      ? Date.now() + offsetMs
+      : scheduleWhen
+        ? new Date(scheduleWhen).getTime()
+        : Date.now() + 60_000;
+    if (!Number.isFinite(targetMs) || targetMs <= Date.now()) {
+      showToast('Future date/time select karein.');
+      return;
+    }
+    onScheduleMessage?.(body, targetMs);
+    setScheduleText('');
+    setScheduleWhen('');
+    setText('');
+    setShowScheduleModal(false);
+    showToast(`Message scheduled for ${new Date(targetMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
   };
 
   const startVoiceRecording = async () => {
@@ -1191,6 +1531,20 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                     <span>{chat.type === 'group' ? 'Exit group' : 'Leave community'}</span>
                   </button>
                 )}
+                {!isAssistantChat && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMenu(false);
+                      onReportUser?.(resolvedChatTitle);
+                      showToast(`${resolvedChatTitle} reported & flagged.`);
+                    }}
+                    className="w-full px-4 py-2.5 text-left hover:bg-red-500/10 text-red-600 dark:text-red-400 flex items-center gap-3 cursor-pointer border-t border-black/5 dark:border-white/10"
+                  >
+                    <Flag className="w-4 h-4" />
+                    <span>Report {isGroupOrCommunity ? 'group' : 'user'}</span>
+                  </button>
+                )}
               </div>
             </>
           )}
@@ -1265,6 +1619,66 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+      )}
+
+      {/* Pinned Message Banner */}
+      {features?.pinnedMessageByChat[chat.chatId] && (
+        <div className="px-3 py-1.5 bg-white/95 dark:bg-[#202C33]/95 border-b border-black/10 dark:border-white/10 flex items-center justify-between gap-2 z-10 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Pin className="w-3.5 h-3.5 text-[#00A884] shrink-0" />
+            <div className="min-w-0 text-xs">
+              <span className="font-semibold text-[#008069] dark:text-[#25D366]">
+                Pinned · {features.pinnedMessageByChat[chat.chatId].senderName}:{' '}
+              </span>
+              <span className="text-[#54656F] dark:text-[#AEBAC1] truncate">
+                {features.pinnedMessageByChat[chat.chatId].text}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateFeatures?.((prev) => {
+                const nextPins = { ...prev.pinnedMessageByChat };
+                delete nextPins[chat.chatId];
+                return { ...prev, pinnedMessageByChat: nextPins };
+              })
+            }
+            className="p-1 text-[#667781] hover:text-[#111B21] dark:hover:text-white cursor-pointer shrink-0"
+            aria-label="Unpin message"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Non-Premium Subtle Ad-Free Promo Strip (Hidden for Premium users) */}
+      {features && !features.isPremium && !adDismissed && !isAssistantChat && (
+        <div className="px-3 py-1 bg-amber-500/10 border-b border-amber-500/20 flex items-center justify-between gap-2 text-[11px] text-amber-800 dark:text-amber-300 z-10 shrink-0">
+          <button
+            type="button"
+            onClick={() => onOpenPremium?.()}
+            className="flex items-center gap-1.5 font-medium hover:underline cursor-pointer truncate"
+          >
+            <Crown className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Sponsored · Go Premium for No Ads, Ghost Call & Max Spam Shield</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setAdDismissed(true)}
+            className="p-0.5 cursor-pointer shrink-0"
+            aria-label="Dismiss banner"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
+
+      {/* Inline Toast */}
+      {toastInfo && (
+        <div className="px-3 py-1.5 bg-[#008069] text-white text-xs font-medium text-center z-20 shrink-0">
+          {toastInfo}
         </div>
       )}
 
@@ -1377,38 +1791,78 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                   </p>
                 ) : (
                   <>
-                    {msg.type === 'image' && msg.mediaUrl && (
-                      <div className="mb-1.5 -mx-1 -mt-0.5 space-y-1.5">
-                        <img
-                          src={msg.mediaUrl}
-                          alt={msg.text || 'Shared photo'}
-                          referrerPolicy="no-referrer"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onViewImage(msg.mediaUrl, msg.text);
-                          }}
-                          className="rounded-xl max-h-80 w-full object-cover bg-black/10"
-                        />
-                        {isAssistant && msg.mediaUrl.startsWith('data:image/') && (
-                          <div className="px-1 flex items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                exportImageDataUrlAsPng(
-                                  msg.mediaUrl,
-                                  `mingle-ai-${msg.messageId.slice(-6)}.png`
-                                );
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/5 dark:bg-white/10 hover:bg-[#00A884]/15 text-[11px] font-semibold text-[#008069] dark:text-[#25D366] cursor-pointer"
-                            >
-                              <Download className="w-3 h-3" />
-                              <span>Download PNG</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
+                    {msg.type === 'image' && msg.mediaUrl && (() => {
+                      const isViewOnce = isViewOnceText(msg.text || '');
+                      const alreadyOpened = Boolean(
+                        features?.openedViewOnceIds.includes(msg.messageId)
+                      );
+                      if (isViewOnce) {
+                        return (
+                          <button
+                            type="button"
+                            disabled={alreadyOpened && !isMine}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (alreadyOpened && !isMine) return;
+                              onViewImage(
+                                msg.mediaUrl,
+                                `View Once · ${stripViewOncePrefix(msg.text || '')}`
+                              );
+                              if (!isMine) {
+                                onUpdateFeatures?.((prev) => ({
+                                  ...prev,
+                                  openedViewOnceIds: prev.openedViewOnceIds.includes(msg.messageId)
+                                    ? prev.openedViewOnceIds
+                                    : [...prev.openedViewOnceIds, msg.messageId],
+                                }));
+                              }
+                            }}
+                            className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border text-xs font-semibold mb-1 min-w-[180px] ${
+                              alreadyOpened && !isMine
+                                ? 'bg-black/5 dark:bg-white/5 border-black/10 dark:border-white/10 text-[#667781] cursor-default'
+                                : 'bg-[#00A884]/15 border-[#00A884]/40 text-[#008069] dark:text-[#25D366] hover:bg-[#00A884]/25 cursor-pointer'
+                            }`}
+                          >
+                            <span className="w-7 h-7 rounded-full border-2 border-dashed border-current flex items-center justify-center text-[11px] font-bold shrink-0">
+                              1
+                            </span>
+                            <span>{alreadyOpened && !isMine ? 'Opened' : 'View Once Photo'}</span>
+                          </button>
+                        );
+                      }
+                      return (
+                        <div className="mb-1.5 -mx-1 -mt-0.5 space-y-1.5">
+                          <img
+                            src={msg.mediaUrl}
+                            alt={msg.text || 'Shared photo'}
+                            referrerPolicy="no-referrer"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onViewImage(msg.mediaUrl, msg.text);
+                            }}
+                            className="rounded-xl max-h-80 w-full object-cover bg-black/10"
+                          />
+                          {isAssistant && msg.mediaUrl.startsWith('data:image/') && (
+                            <div className="px-1 flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  exportImageDataUrlAsPng(
+                                    msg.mediaUrl,
+                                    `mingle-ai-${msg.messageId.slice(-6)}.png`
+                                  );
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/5 dark:bg-white/10 hover:bg-[#00A884]/15 text-[11px] font-semibold text-[#008069] dark:text-[#25D366] cursor-pointer"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>Download PNG</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {msg.type === 'audio' && (() => {
                       const studioMeta = decodeStudioAudioMeta(msg.mediaUrl || '');
@@ -1519,52 +1973,77 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                         );
                       }
 
+                      const transcript = transcriptByMsgId[msg.messageId];
+                      const isTranscribing = transcribingMsgId === msg.messageId;
                       return (
-                        <div className="flex items-center gap-2.5 py-1 pr-2 min-w-[210px]">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              togglePlayAudio(msg);
-                            }}
-                            className="w-9 h-9 rounded-full bg-[#00A884] text-white flex items-center justify-center shrink-0 cursor-pointer"
-                            aria-label={isPlaying ? 'Pause voice note' : 'Play voice note'}
-                          >
-                            {isPlaying ? (
-                              <Pause className="w-4 h-4 fill-white" />
-                            ) : (
-                              <Play className="w-4 h-4 fill-white ml-0.5" />
-                            )}
-                          </button>
-                          <div className="flex-1 space-y-1">
-                            <div className="flex items-center gap-0.5 h-5">
-                              {[35, 70, 45, 90, 60, 80, 40, 75, 50, 85, 65, 45, 70, 40].map(
-                                (h, idx) => (
-                                  <span
-                                    key={idx}
-                                    style={{ height: `${h}%` }}
-                                    className={`w-1 rounded-full transition-colors ${
-                                      isPlaying ? 'bg-[#00A884]' : 'bg-[#8696A0]/60'
-                                    }`}
-                                  />
-                                )
+                        <div className="space-y-1.5 py-1 pr-2 min-w-[220px]">
+                          <div className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                togglePlayAudio(msg);
+                              }}
+                              className="w-9 h-9 rounded-full bg-[#00A884] text-white flex items-center justify-center shrink-0 cursor-pointer"
+                              aria-label={isPlaying ? 'Pause voice note' : 'Play voice note'}
+                            >
+                              {isPlaying ? (
+                                <Pause className="w-4 h-4 fill-white" />
+                              ) : (
+                                <Play className="w-4 h-4 fill-white ml-0.5" />
                               )}
-                            </div>
-                            <div className="flex items-center justify-between gap-2 text-[11px] text-[#667781] dark:text-[#8696A0] tabular-nums">
-                              <span>{formatDuration(msg.audioDurationSec || 1)}</span>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  cyclePlaybackSpeed();
-                                }}
-                                className="px-2 py-0.5 rounded-full bg-black/10 dark:bg-white/10 text-[10px] font-bold text-[#008069] dark:text-[#25D366] cursor-pointer"
-                                aria-label="Change playback speed"
-                              >
-                                {playbackSpeed}x
-                              </button>
+                            </button>
+                            <div className="flex-1 space-y-1">
+                              <div className="flex items-center gap-0.5 h-5">
+                                {[35, 70, 45, 90, 60, 80, 40, 75, 50, 85, 65, 45, 70, 40].map(
+                                  (h, idx) => (
+                                    <span
+                                      key={idx}
+                                      style={{ height: `${h}%` }}
+                                      className={`w-1 rounded-full transition-colors ${
+                                        isPlaying ? 'bg-[#00A884]' : 'bg-[#8696A0]/60'
+                                      }`}
+                                    />
+                                  )
+                                )}
+                              </div>
+                              <div className="flex items-center justify-between gap-2 text-[11px] text-[#667781] dark:text-[#8696A0] tabular-nums">
+                                <span>{formatDuration(msg.audioDurationSec || 1)}</span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleTranscribeVoice(msg);
+                                    }}
+                                    disabled={isTranscribing}
+                                    className="px-2 py-0.5 rounded-full bg-[#00A884]/15 text-[10px] font-bold text-[#008069] dark:text-[#25D366] cursor-pointer disabled:opacity-60"
+                                  >
+                                    {isTranscribing ? '...' : transcript ? 'Re-text' : 'Transcribe'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      cyclePlaybackSpeed();
+                                    }}
+                                    className="px-2 py-0.5 rounded-full bg-black/10 dark:bg-white/10 text-[10px] font-bold text-[#008069] dark:text-[#25D366] cursor-pointer"
+                                    aria-label="Change playback speed"
+                                  >
+                                    {playbackSpeed}x
+                                  </button>
+                                </div>
+                              </div>
                             </div>
                           </div>
+                          {transcript && (
+                            <div
+                              dir="auto"
+                              className="px-2.5 py-1.5 rounded-lg bg-black/5 dark:bg-black/25 text-xs text-[#111B21] dark:text-[#E9EDEF] leading-snug"
+                            >
+                              {transcript}
+                            </div>
+                          )}
                         </div>
                       );
                     })()}
@@ -1736,15 +2215,179 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                     {msg.type === 'location' && (
                       <div className="flex items-center gap-2.5 p-2 rounded-xl bg-black/5 dark:bg-black/20 mb-1">
                         <MapPin className="w-6 h-6 text-rose-500 shrink-0" />
-                        <span className="text-xs font-medium">{msg.text}</span>
+                        <span className="text-xs font-medium break-words">
+                          {renderMessageTextWithLinks(msg.text)}
+                        </span>
                       </div>
                     )}
 
                     {msg.type !== 'audio' &&
                       msg.type !== 'document' &&
                       msg.type !== 'location' &&
-                      msg.text && (() => {
+                      msg.text &&
+                      !(msg.type === 'image' && isViewOnceText(msg.text)) && (() => {
+                        const poll = decodePollMessage(msg.text);
+                        if (poll) {
+                          const votesMap = features?.pollVotesByMessageId[msg.messageId] || {};
+                          const myVote = votesMap[currentUser.uid];
+                          const totalVotes = Object.keys(votesMap).length;
+                          return (
+                            <div
+                              className="min-w-[230px] max-w-xs space-y-2"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-[#008069] dark:text-[#25D366]">
+                                <BarChart2 className="w-3.5 h-3.5" />
+                                <span>
+                                  {poll.isQuiz ? 'Quiz Poll' : 'Poll'}
+                                  {poll.isAnonymous ? ' · Anonymous' : ''}
+                                </span>
+                              </div>
+                              <div className="text-sm font-bold leading-snug">{poll.question}</div>
+                              <div className="space-y-1.5">
+                                {poll.options.map((opt, idx) => {
+                                  const count = Object.values(votesMap).filter((v) => v === idx).length;
+                                  const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
+                                  const picked = myVote === idx;
+                                  const isRight = poll.isQuiz && myVote !== undefined && poll.correctIndex === idx;
+                                  return (
+                                    <button
+                                      key={`${msg.messageId}_opt_${idx}`}
+                                      type="button"
+                                      onClick={() =>
+                                        onUpdateFeatures?.((prev) => ({
+                                          ...prev,
+                                          pollVotesByMessageId: {
+                                            ...prev.pollVotesByMessageId,
+                                            [msg.messageId]: {
+                                              ...(prev.pollVotesByMessageId[msg.messageId] || {}),
+                                              [currentUser.uid]: idx,
+                                            },
+                                          },
+                                        }))
+                                      }
+                                      className={`relative w-full overflow-hidden rounded-lg px-2.5 py-2 text-left text-xs border transition-colors cursor-pointer ${
+                                        isRight
+                                          ? 'border-emerald-500 bg-emerald-500/15'
+                                          : picked
+                                            ? 'border-[#00A884] bg-[#00A884]/15'
+                                            : 'border-black/10 dark:border-white/15 bg-black/[0.03] dark:bg-black/20'
+                                      }`}
+                                    >
+                                      <div
+                                        style={{ width: `${pct}%` }}
+                                        className="absolute inset-y-0 left-0 bg-[#00A884]/20 transition-all"
+                                      />
+                                      <div className="relative flex items-center justify-between gap-2">
+                                        <span className="font-medium truncate">
+                                          {picked ? '✓ ' : ''}
+                                          {opt}
+                                          {isRight ? ' (Correct)' : ''}
+                                        </span>
+                                        <span className="text-[10.5px] opacity-75 tabular-nums shrink-0">
+                                          {count} ({pct}%)
+                                        </span>
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <div className="text-[10.5px] opacity-70">
+                                {totalVotes} vote{totalVotes === 1 ? '' : 's'}
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        const evt = decodeEventMessage(msg.text);
+                        if (evt) {
+                          const rsvp = features?.eventRsvpByMessageId[msg.messageId];
+                          return (
+                            <div
+                              className="min-w-[230px] max-w-xs space-y-2 p-2.5 rounded-xl bg-black/5 dark:bg-black/25"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-[#008069] dark:text-[#25D366]">
+                                <Calendar className="w-3.5 h-3.5" />
+                                <span>Group Event</span>
+                              </div>
+                              <div className="text-sm font-bold">{evt.title}</div>
+                              <div className="text-xs opacity-80 space-y-0.5">
+                                {evt.dateTime && <div>🕒 {evt.dateTime}</div>}
+                                {evt.location && <div>📍 {evt.location}</div>}
+                                {evt.description && <div className="pt-1">{evt.description}</div>}
+                              </div>
+                              <div className="flex items-center gap-1.5 pt-1">
+                                {(['going', 'maybe', 'not_going'] as const).map((status) => (
+                                  <button
+                                    key={status}
+                                    type="button"
+                                    onClick={() =>
+                                      onUpdateFeatures?.((prev) => ({
+                                        ...prev,
+                                        eventRsvpByMessageId: {
+                                          ...prev.eventRsvpByMessageId,
+                                          [msg.messageId]: status,
+                                        },
+                                      }))
+                                    }
+                                    className={`flex-1 py-1 rounded-lg text-[10.5px] font-semibold cursor-pointer ${
+                                      rsvp === status
+                                        ? 'bg-[#00A884] text-white'
+                                        : 'bg-white/80 dark:bg-white/10 text-[#111B21] dark:text-[#E9EDEF]'
+                                    }`}
+                                  >
+                                    {status === 'going' ? 'Going' : status === 'maybe' ? 'Maybe' : 'No'}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        const contact = decodeContactCard(msg.text);
+                        if (contact) {
+                          return (
+                            <div
+                              className="min-w-[220px] max-w-xs p-2.5 rounded-xl bg-black/5 dark:bg-black/25 space-y-2"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <div className="w-9 h-9 rounded-full bg-[#00A884] text-white flex items-center justify-center shrink-0">
+                                  <UserPlus className="w-4 h-4" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="text-sm font-bold truncate">{contact.name}</div>
+                                  <div className="text-xs opacity-80 truncate">{contact.phone}</div>
+                                  {contact.note && (
+                                    <div className="text-[11px] opacity-70 truncate">{contact.note}</div>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <a
+                                  href={`tel:${contact.phone.replace(/[^\d+]/g, '')}`}
+                                  className="flex-1 py-1.5 rounded-lg bg-[#00A884] text-white text-[11px] font-semibold text-center"
+                                >
+                                  Call
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard?.writeText(contact.phone).catch(() => {});
+                                    showToast('Phone number copied!');
+                                  }}
+                                  className="flex-1 py-1.5 rounded-lg bg-white/80 dark:bg-white/10 text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Copy
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        }
+
                         const apkUrls = extractApkUrls(msg.text);
+                        const translated = translatedByMsgId[msg.messageId];
                         return (
                           <div className="space-y-2">
                             <p
@@ -1753,6 +2396,23 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                             >
                               {renderMessageTextWithLinks(msg.text)}
                             </p>
+                            {translatingMsgId === msg.messageId && (
+                              <div className="text-[11px] text-[#008069] dark:text-[#25D366] flex items-center gap-1">
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                                <span>Translating...</span>
+                              </div>
+                            )}
+                            {translated && (
+                              <div
+                                dir="auto"
+                                className="px-2.5 py-1.5 rounded-lg bg-black/5 dark:bg-black/25 text-xs leading-snug"
+                              >
+                                <div className="text-[10px] font-semibold text-[#008069] dark:text-[#25D366] mb-0.5">
+                                  Translated ({translated.lang})
+                                </div>
+                                {translated.text}
+                              </div>
+                            )}
                             {apkUrls.map((apkUrl) => {
                               const apkName = getApkFileNameFromUrl(apkUrl);
                               return (
@@ -1921,6 +2581,65 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                           <Copy className="w-3.5 h-3.5" />
                           <span>{copiedMsgId === msg.messageId ? 'Copied!' : 'Copy'}</span>
                         </button>
+                        {onUpdateFeatures && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const pinned = features?.pinnedMessageByChat[chat.chatId];
+                              const isSame = pinned?.messageId === msg.messageId;
+                              onUpdateFeatures((prev) => {
+                                const nextPins = { ...prev.pinnedMessageByChat };
+                                if (isSame) {
+                                  delete nextPins[chat.chatId];
+                                } else {
+                                  nextPins[chat.chatId] = {
+                                    messageId: msg.messageId,
+                                    text: (msg.text || msg.type).slice(0, 120),
+                                    senderName: msg.senderId === currentUser.uid ? 'You' : msg.senderName,
+                                  };
+                                }
+                                return { ...prev, pinnedMessageByChat: nextPins };
+                              });
+                              setActiveMsgId(null);
+                            }}
+                            className="min-h-[40px] px-3 py-1.5 rounded-lg hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Pin className="w-3.5 h-3.5" />
+                            <span>
+                              {features?.pinnedMessageByChat[chat.chatId]?.messageId === msg.messageId
+                                ? 'Unpin'
+                                : 'Pin'}
+                            </span>
+                          </button>
+                        )}
+                        {onForwardMessage && allChats.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setForwardMsg(msg);
+                              setActiveMsgId(null);
+                            }}
+                            className="min-h-[40px] px-3 py-1.5 rounded-lg hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Forward className="w-3.5 h-3.5" />
+                            <span>Forward</span>
+                          </button>
+                        )}
+                        {msg.type === 'text' && msg.text && !msg.text.startsWith('[[') && (
+                          <div className="flex items-center gap-0.5 rounded-lg bg-[#F0F2F5] dark:bg-[#182229] px-1">
+                            <Languages className="w-3.5 h-3.5 text-[#00A884] ml-1" />
+                            {(['Hindi', 'Urdu', 'English'] as const).map((lang) => (
+                              <button
+                                key={lang}
+                                type="button"
+                                onClick={() => handleTranslateMessage(msg, lang)}
+                                className="min-h-[36px] px-2 py-1 text-[11px] font-semibold hover:text-[#00A884] cursor-pointer"
+                              >
+                                {lang}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </>
                     )}
                     <button
@@ -1996,7 +2715,14 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         ref={photoInputRef}
         type="file"
         accept="image/*"
-        onChange={handlePhotoSelect}
+        onChange={(e) => handlePhotoSelect(e, false)}
+        className="hidden"
+      />
+      <input
+        ref={viewOnceInputRef}
+        type="file"
+        accept="image/*"
+        onChange={(e) => handlePhotoSelect(e, true)}
         className="hidden"
       />
       <input
@@ -2069,64 +2795,303 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         </div>
       )}
 
-      {/* Emoji Drawer */}
+      {/* Pending Scheduled Messages Bar */}
+      {(() => {
+        const pendingForChat = (features?.scheduledMessages || []).filter(
+          (item) => item.chatId === chat.chatId
+        );
+        if (pendingForChat.length === 0) return null;
+        return (
+          <div className="px-3 py-1.5 bg-[#00A884]/10 border-t border-[#00A884]/25 flex items-center justify-between gap-2 text-xs z-20 shrink-0">
+            <div className="flex items-center gap-1.5 min-w-0 text-[#008069] dark:text-[#25D366]">
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate font-medium">
+                {pendingForChat.length} scheduled · Next:{' '}
+                {new Date(pendingForChat[0].scheduledForMs).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={async () => {
+                  const first = pendingForChat[0];
+                  onUpdateFeatures?.((prev) => ({
+                    ...prev,
+                    scheduledMessages: prev.scheduledMessages.filter((m) => m.id !== first.id),
+                  }));
+                  await onSendMessage({ type: 'text', text: first.text });
+                }}
+                className="px-2 py-0.5 rounded bg-[#00A884] text-white text-[10.5px] font-semibold cursor-pointer"
+              >
+                Send Now
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const first = pendingForChat[0];
+                  onUpdateFeatures?.((prev) => ({
+                    ...prev,
+                    scheduledMessages: prev.scheduledMessages.filter((m) => m.id !== first.id),
+                  }));
+                }}
+                className="px-2 py-0.5 rounded bg-black/10 dark:bg-white/10 text-[10.5px] font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Emoji / Stickers / Custom Sticker / GIF Drawer */}
       {showEmoji && (
-        <div className="px-3 py-2.5 bg-[#F0F2F5] dark:bg-[#202C33] border-t border-black/10 dark:border-white/10 grid grid-cols-6 sm:grid-cols-8 gap-1 z-20">
-          {QUICK_EMOJIS.map((em) => (
-            <button
-              key={em}
-              type="button"
-              onClick={() => setText((prev) => prev + em)}
-              className="h-10 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-xl flex items-center justify-center cursor-pointer"
-            >
-              {em}
-            </button>
-          ))}
+        <div className="bg-[#F0F2F5] dark:bg-[#202C33] border-t border-black/10 dark:border-white/10 z-20 shrink-0">
+          <div className="flex items-center gap-1 px-2.5 pt-2 pb-1 border-b border-black/5 dark:border-white/10">
+            {(
+              [
+                { id: 'emojis', label: 'Emojis' },
+                { id: 'stickers', label: 'Stickers' },
+                { id: 'create', label: '+ Create' },
+                { id: 'gifs', label: 'GIFs' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setDrawerTab(tab.id)}
+                className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer ${
+                  drawerTab === tab.id
+                    ? 'bg-[#00A884] text-white'
+                    : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {drawerTab === 'emojis' && (
+            <div className="px-3 py-2.5 grid grid-cols-6 sm:grid-cols-8 gap-1 max-h-48 overflow-y-auto">
+              {QUICK_EMOJIS.map((em) => (
+                <button
+                  key={em}
+                  type="button"
+                  onClick={() => setText((prev) => prev + em)}
+                  className="h-10 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-xl flex items-center justify-center cursor-pointer"
+                >
+                  {em}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {drawerTab === 'stickers' && (
+            <div className="px-3 py-2.5 grid grid-cols-4 gap-2 max-h-52 overflow-y-auto">
+              {(features?.customStickers || []).map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={async () => {
+                    setShowEmoji(false);
+                    await onSendMessage({
+                      type: 'image',
+                      text: `Sticker: ${st.label}`,
+                      mediaUrl: st.dataUrl,
+                      replyTo,
+                    });
+                    setReplyTo(null);
+                  }}
+                  className="p-1.5 rounded-xl bg-white dark:bg-[#2A3942] hover:scale-105 transition-transform flex flex-col items-center gap-1 cursor-pointer"
+                >
+                  <img src={st.dataUrl} alt={st.label} className="w-12 h-12 rounded-lg object-contain" />
+                  <span className="text-[10px] truncate max-w-full text-[#54656F] dark:text-[#AEBAC1]">
+                    {st.label}
+                  </span>
+                </button>
+              ))}
+              {BUILTIN_STICKERS.map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => handleSendSticker(st.emoji, st.label, st.bg)}
+                  style={{ backgroundColor: st.bg }}
+                  className="p-2 rounded-2xl text-white hover:scale-105 transition-transform flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+                >
+                  <span className="text-2xl">{st.emoji}</span>
+                  <span className="text-[10px] font-bold">{st.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {drawerTab === 'create' && (
+            <div className="px-3 py-3 space-y-2.5 max-h-56 overflow-y-auto">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={stickerEmoji}
+                  onChange={(e) => setStickerEmoji(e.target.value.slice(0, 4))}
+                  placeholder="Emoji"
+                  className="w-16 px-2.5 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-center text-lg focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={stickerLabel}
+                  onChange={(e) => setStickerLabel(e.target.value.slice(0, 16))}
+                  placeholder="Sticker text..."
+                  className="flex-1 min-w-[120px] px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none"
+                />
+                <input
+                  type="color"
+                  value={stickerBg}
+                  onChange={(e) => setStickerBg(e.target.value)}
+                  className="w-10 h-10 rounded-lg cursor-pointer border-0 bg-transparent"
+                  aria-label="Sticker color"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <div
+                  style={{ backgroundColor: stickerBg }}
+                  className="px-3.5 py-2 rounded-xl text-white text-xs font-bold flex items-center gap-2"
+                >
+                  <span className="text-lg">{stickerEmoji || '✨'}</span>
+                  <span>{stickerLabel || 'Preview'}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCreateCustomSticker}
+                  className="px-4 py-2 rounded-xl bg-[#00A884] text-white text-xs font-semibold cursor-pointer"
+                >
+                  Save & Send
+                </button>
+              </div>
+            </div>
+          )}
+
+          {drawerTab === 'gifs' && (
+            <div className="px-3 py-2.5 grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-52 overflow-y-auto">
+              {BUILTIN_GIFS.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={async () => {
+                    setShowEmoji(false);
+                    await onSendMessage({
+                      type: 'text',
+                      text: `${g.emoji} *${g.title}* [GIF]`,
+                      replyTo,
+                    });
+                    setReplyTo(null);
+                  }}
+                  className={`p-3 rounded-2xl bg-gradient-to-br ${g.bg} text-white text-left hover:scale-[1.02] transition-transform cursor-pointer`}
+                >
+                  <div className="text-2xl animate-pulse">{g.emoji}</div>
+                  <div className="text-xs font-bold mt-1">{g.title}</div>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Attachment Sheet */}
+      {/* Rich Attachment Sheet */}
       {showAttach && (
-        <div className="px-4 py-3 bg-white dark:bg-[#202C33] border-t border-black/10 dark:border-white/10 grid grid-cols-4 gap-3 z-20">
+        <div className="px-4 py-3 bg-white dark:bg-[#202C33] border-t border-black/10 dark:border-white/10 grid grid-cols-4 gap-2.5 z-20 shrink-0">
           <button
             type="button"
             onClick={() => photoInputRef.current?.click()}
-            className="flex flex-col items-center gap-1.5 py-2 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#2A3942] cursor-pointer"
+            className="flex flex-col items-center gap-1 py-1.5 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#2A3942] cursor-pointer"
           >
-            <div className="w-11 h-11 rounded-full bg-purple-600 text-white flex items-center justify-center">
+            <div className="w-10 h-10 rounded-full bg-purple-600 text-white flex items-center justify-center">
               <ImageIcon className="w-5 h-5" />
             </div>
-            <span className="text-xs text-[#54656F] dark:text-[#AEBAC1]">Photo Q&A</span>
+            <span className="text-[11px] text-[#54656F] dark:text-[#AEBAC1]">Photo</span>
           </button>
           <button
             type="button"
-            onClick={() => photoInputRef.current?.click()}
-            className="flex flex-col items-center gap-1.5 py-2 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#2A3942] cursor-pointer"
+            onClick={() => viewOnceInputRef.current?.click()}
+            className="flex flex-col items-center gap-1 py-1.5 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#2A3942] cursor-pointer"
           >
-            <div className="w-11 h-11 rounded-full bg-rose-500 text-white flex items-center justify-center">
-              <Camera className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-full bg-[#00A884] text-white flex items-center justify-center font-bold text-sm border-2 border-dashed border-white/70">
+              1
             </div>
-            <span className="text-xs text-[#54656F] dark:text-[#AEBAC1]">Camera</span>
+            <span className="text-[11px] text-[#54656F] dark:text-[#AEBAC1]">View Once</span>
           </button>
           <button
             type="button"
             onClick={() => docInputRef.current?.click()}
-            className="flex flex-col items-center gap-1.5 py-2 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#2A3942] cursor-pointer"
+            className="flex flex-col items-center gap-1 py-1.5 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#2A3942] cursor-pointer"
           >
-            <div className="w-11 h-11 rounded-full bg-indigo-600 text-white flex items-center justify-center">
+            <div className="w-10 h-10 rounded-full bg-indigo-600 text-white flex items-center justify-center">
               <FileText className="w-5 h-5" />
             </div>
-            <span className="text-xs text-[#54656F] dark:text-[#AEBAC1]">Document</span>
+            <span className="text-[11px] text-[#54656F] dark:text-[#AEBAC1]">Doc / APK</span>
           </button>
           <button
             type="button"
             onClick={handleShareLocation}
-            className="flex flex-col items-center gap-1.5 py-2 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#2A3942] cursor-pointer"
+            className="flex flex-col items-center gap-1 py-1.5 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#2A3942] cursor-pointer"
           >
-            <div className="w-11 h-11 rounded-full bg-emerald-600 text-white flex items-center justify-center">
+            <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center">
               <MapPin className="w-5 h-5" />
             </div>
-            <span className="text-xs text-[#54656F] dark:text-[#AEBAC1]">Location</span>
+            <span className="text-[11px] text-[#54656F] dark:text-[#AEBAC1]">Live GPS</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowAttach(false);
+              setShowPollModal(true);
+            }}
+            className="flex flex-col items-center gap-1 py-1.5 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#2A3942] cursor-pointer"
+          >
+            <div className="w-10 h-10 rounded-full bg-amber-500 text-white flex items-center justify-center">
+              <BarChart2 className="w-5 h-5" />
+            </div>
+            <span className="text-[11px] text-[#54656F] dark:text-[#AEBAC1]">Poll / Quiz</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowAttach(false);
+              setShowEventModal(true);
+            }}
+            className="flex flex-col items-center gap-1 py-1.5 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#2A3942] cursor-pointer"
+          >
+            <div className="w-10 h-10 rounded-full bg-sky-600 text-white flex items-center justify-center">
+              <Calendar className="w-5 h-5" />
+            </div>
+            <span className="text-[11px] text-[#54656F] dark:text-[#AEBAC1]">Event</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowAttach(false);
+              setShowContactModal(true);
+            }}
+            className="flex flex-col items-center gap-1 py-1.5 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#2A3942] cursor-pointer"
+          >
+            <div className="w-10 h-10 rounded-full bg-rose-500 text-white flex items-center justify-center">
+              <UserPlus className="w-5 h-5" />
+            </div>
+            <span className="text-[11px] text-[#54656F] dark:text-[#AEBAC1]">Contact</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowAttach(false);
+              setScheduleText(text);
+              setShowScheduleModal(true);
+            }}
+            className="flex flex-col items-center gap-1 py-1.5 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#2A3942] cursor-pointer"
+          >
+            <div className="w-10 h-10 rounded-full bg-teal-600 text-white flex items-center justify-center">
+              <Clock className="w-5 h-5" />
+            </div>
+            <span className="text-[11px] text-[#54656F] dark:text-[#AEBAC1]">Schedule</span>
           </button>
         </div>
       )}
@@ -2425,6 +3390,252 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
               srcDoc={previewSite.html}
               className="flex-1 w-full bg-white border-0"
             />
+          </div>
+        </div>
+      )}
+
+      {/* Poll / Quiz Creator Modal */}
+      {showPollModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-2xl p-4 space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF]">Create Poll / Quiz</h3>
+              <button type="button" onClick={() => setShowPollModal(false)} className="p-1 cursor-pointer">
+                <X className="w-4 h-4 text-[#667781]" />
+              </button>
+            </div>
+            <input
+              type="text"
+              value={pollQuestion}
+              onChange={(e) => setPollQuestion(e.target.value)}
+              placeholder="Ask a question..."
+              className="w-full px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none"
+            />
+            <textarea
+              rows={4}
+              value={pollOptionsText}
+              onChange={(e) => setPollOptionsText(e.target.value)}
+              placeholder="One option per line..."
+              className="w-full px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none resize-none"
+            />
+            <div className="flex flex-wrap items-center gap-3 text-xs text-[#54656F] dark:text-[#AEBAC1]">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" checked={pollIsQuiz} onChange={(e) => setPollIsQuiz(e.target.checked)} />
+                <span>Quiz mode</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={pollIsAnonymous}
+                  onChange={(e) => setPollIsAnonymous(e.target.checked)}
+                />
+                <span>Anonymous</span>
+              </label>
+              {pollIsQuiz && (
+                <label className="inline-flex items-center gap-1.5">
+                  <span>Correct #</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={6}
+                    value={pollCorrectIdx + 1}
+                    onChange={(e) => setPollCorrectIdx(Math.max(0, Number(e.target.value) - 1))}
+                    className="w-12 px-1.5 py-0.5 rounded bg-[#F0F2F5] dark:bg-[#2A3942]"
+                  />
+                </label>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={handleSendPoll}
+              className="w-full py-2.5 rounded-xl bg-[#00A884] text-white text-sm font-semibold cursor-pointer"
+            >
+              Send Poll
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Event Creator Modal */}
+      {showEventModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-2xl p-4 space-y-2.5 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF]">Create Group Event</h3>
+              <button type="button" onClick={() => setShowEventModal(false)} className="p-1 cursor-pointer">
+                <X className="w-4 h-4 text-[#667781]" />
+              </button>
+            </div>
+            <input
+              type="text"
+              value={eventTitle}
+              onChange={(e) => setEventTitle(e.target.value)}
+              placeholder="Event title"
+              className="w-full px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none"
+            />
+            <input
+              type="datetime-local"
+              value={eventDateTime}
+              onChange={(e) => setEventDateTime(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none"
+            />
+            <input
+              type="text"
+              value={eventLocation}
+              onChange={(e) => setEventLocation(e.target.value)}
+              placeholder="Location / Call link"
+              className="w-full px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none"
+            />
+            <textarea
+              rows={2}
+              value={eventDesc}
+              onChange={(e) => setEventDesc(e.target.value)}
+              placeholder="Short description..."
+              className="w-full px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none resize-none"
+            />
+            <button
+              type="button"
+              onClick={handleSendEvent}
+              className="w-full py-2.5 rounded-xl bg-[#00A884] text-white text-sm font-semibold cursor-pointer"
+            >
+              Send Event
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Share Contact Modal */}
+      {showContactModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white dark:bg-[#202C33] rounded-2xl p-4 space-y-2.5 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF]">Share Contact</h3>
+              <button type="button" onClick={() => setShowContactModal(false)} className="p-1 cursor-pointer">
+                <X className="w-4 h-4 text-[#667781]" />
+              </button>
+            </div>
+            <input
+              type="text"
+              value={contactName}
+              onChange={(e) => setContactName(e.target.value)}
+              placeholder="Full name"
+              className="w-full px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none"
+            />
+            <input
+              type="tel"
+              value={contactPhone}
+              onChange={(e) => setContactPhone(e.target.value)}
+              placeholder="Phone number"
+              className="w-full px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none"
+            />
+            <input
+              type="text"
+              value={contactNote}
+              onChange={(e) => setContactNote(e.target.value)}
+              placeholder="Note (optional)"
+              className="w-full px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={handleSendContact}
+              className="w-full py-2.5 rounded-xl bg-[#00A884] text-white text-sm font-semibold cursor-pointer"
+            >
+              Send Contact Card
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Schedule Message Modal */}
+      {showScheduleModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white dark:bg-[#202C33] rounded-2xl p-4 space-y-2.5 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF]">Schedule Message</h3>
+              <button type="button" onClick={() => setShowScheduleModal(false)} className="p-1 cursor-pointer">
+                <X className="w-4 h-4 text-[#667781]" />
+              </button>
+            </div>
+            <textarea
+              rows={3}
+              value={scheduleText}
+              onChange={(e) => setScheduleText(e.target.value)}
+              placeholder="Message to send later..."
+              className="w-full px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none resize-none"
+            />
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleConfirmSchedule(60_000)}
+                className="py-1.5 rounded-lg bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] text-xs font-semibold cursor-pointer"
+              >
+                +1 Min
+              </button>
+              <button
+                type="button"
+                onClick={() => handleConfirmSchedule(10 * 60_000)}
+                className="py-1.5 rounded-lg bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] text-xs font-semibold cursor-pointer"
+              >
+                +10 Min
+              </button>
+              <button
+                type="button"
+                onClick={() => handleConfirmSchedule(60 * 60_000)}
+                className="py-1.5 rounded-lg bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] text-xs font-semibold cursor-pointer"
+              >
+                +1 Hour
+              </button>
+            </div>
+            <input
+              type="datetime-local"
+              value={scheduleWhen}
+              onChange={(e) => setScheduleWhen(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => handleConfirmSchedule()}
+              className="w-full py-2.5 rounded-xl bg-[#00A884] text-white text-sm font-semibold cursor-pointer"
+            >
+              Schedule Send
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Forward Message Modal */}
+      {forwardMsg && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white dark:bg-[#202C33] rounded-2xl p-4 space-y-2.5 shadow-2xl max-h-[75vh] flex flex-col">
+            <div className="flex items-center justify-between shrink-0">
+              <h3 className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF]">Forward to...</h3>
+              <button type="button" onClick={() => setForwardMsg(null)} className="p-1 cursor-pointer">
+                <X className="w-4 h-4 text-[#667781]" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto space-y-1">
+              {allChats
+                .filter((c) => c.chatId !== chat.chatId)
+                .map((target) => (
+                  <button
+                    key={target.chatId}
+                    type="button"
+                    onClick={async () => {
+                      const targetId = target.chatId;
+                      const m = forwardMsg;
+                      setForwardMsg(null);
+                      await onForwardMessage?.(targetId, m);
+                      showToast(`Forwarded to ${getResolvedChatTitle(target, currentUser.uid)}`);
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#2A3942] flex items-center justify-between gap-2 text-left cursor-pointer"
+                  >
+                    <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF] truncate">
+                      {getResolvedChatTitle(target, currentUser.uid)}
+                    </span>
+                    <Forward className="w-4 h-4 text-[#00A884] shrink-0" />
+                  </button>
+                ))}
+            </div>
           </div>
         </div>
       )}

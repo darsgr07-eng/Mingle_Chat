@@ -18,6 +18,7 @@ import {
   Plus,
   Search,
   Send,
+  Share2,
   Trash2,
   Type,
   Users,
@@ -35,6 +36,10 @@ import {
   isStatusActive,
   STATUS_BG_COLORS,
 } from '../lib/seedData';
+import {
+  DEFAULT_CHANNEL_EXTRAS,
+  type MingleFeatureState,
+} from '../lib/features';
 import type {
   Channel,
   ChannelPost,
@@ -81,6 +86,8 @@ interface UpdatesTabProps {
   ) => Promise<void>;
   openComposerTrigger?: boolean;
   onCloseComposerTrigger?: () => void;
+  features?: MingleFeatureState;
+  onUpdateFeatures?: (updater: (prev: MingleFeatureState) => MingleFeatureState) => void;
 }
 
 export const UpdatesTab: React.FC<UpdatesTabProps> = ({
@@ -102,6 +109,8 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
   onReactChannelPost,
   openComposerTrigger,
   onCloseComposerTrigger,
+  features,
+  onUpdateFeatures,
 }) => {
   const [composerMode, setComposerMode] = useState<'none' | 'text'>(
     openComposerTrigger ? 'text' : 'none'
@@ -150,6 +159,10 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
   const [postText, setPostText] = useState('');
   const [postSubmitting, setPostSubmitting] = useState(false);
   const [channelInfoTarget, setChannelInfoTarget] = useState<Channel | null>(null);
+  const [showChannelTools, setShowChannelTools] = useState(false);
+  const [commentDraft, setCommentDraft] = useState('');
+  const [storyDraft, setStoryDraft] = useState('');
+  const [giveawayDraft, setGiveawayDraft] = useState('');
 
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
@@ -960,6 +973,237 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
               </div>
             )}
 
+            {/* Telegram-style Channel Stats & Tools Strip */}
+            {features && onUpdateFeatures && (() => {
+              const cx = features.channelExtrasById[activeChannel.channelId] || DEFAULT_CHANNEL_EXTRAS;
+              const patchExtras = (partial: Partial<typeof cx>) => {
+                onUpdateFeatures((prev) => ({
+                  ...prev,
+                  channelExtrasById: {
+                    ...prev.channelExtrasById,
+                    [activeChannel.channelId]: {
+                      ...(prev.channelExtrasById[activeChannel.channelId] || DEFAULT_CHANNEL_EXTRAS),
+                      ...partial,
+                    },
+                  },
+                }));
+              };
+              const isChannelOwner = activeChannel.ownerId === currentUser.uid;
+              return (
+                <div className="max-w-lg mx-auto rounded-2xl bg-white dark:bg-[#202C33] border border-black/5 dark:border-white/10 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2 text-[#54656F] dark:text-[#AEBAC1]">
+                      <span className="px-2 py-0.5 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] font-semibold">
+                        {cx.isPrivate ? 'Private' : 'Public'}
+                      </span>
+                      <span className="tabular-nums">
+                        <Eye className="w-3.5 h-3.5 inline mr-1" />
+                        {cx.viewsCount + channelPosts.length * 4} views
+                      </span>
+                      <span className="tabular-nums">
+                        {(activeChannel.followerCount || 0) + cx.subscriberCountBoost} subs
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowChannelTools((v) => !v)}
+                      className="text-xs font-semibold text-[#008069] dark:text-[#25D366] cursor-pointer"
+                    >
+                      {showChannelTools ? 'Hide Tools' : 'Channel Tools'}
+                    </button>
+                  </div>
+
+                  {cx.stories.length > 0 && (
+                    <div className="flex gap-2 overflow-x-auto pb-1">
+                      {cx.stories.map((st) => (
+                        <div
+                          key={st.id}
+                          style={{ backgroundColor: st.color }}
+                          className="min-w-[120px] max-w-[150px] p-2.5 rounded-xl text-white text-[11px] font-semibold shrink-0"
+                        >
+                          {st.text}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {showChannelTools && (
+                    <div className="space-y-3 pt-2 border-t border-black/5 dark:border-white/10 text-xs">
+                      {isChannelOwner && (
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => patchExtras({ isPrivate: !cx.isPrivate })}
+                            className="py-1.5 rounded-lg bg-[#F0F2F5] dark:bg-[#2A3942] font-semibold cursor-pointer"
+                          >
+                            {cx.isPrivate ? 'Make Public' : 'Make Private'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => patchExtras({ monetizationEnabled: !cx.monetizationEnabled })}
+                            className={`py-1.5 rounded-lg font-semibold cursor-pointer ${
+                              cx.monetizationEnabled
+                                ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                                : 'bg-[#F0F2F5] dark:bg-[#2A3942]'
+                            }`}
+                          >
+                            Monetize: {cx.monetizationEnabled ? 'ON' : 'OFF'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => patchExtras({ subscriptionsEnabled: !cx.subscriptionsEnabled })}
+                            className={`py-1.5 rounded-lg font-semibold cursor-pointer ${
+                              cx.subscriptionsEnabled
+                                ? 'bg-[#00A884]/20 text-[#008069] dark:text-[#25D366]'
+                                : 'bg-[#F0F2F5] dark:bg-[#2A3942]'
+                            }`}
+                          >
+                            Subs: {cx.subscriptionsEnabled ? 'ON' : 'OFF'}
+                          </button>
+                        </div>
+                      )}
+
+                      {cx.monetizationEnabled && (
+                        <div className="p-2 rounded-xl bg-amber-500/10 text-amber-800 dark:text-amber-200 flex items-center justify-between">
+                          <span>Paid content preview ({cx.paidContentPrice})</span>
+                          <span className="font-semibold">Eligible</span>
+                        </div>
+                      )}
+
+                      {isChannelOwner && (
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            value={storyDraft}
+                            onChange={(e) => setStoryDraft(e.target.value)}
+                            placeholder="Add channel story..."
+                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#F0F2F5] dark:bg-[#2A3942] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!storyDraft.trim()) return;
+                              patchExtras({
+                                stories: [
+                                  {
+                                    id: `cs_${Date.now()}`,
+                                    text: storyDraft.trim(),
+                                    color: STATUS_BG_COLORS[cx.stories.length % STATUS_BG_COLORS.length],
+                                    createdAtMs: Date.now(),
+                                  },
+                                  ...cx.stories,
+                                ].slice(0, 6),
+                              });
+                              setStoryDraft('');
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-[#00A884] text-white font-semibold cursor-pointer"
+                          >
+                            + Story
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Giveaway */}
+                      <div className="space-y-1.5 p-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942]">
+                        <div className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                          🎁 Giveaway {cx.giveawayTitle ? `· ${cx.giveawayTitle}` : ''}
+                        </div>
+                        {isChannelOwner && !cx.giveawayTitle && (
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              value={giveawayDraft}
+                              onChange={(e) => setGiveawayDraft(e.target.value)}
+                              placeholder="Prize name..."
+                              className="flex-1 px-2 py-1 rounded bg-white dark:bg-[#202C33] focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!giveawayDraft.trim()) return;
+                                patchExtras({ giveawayTitle: giveawayDraft.trim() });
+                                setGiveawayDraft('');
+                              }}
+                              className="px-2.5 py-1 rounded bg-[#00A884] text-white font-semibold cursor-pointer"
+                            >
+                              Start
+                            </button>
+                          </div>
+                        )}
+                        {cx.giveawayTitle && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span>{cx.giveawayEntries.length} joined</span>
+                            <button
+                              type="button"
+                              disabled={cx.giveawayEntries.includes(currentUser.displayName)}
+                              onClick={() =>
+                                patchExtras({
+                                  giveawayEntries: [...cx.giveawayEntries, currentUser.displayName],
+                                })
+                              }
+                              className="px-2.5 py-1 rounded bg-[#00A884] disabled:opacity-50 text-white font-semibold cursor-pointer"
+                            >
+                              {cx.giveawayEntries.includes(currentUser.displayName) ? 'Joined ✓' : 'Join Giveaway'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Discussion Comments */}
+                      <div className="space-y-1.5">
+                        <div className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                          Discussion ({cx.comments.length})
+                        </div>
+                        <div className="space-y-1 max-h-28 overflow-y-auto">
+                          {cx.comments.map((cm) => (
+                            <div
+                              key={cm.id}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#F0F2F5] dark:bg-[#2A3942]"
+                            >
+                              <span className="font-semibold text-[#008069] dark:text-[#25D366]">
+                                {cm.author}:{' '}
+                              </span>
+                              <span>{cm.text}</span>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            value={commentDraft}
+                            onChange={(e) => setCommentDraft(e.target.value)}
+                            placeholder="Add a comment..."
+                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#F0F2F5] dark:bg-[#2A3942] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!commentDraft.trim()) return;
+                              patchExtras({
+                                comments: [
+                                  ...cx.comments,
+                                  {
+                                    id: `cm_${Date.now()}`,
+                                    author: currentUser.displayName,
+                                    text: commentDraft.trim(),
+                                    createdAtMs: Date.now(),
+                                  },
+                                ].slice(-30),
+                              });
+                              setCommentDraft('');
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-[#00A884] text-white font-semibold cursor-pointer"
+                          >
+                            Post
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {postsLoading ? (
               <div className="py-12 flex items-center justify-center text-xs text-[#667781] dark:text-[#8696A0] gap-2">
                 <Loader2 className="w-4 h-4 animate-spin text-[#00A884]" />
@@ -1394,6 +1638,27 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                     {videoMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await onCreateStatus({
+                        type: activeViewing.type,
+                        text: activeViewing.text || `Reshared from ${activeViewing.authorName}`,
+                        bgColor: activeViewing.bgColor || STATUS_BG_COLORS[0],
+                        mediaUrl: activeViewing.mediaUrl || '',
+                      });
+                      setViewerIndex(null);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className="p-2 rounded-full hover:bg-white/10 cursor-pointer"
+                  aria-label="Reshare status"
+                  title="Reshare to my status"
+                >
+                  <Share2 className="w-4 h-4" />
+                </button>
                 {/* Strictly ONLY status owner can delete */}
                 {isStatusOwner && (
                   <button

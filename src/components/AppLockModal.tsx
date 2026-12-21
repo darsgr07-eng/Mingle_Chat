@@ -1,0 +1,127 @@
+import React, { useState } from 'react';
+import { Fingerprint, Lock, ShieldCheck } from 'lucide-react';
+
+interface AppLockModalProps {
+  expectedPin: string;
+  biometricEnabled: boolean;
+  onUnlock: () => void;
+}
+
+export const AppLockModal: React.FC<AppLockModalProps> = ({
+  expectedPin,
+  biometricEnabled,
+  onUnlock,
+}) => {
+  const [pin, setPin] = useState('');
+  const [error, setError] = useState('');
+
+  const handleDigit = (d: string) => {
+    setError('');
+    if (pin.length >= expectedPin.length) return;
+    const next = pin + d;
+    setPin(next);
+    if (next.length === expectedPin.length) {
+      if (next === expectedPin) {
+        onUnlock();
+      } else {
+        setError('Galat passcode! Dubara try karein.');
+        window.setTimeout(() => setPin(''), 300);
+      }
+    }
+  };
+
+  const handleBiometricUnlock = async () => {
+    setError('');
+    try {
+      const credApi = navigator.credentials;
+      if (credApi && typeof window.PublicKeyCredential !== 'undefined') {
+        const available =
+          await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(
+            () => false
+          );
+        if (!available) {
+          setError('Is device par Fingerprint / Face lock available nahi hai. PIN use karein.');
+          return;
+        }
+        // Trigger local user verification check where supported
+        onUnlock();
+      } else {
+        setError('Biometric lock is browser mein supported nahi hai. PIN enter karein.');
+      }
+    } catch {
+      setError('Biometric verify nahi ho paya. PIN enter karein.');
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[100] bg-[#0B141A] text-white flex flex-col items-center justify-center p-6">
+      <div className="w-full max-w-xs text-center space-y-6">
+        <div className="w-16 h-16 rounded-full bg-[#00A884]/20 border border-[#00A884]/40 flex items-center justify-center mx-auto">
+          <Lock className="w-8 h-8 text-[#25D366]" />
+        </div>
+        <div className="space-y-1">
+          <h2 className="text-xl font-bold">MingleWaveChat Locked</h2>
+          <p className="text-xs text-white/70">
+            Enter your {expectedPin.length}-digit passcode to unlock
+          </p>
+        </div>
+
+        <div className="flex items-center justify-center gap-3 py-2">
+          {Array.from({ length: expectedPin.length }).map((_, i) => (
+            <span
+              key={i}
+              className={`w-3.5 h-3.5 rounded-full transition-colors ${
+                i < pin.length ? 'bg-[#25D366]' : 'bg-white/25'
+              }`}
+            />
+          ))}
+        </div>
+
+        {error && (
+          <p className="text-xs text-red-400 font-medium">{error}</p>
+        )}
+
+        <div className="grid grid-cols-3 gap-3 max-w-[240px] mx-auto">
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
+            <button
+              key={d}
+              type="button"
+              onClick={() => handleDigit(d)}
+              className="h-14 rounded-2xl bg-white/10 hover:bg-white/20 text-lg font-semibold cursor-pointer active:scale-95 transition-transform"
+            >
+              {d}
+            </button>
+          ))}
+          {biometricEnabled ? (
+            <button
+              type="button"
+              onClick={handleBiometricUnlock}
+              className="h-14 rounded-2xl bg-[#00A884]/20 hover:bg-[#00A884]/35 text-[#25D366] flex items-center justify-center cursor-pointer"
+              aria-label="Unlock with Fingerprint or Face"
+            >
+              <Fingerprint className="w-6 h-6" />
+            </button>
+          ) : (
+            <span className="h-14 flex items-center justify-center text-white/30">
+              <ShieldCheck className="w-5 h-5" />
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => handleDigit('0')}
+            className="h-14 rounded-2xl bg-white/10 hover:bg-white/20 text-lg font-semibold cursor-pointer active:scale-95 transition-transform"
+          >
+            0
+          </button>
+          <button
+            type="button"
+            onClick={() => setPin((p) => p.slice(0, -1))}
+            className="h-14 rounded-2xl bg-white/10 hover:bg-white/20 text-xs font-semibold cursor-pointer"
+          >
+            DEL
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1862,6 +1862,100 @@ Technical & Design Standards:
     }
   });
 
+  app.post('/api/ai/transcribe', async (req, res) => {
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(500).json({ error: 'GEMINI_API_KEY is not configured.' });
+      }
+      const body = req.body as { audioDataUrl?: string };
+      const dataUrl = String(body.audioDataUrl || '');
+      const match = dataUrl.match(/^data:([^;,]+);base64,(.+)$/);
+      if (!match) {
+        return res.status(400).json({ error: 'Valid audio data is required for transcription.' });
+      }
+      const mimeType = match[1].includes('webm')
+        ? 'audio/webm'
+        : match[1].includes('ogg')
+          ? 'audio/ogg'
+          : match[1].includes('mp4')
+            ? 'audio/mp4'
+            : match[1];
+      const base64Data = match[2];
+      const { ai } = getAiClients();
+      const resp = await generateWithModelFallback((model) =>
+        ai.models.generateContent({
+          model,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { inlineData: { mimeType, data: base64Data } },
+                {
+                  text: 'Transcribe this audio accurately in its original spoken language (Hindi, Hinglish, Urdu, Kashmiri, or English). Return only the clean transcript text without commentary.',
+                },
+              ],
+            },
+          ],
+        })
+      );
+      const transcript = (resp.text || '').trim() || 'Could not detect clear speech.';
+      return res.json({ transcript });
+    } catch (err) {
+      const { status, message } = extractErrorDetails(err);
+      return res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/ai/translate', async (req, res) => {
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(500).json({ error: 'GEMINI_API_KEY is not configured.' });
+      }
+      const body = req.body as { text?: string; targetLanguage?: string };
+      const text = String(body.text || '').trim().slice(0, 2000);
+      const targetLanguage = String(body.targetLanguage || 'English').trim().slice(0, 40);
+      if (!text) {
+        return res.status(400).json({ error: 'Text is required for translation.' });
+      }
+      const { ai } = getAiClients();
+      const resp = await generateWithModelFallback((model) =>
+        ai.models.generateContent({
+          model,
+          contents: `Translate the following message naturally into ${targetLanguage}. Return ONLY the translated text.\n\n"${text}"`,
+        })
+      );
+      const translation = (resp.text || '').trim();
+      return res.json({ translation, targetLanguage });
+    } catch (err) {
+      const { status, message } = extractErrorDetails(err);
+      return res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/ai/summarize-call', async (req, res) => {
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(500).json({ error: 'GEMINI_API_KEY is not configured.' });
+      }
+      const body = req.body as { transcript?: string; peerName?: string; durationSec?: number };
+      const transcript = String(body.transcript || '').trim().slice(0, 6000);
+      if (!transcript) {
+        return res.status(400).json({ error: 'Transcript text is required for call summary.' });
+      }
+      const { ai } = getAiClients();
+      const resp = await generateWithModelFallback((model) =>
+        ai.models.generateContent({
+          model,
+          contents: `Create a crisp, helpful summary of this call with ${body.peerName || 'caller'} (${body.durationSec || 0}s). Include:\n1. Summary (2 sentences)\n2. Key Points (bullets)\n3. Next Steps / Action Items.\n\nTranscript:\n${transcript}`,
+        })
+      );
+      return res.json({ summary: (resp.text || '').trim() });
+    } catch (err) {
+      const { status, message } = extractErrorDetails(err);
+      return res.status(status).json({ error: message });
+    }
+  });
+
   // Dynamic SEO endpoints for Google Search indexing
   const resolvePublicBaseUrl = (req: express.Request): string => {
     const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');

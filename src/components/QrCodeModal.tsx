@@ -135,12 +135,15 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
   const [loggingIn, setLoggingIn] = useState(false);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [copiedEmail, setCopiedEmail] = useState(false);
+  const [manualQrText, setManualQrText] = useState('');
+  const [showManualInput, setShowManualInput] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastScanTimeRef = useRef<number>(0);
 
   // Generate QR code image when in "qr" tab
   useEffect(() => {
@@ -156,8 +159,9 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
     };
     const qrString = encodeMingleQrUrl(payload);
     QRCode.toDataURL(qrString, {
-      width: 320,
+      width: 360,
       margin: 2,
+      errorCorrectionLevel: 'M',
       color: {
         dark: '#111B21',
         light: '#FFFFFF',
@@ -183,15 +187,14 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
     async (raw: string) => {
       const parsed = parseMingleQrPayload(raw);
       if (!parsed) {
-        setScanError('Not a valid MingleWaveChat login QR code. Please scan a MingleWaveChat QR code.');
+        setScanError(
+          'Not a valid MingleWaveChat login QR code. Please scan a QR generated inside MingleWaveChat Settings.'
+        );
         return;
       }
       setScanError(null);
       setScannedResult(parsed);
       stopCamera();
-      // Do NOT auto-call signInWithPopup from camera rAF callback — browsers block
-      // non-gesture popups and Firebase throws auth/internal-error or auth/popup-blocked.
-      // User taps "Log in with this QR Code" below for a direct gesture.
     },
     [stopCamera]
   );
@@ -209,12 +212,16 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
 
     const startCamera = async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setCameraError('Camera not available in this browser. Upload a QR image below.');
+        setCameraError('Camera not available in this browser. Upload a QR image or paste code below.');
         return;
       }
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: facingMode } },
+          video: {
+            facingMode: { ideal: facingMode },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
           audio: false,
         });
         if (cancelled) {
@@ -228,32 +235,79 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
         await video.play();
         setCameraActive(true);
 
-        const scanFrame = () => {
+        // Optional native BarcodeDetector for fast hardware-accelerated QR decoding on Android/Chrome
+        type NativeDetector = {
+          detect: (src: HTMLVideoElement | HTMLCanvasElement) => Promise<{ rawValue?: string }[]>;
+        };
+        const BarcodeDetectorCtor = (
+          window as unknown as {
+            BarcodeDetector?: new (opts: { formats: string[] }) => NativeDetector;
+          }
+        ).BarcodeDetector;
+        let nativeDetector: NativeDetector | null = null;
+        if (BarcodeDetectorCtor) {
+          try {
+            nativeDetector = new BarcodeDetectorCtor({ formats: ['qr_code'] });
+          } catch {
+            nativeDetector = null;
+          }
+        }
+
+        const scanFrame = async (now: number) => {
           if (cancelled || !videoRef.current || !canvasRef.current) return;
-          const v = videoRef.current;
-          const c = canvasRef.current;
-          if (v.readyState === v.HAVE_ENOUGH_DATA && v.videoWidth > 0) {
-            c.width = v.videoWidth;
-            c.height = v.videoHeight;
-            const ctx = c.getContext('2d', { willReadFrequently: true });
-            if (ctx) {
-              ctx.drawImage(v, 0, 0, c.width, c.height);
-              const imgData = ctx.getImageData(0, 0, c.width, c.height);
-              const code = jsQR(imgData.data, imgData.width, imgData.height);
-              if (code?.data) {
-                void handleDecodedString(code.data);
-                return;
+          // Throttle to ~10 scans/sec so mobile CPUs stay responsive
+          if (now - lastScanTimeRef.current >= 90) {
+            lastScanTimeRef.current = now;
+            const v = videoRef.current;
+            const c = canvasRef.current;
+            if (v.readyState >= v.HAVE_CURRENT_DATA && v.videoWidth > 0) {
+              // Try native detector first
+              if (nativeDetector) {
+                try {
+                  const found = await nativeDetector.detect(v);
+                  const val = found?.[0]?.rawValue;
+                  if (val) {
+                    void handleDecodedString(val);
+                    return;
+                  }
+                } catch {
+                  // Fall through to jsQR
+                }
+              }
+
+              // Downscale to max 640px wide for fast, reliable jsQR decoding
+              const maxSide = 640;
+              const scale = Math.min(1, maxSide / Math.max(v.videoWidth, v.videoHeight));
+              c.width = Math.max(160, Math.round(v.videoWidth * scale));
+              c.height = Math.max(160, Math.round(v.videoHeight * scale));
+              const ctx = c.getContext('2d', { willReadFrequently: true });
+              if (ctx) {
+                ctx.drawImage(v, 0, 0, c.width, c.height);
+                const imgData = ctx.getImageData(0, 0, c.width, c.height);
+                const code = jsQR(imgData.data, imgData.width, imgData.height, {
+                  inversionAttempts: 'attemptBoth',
+                });
+                if (code?.data) {
+                  void handleDecodedString(code.data);
+                  return;
+                }
               }
             }
           }
-          rafRef.current = requestAnimationFrame(scanFrame);
+          if (!cancelled) {
+            rafRef.current = requestAnimationFrame((t) => {
+              void scanFrame(t);
+            });
+          }
         };
 
-        rafRef.current = requestAnimationFrame(scanFrame);
+        rafRef.current = requestAnimationFrame((t) => {
+          void scanFrame(t);
+        });
       } catch {
         if (!cancelled) {
           setCameraError(
-            'Camera permission declined or unavailable. You can scan a QR code image from your device.'
+            'Camera permission declined or unavailable. Upload a saved QR screenshot or paste the QR link below.'
           );
         }
       }
@@ -275,21 +329,57 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
 
     try {
       const bitmap = await createImageBitmap(file);
-      const canvas = document.createElement('canvas');
-      canvas.width = bitmap.width;
-      canvas.height = bitmap.height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.drawImage(bitmap, 0, 0);
-      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const code = jsQR(imgData.data, imgData.width, imgData.height);
-      if (!code?.data) {
-        setScanError('Could not detect a QR code in that image. Try a clearer QR image.');
+      const tryDecodeAtScale = (maxSide: number): string | null => {
+        const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(120, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(120, Math.round(bitmap.height * scale));
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) return null;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(imgData.data, imgData.width, imgData.height, {
+          inversionAttempts: 'attemptBoth',
+        });
+        return code?.data || null;
+      };
+
+      const decoded =
+        tryDecodeAtScale(1024) ||
+        tryDecodeAtScale(640) ||
+        tryDecodeAtScale(1600);
+      bitmap.close?.();
+
+      if (!decoded) {
+        setScanError('Could not detect a QR code in that image. Try cropping closer to the QR code or paste the QR link.');
         return;
       }
-      await handleDecodedString(code.data);
+      await handleDecodedString(decoded);
     } catch {
-      setScanError('Unable to read that image file.');
+      setScanError('Unable to read that image file. Try a PNG/JPG screenshot.');
+    }
+  };
+
+  const handleCopyQrLink = async () => {
+    if (!account) return;
+    const payload: MingleQrPayload = {
+      v: 1,
+      app: 'mingle',
+      uid: account.uid,
+      email: account.email,
+      displayName: account.displayName,
+      token: qrTokenSeed,
+      issuedAt: Date.now(),
+    };
+    const qrString = encodeMingleQrUrl(payload);
+    try {
+      await navigator.clipboard.writeText(qrString);
+      setCopiedEmail(true);
+      window.setTimeout(() => setCopiedEmail(false), 1800);
+    } catch {
+      // Ignore clipboard failure
     }
   };
 
@@ -370,7 +460,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                   {account.displayName}
                 </div>
                 <div className="text-xs text-[#667781] dark:text-[#8696A0]">
-                  MingleWaveChat QR Code
+                  MingleWaveChat Login QR Code
                 </div>
               </div>
 
@@ -389,28 +479,37 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
               </div>
 
               <p className="text-xs text-[#667781] dark:text-[#8696A0] max-w-xs leading-relaxed">
-                Scan this QR code on another phone or tablet using Scan QR Code to log into your MingleWaveChat account.
+                Scan this QR code or share the QR link on another device to jump straight into login for <span className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">{account.email}</span>.
               </p>
 
-              <div className="flex items-center gap-2.5 w-full">
+              <div className="flex items-center gap-2 w-full">
                 <button
                   type="button"
                   onClick={handleDownloadQr}
                   disabled={!qrDataUrl}
-                  className="flex-1 min-h-[44px] py-2.5 px-4 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                  className="flex-1 min-h-[44px] py-2.5 px-3 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
                   <span>Save QR</span>
                 </button>
                 <button
                   type="button"
+                  onClick={handleCopyQrLink}
+                  className="flex-1 min-h-[44px] py-2.5 px-3 rounded-full bg-[#F0F2F5] dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  {copiedEmail ? <Check className="w-4 h-4 text-[#00A884]" /> : <Copy className="w-4 h-4" />}
+                  <span>{copiedEmail ? 'Link Copied' : 'Copy QR Link'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() =>
                     setQrTokenSeed(Math.random().toString(36).slice(2, 10))
                   }
-                  className="min-h-[44px] py-2.5 px-4 rounded-full bg-[#F0F2F5] dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-sm font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] rounded-full bg-[#F0F2F5] dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] flex items-center justify-center cursor-pointer"
+                  aria-label="Regenerate QR code"
+                  title="Regenerate QR code"
                 >
                   <RefreshCw className="w-4 h-4" />
-                  <span>Reset</span>
                 </button>
               </div>
             </div>
@@ -445,6 +544,9 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                       </button>
                     </div>
                   </div>
+                  <p className="text-[11px] text-[#667781] dark:text-[#8696A0] leading-relaxed">
+                    Security ke liye button dabane par Google / account verify karke turant sign-in hoga.
+                  </p>
                   {scanError && (
                     <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-[11px] text-red-600 dark:text-red-400 leading-relaxed text-left">
                       {scanError}
@@ -523,7 +625,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                   )}
 
                   <p className="text-xs text-[#667781] dark:text-[#8696A0] text-center">
-                    Point your camera at a MingleWaveChat QR code, or pick a saved QR code image from your device to log in.
+                    Point your camera at a MingleWaveChat QR code, pick a saved screenshot, or paste the QR link below.
                   </p>
 
                   <input
@@ -542,6 +644,34 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                     <ImageUp className="w-4 h-4 text-[#00A884]" />
                     <span>Scan QR Image from Device</span>
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowManualInput((v) => !v)}
+                    className="text-xs text-[#008069] dark:text-[#00A884] font-semibold hover:underline cursor-pointer"
+                  >
+                    {showManualInput ? 'Hide paste box' : 'Camera nahi chal raha? QR Link paste karein'}
+                  </button>
+
+                  {showManualInput && (
+                    <div className="w-full space-y-2">
+                      <input
+                        type="text"
+                        value={manualQrText}
+                        onChange={(e) => setManualQrText(e.target.value)}
+                        placeholder="Paste ?mingleQr=... link or QR code text"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleDecodedString(manualQrText)}
+                        disabled={!manualQrText.trim()}
+                        className="w-full py-2.5 rounded-full bg-[#00A884] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        Verify QR Link
+                      </button>
+                    </div>
+                  )}
                 </>
               )}
             </div>

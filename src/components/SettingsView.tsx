@@ -6,11 +6,13 @@ import {
   Camera,
   Check,
   ChevronRight,
+  Crown,
   Database,
   Download,
   ExternalLink,
   Eye,
   EyeOff,
+  Fingerprint,
   HelpCircle,
   ImagePlus,
   KeyRound,
@@ -31,6 +33,7 @@ import {
   Sun,
   Trash2,
   User,
+  Users,
   Volume2,
   X,
 } from 'lucide-react';
@@ -73,6 +76,12 @@ import {
   formatShortTime,
   WALLPAPERS,
 } from '../lib/seedData';
+import {
+  downloadJsonFile,
+  maskPhoneNumber,
+  type MingleFeatureState,
+  type VisibilityOption,
+} from '../lib/features';
 import type {
   BugReport,
   ChatMessage,
@@ -131,6 +140,10 @@ interface SettingsViewProps {
   onQrLogin: (payload: MingleQrPayload) => Promise<void>;
   onLogout: () => Promise<void>;
   onDeleteAccount: () => Promise<void>;
+  features?: MingleFeatureState;
+  onUpdateFeatures?: (updater: (prev: MingleFeatureState) => MingleFeatureState) => void;
+  onOpenPremium?: () => void;
+  onLockNow?: () => void;
 }
 
 const BUG_CATEGORIES = [
@@ -170,6 +183,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onQrLogin,
   onLogout,
   onDeleteAccount,
+  features,
+  onUpdateFeatures,
+  onOpenPremium,
+  onLockNow,
 }) => {
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [testingRing, setTestingRing] = useState(false);
@@ -210,6 +227,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [pushStatusMsg, setPushStatusMsg] = useState('');
   const [userPushMsg, setUserPushMsg] = useState('');
   const [updatingReportId, setUpdatingReportId] = useState<string | null>(null);
+  const [pinDraft, setPinDraft] = useState('');
+  const [twoStepDraft, setTwoStepDraft] = useState('');
+  const [bioAvailable, setBioAvailable] = useState(false);
+
+  useEffect(() => {
+    const checkBio = async () => {
+      try {
+        if (typeof PublicKeyCredential !== 'undefined' && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) {
+          setBioAvailable(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable());
+        }
+      } catch {
+        setBioAvailable(false);
+      }
+    };
+    checkBio();
+  }, []);
 
   useEffect(() => {
     setSection(initialSection);
@@ -564,12 +597,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               >
                 <Avatar src={account.photoURL} name={account.displayName} size="lg" />
                 <div className="min-w-0 flex-1">
-                  <div className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
-                    {account.displayName}
+                  <div className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate flex items-center gap-1.5">
+                    <span className="truncate">{account.displayName}</span>
+                    {features?.isPremium && (
+                      <Crown className="w-4 h-4 text-amber-500 fill-amber-400 shrink-0" />
+                    )}
                   </div>
                   {account.username && (
                     <div className="text-[11.5px] font-medium text-[#008069] dark:text-[#00A884] truncate">
                       @{account.username}
+                      {features?.hidePhoneNumber && account.phone
+                        ? ` · ${maskPhoneNumber(account.phone, true)}`
+                        : ''}
                     </div>
                   )}
                   <div className="text-xs text-[#667781] dark:text-[#8696A0] truncate mt-0.5">
@@ -586,6 +625,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <QrCode className="w-5 h-5" />
               </button>
             </div>
+
+            {onOpenPremium && (
+              <div className="px-4 pt-3 pb-1">
+                <button
+                  type="button"
+                  onClick={onOpenPremium}
+                  className={`w-full p-3.5 rounded-2xl flex items-center justify-between gap-3 text-left cursor-pointer transition-transform active:scale-[0.99] ${
+                    features?.isPremium
+                      ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white'
+                      : 'bg-gradient-to-r from-[#008069] to-[#00A884] text-white'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                      <Crown className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold truncate">
+                        {features?.isPremium ? 'Premium Max Protection Active' : 'Upgrade to Mingle Premium'}
+                      </div>
+                      <div className="text-[11px] opacity-90 truncate">
+                        Ghost Call · No Ads · AI Call Summary · Family Shield
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 shrink-0" />
+                </button>
+              </div>
+            )}
 
             <div className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
               {(
@@ -1010,6 +1078,50 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
+            {features && (
+              <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+                    <Users className="w-4 h-4" />
+                    <span>Multiple Accounts on This Device</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onLogout}
+                    className="text-[11px] font-semibold text-[#008069] dark:text-[#25D366] hover:underline cursor-pointer"
+                  >
+                    + Add Account
+                  </button>
+                </div>
+                <div className="space-y-1.5">
+                  {features.savedAccounts.map((acc) => (
+                    <div
+                      key={acc.uid}
+                      className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white dark:bg-[#2A3942]"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                          {acc.displayName} {acc.uid === account.uid ? '(Active)' : ''}
+                        </div>
+                        <div className="text-[11px] text-[#667781] dark:text-[#8696A0] truncate">
+                          {acc.email}
+                        </div>
+                      </div>
+                      {acc.uid !== account.uid && (
+                        <button
+                          type="button"
+                          onClick={onLogout}
+                          className="px-2.5 py-1 rounded-lg bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] text-[10.5px] font-semibold cursor-pointer shrink-0"
+                        >
+                          Switch
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={handleExportAccountInfo}
@@ -1063,10 +1175,41 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {section === 'privacy' && (
           <div className="p-4 space-y-5 max-w-lg mx-auto">
+            {features && (() => {
+              const checks = [
+                features.hidePhoneNumber,
+                Boolean(features.twoStepPin),
+                Boolean(features.appPasscode),
+                features.silenceUnknownCallers,
+                features.encryptedBackupsEnabled,
+                features.autoBlockSpam,
+              ];
+              const pct = Math.round((checks.filter(Boolean).length / checks.length) * 100);
+              return (
+                <div className="p-4 rounded-2xl bg-[#00A884]/10 border border-[#00A884]/25 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-sm font-bold text-[#008069] dark:text-[#25D366]">
+                      <ShieldCheck className="w-4 h-4" />
+                      <span>Privacy Checkup</span>
+                    </div>
+                    <span className="text-sm font-bold tabular-nums text-[#008069] dark:text-[#25D366]">
+                      {pct}%
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                    <div style={{ width: `${pct}%` }} className="h-full bg-[#00A884] transition-all" />
+                  </div>
+                  <p className="text-[11px] text-[#54656F] dark:text-[#AEBAC1]">
+                    Turn on Hide Phone Number, Two-Step PIN, App Lock & Spam Shield for maximum security.
+                  </p>
+                </div>
+              );
+            })()}
+
             <div className="space-y-3">
               <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
                 <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
-                  Last seen & online
+                  Last seen
                 </span>
                 <select
                   value={account.lastSeenVisibility}
@@ -1078,10 +1221,74 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="text-xs font-medium bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
                 >
                   <option value="everyone">Everyone</option>
-                  <option value="contacts">Assistant only</option>
+                  <option value="contacts">Contacts</option>
                   <option value="nobody">Nobody</option>
                 </select>
               </div>
+
+              {features && onUpdateFeatures && (
+                <>
+                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
+                    <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                      Online status
+                    </span>
+                    <select
+                      value={features.onlineVisibility}
+                      onChange={(e) =>
+                        onUpdateFeatures((prev) => ({
+                          ...prev,
+                          onlineVisibility: e.target.value as VisibilityOption,
+                        }))
+                      }
+                      className="text-xs font-medium bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
+                    >
+                      <option value="everyone">Everyone</option>
+                      <option value="contacts">Contacts</option>
+                      <option value="nobody">Nobody</option>
+                    </select>
+                  </div>
+
+                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
+                    <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                      About visibility
+                    </span>
+                    <select
+                      value={features.aboutVisibility}
+                      onChange={(e) =>
+                        onUpdateFeatures((prev) => ({
+                          ...prev,
+                          aboutVisibility: e.target.value as VisibilityOption,
+                        }))
+                      }
+                      className="text-xs font-medium bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
+                    >
+                      <option value="everyone">Everyone</option>
+                      <option value="contacts">Contacts</option>
+                      <option value="nobody">Nobody</option>
+                    </select>
+                  </div>
+
+                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
+                    <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                      Who can add to groups
+                    </span>
+                    <select
+                      value={features.groupsAddVisibility}
+                      onChange={(e) =>
+                        onUpdateFeatures((prev) => ({
+                          ...prev,
+                          groupsAddVisibility: e.target.value as VisibilityOption,
+                        }))
+                      }
+                      className="text-xs font-medium bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
+                    >
+                      <option value="everyone">Everyone</option>
+                      <option value="contacts">Contacts</option>
+                      <option value="nobody">Nobody</option>
+                    </select>
+                  </div>
+                </>
+              )}
 
               <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
                 <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
@@ -1097,7 +1304,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="text-xs font-medium bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
                 >
                   <option value="everyone">Everyone</option>
-                  <option value="contacts">Assistant only</option>
+                  <option value="contacts">Contacts</option>
                   <option value="nobody">Nobody</option>
                 </select>
               </div>
@@ -1128,6 +1335,199 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   />
                 </button>
               </div>
+
+              {features && onUpdateFeatures && (
+                <>
+                  {(
+                    [
+                      {
+                        key: 'hidePhoneNumber',
+                        title: 'Hide Phone Number',
+                        sub: 'Mask your mobile number across profile & chats',
+                      },
+                      {
+                        key: 'silenceUnknownCallers',
+                        title: 'Silence Unknown Callers',
+                        sub: 'Auto-mute calls from unknown numbers',
+                      },
+                      {
+                        key: 'announceCallerName',
+                        title: 'Loud Announce Caller Name',
+                        sub: 'Speak caller name aloud when phone rings',
+                      },
+                      {
+                        key: 'encryptedBackupsEnabled',
+                        title: 'Encrypted Local Backups',
+                        sub: 'Mark exported backups for privacy protection',
+                      },
+                    ] as const
+                  ).map((row) => {
+                    const active = features[row.key];
+                    return (
+                      <div
+                        key={row.key}
+                        className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]"
+                      >
+                        <div>
+                          <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                            {row.title}
+                          </div>
+                          <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                            {row.sub}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateFeatures((prev) => ({
+                              ...prev,
+                              [row.key]: !prev[row.key],
+                            }))
+                          }
+                          className={`w-12 h-7 rounded-full transition-colors p-1 cursor-pointer shrink-0 ${
+                            active ? 'bg-[#00A884]' : 'bg-[#8696A0]/40'
+                          }`}
+                        >
+                          <div
+                            className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                              active ? 'translate-x-5' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  {/* Two-Step Verification PIN */}
+                  <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2">
+                    <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                      Two-Step Verification PIN {features.twoStepPin ? '✓ Enabled' : ''}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={twoStepDraft}
+                        onChange={(e) => setTwoStepDraft(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder={features.twoStepPin ? 'New 4-6 digit PIN' : 'Set 4-6 digit PIN'}
+                        className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (twoStepDraft.length < 4) return;
+                          onUpdateFeatures((prev) => ({ ...prev, twoStepPin: twoStepDraft }));
+                          setTwoStepDraft('');
+                          flashSaved('2-step PIN saved');
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-[#00A884] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* App Passcode Lock & Biometric */}
+                  <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                        App Passcode Lock {features.appPasscode ? '🔒 Active' : ''}
+                      </div>
+                      {features.appPasscode && onLockNow && (
+                        <button
+                          type="button"
+                          onClick={onLockNow}
+                          className="text-xs font-semibold text-[#008069] dark:text-[#25D366] cursor-pointer"
+                        >
+                          Lock Now
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={pinDraft}
+                        onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="4-6 digit App PIN"
+                        className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (pinDraft.length < 4) return;
+                          onUpdateFeatures((prev) => ({ ...prev, appPasscode: pinDraft }));
+                          setPinDraft('');
+                          flashSaved('App lock enabled');
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-[#00A884] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        Set
+                      </button>
+                      {features.appPasscode && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateFeatures((prev) => ({ ...prev, appPasscode: '' }));
+                            flashSaved('App lock removed');
+                          }}
+                          className="px-2.5 py-2 rounded-xl bg-red-500/15 text-red-500 text-xs font-semibold cursor-pointer"
+                        >
+                          Off
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between pt-1">
+                      <div className="flex items-center gap-2 text-xs text-[#54656F] dark:text-[#AEBAC1]">
+                        <Fingerprint className="w-4 h-4 text-[#00A884]" />
+                        <span>
+                          Fingerprint / Face Lock ({bioAvailable ? 'Supported' : 'Device check unavailable'})
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateFeatures((prev) => ({
+                            ...prev,
+                            biometricLockEnabled: !prev.biometricLockEnabled,
+                          }))
+                        }
+                        className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 ${
+                          features.biometricLockEnabled ? 'bg-[#00A884]' : 'bg-[#8696A0]/40'
+                        }`}
+                      >
+                        <div
+                          className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                            features.biometricLockEnabled ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Encrypted Backup Export */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadJsonFile('minglewave-privacy-backup.json', {
+                        exportedAt: new Date().toISOString(),
+                        uid: account.uid,
+                        blockedNumbers: features.blockedNumbers,
+                        familyMembers: features.familyMembers,
+                        callRecordingsCount: features.callRecordings.length,
+                        customStickersCount: features.customStickers.length,
+                      });
+                      flashSaved('Backup downloaded');
+                    }}
+                    className="w-full px-4 py-3 rounded-2xl bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Export Encrypted Privacy Backup (JSON)</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
         )}

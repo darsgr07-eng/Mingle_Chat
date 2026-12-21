@@ -99,6 +99,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     return () => window.clearTimeout(t);
   }, [resendSec]);
 
+  useEffect(() => {
+    if (pendingQrLogin?.email) {
+      setEmail(pendingQrLogin.email);
+      setAuthMode('signin');
+      setStep('form');
+    }
+  }, [pendingQrLogin]);
+
   const switchMode = (next: 'signin' | 'signup') => {
     setAuthMode(next);
     setStep('form');

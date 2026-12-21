@@ -3,6 +3,7 @@ import {
   Camera,
   Check,
   Copy,
+  Flag,
   Loader2,
   Lock,
   LogOut,
@@ -30,6 +31,10 @@ import {
   getResolvedChatTitle,
   MINGLE_ASSISTANT_ID,
 } from '../lib/seedData';
+import {
+  DEFAULT_GROUP_EXTRAS,
+  type MingleFeatureState,
+} from '../lib/features';
 import type {
   CallType,
   ChatThread,
@@ -69,6 +74,9 @@ interface ChatInfoModalProps {
   onBatchRemoveGroupMembers?: (chat: ChatThread, targetUids: string[]) => Promise<void>;
   onLookupUser?: (lookupKey: string) => Promise<UserLookupProfile | null>;
   onAddGroupMember?: (chat: ChatThread, member: UserLookupProfile) => Promise<void>;
+  features?: MingleFeatureState;
+  onUpdateFeatures?: (updater: (prev: MingleFeatureState) => MingleFeatureState) => void;
+  onReportUser?: (targetLabel: string) => void;
 }
 
 export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
@@ -88,6 +96,9 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
   onBatchRemoveGroupMembers,
   onLookupUser,
   onAddGroupMember,
+  features,
+  onUpdateFeatures,
+  onReportUser,
 }) => {
   const isAssistant = chat.participantIds.includes(MINGLE_ASSISTANT_ID);
   const resolvedTitle = getResolvedChatTitle(chat, currentUid);
@@ -119,6 +130,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
   const memberPressTimerRef = useRef<number | null>(null);
   const memberPressStartRef = useRef<{ x: number; y: number } | null>(null);
   const suppressMemberClickRef = useRef(false);
+  const [newTopicText, setNewTopicText] = useState('');
 
   const peerUid =
     !isAssistant && chat.type === 'direct'
@@ -881,6 +893,165 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                 </form>
               )}
             </div>
+          )}
+
+          {isGroupOrCommunity && features && onUpdateFeatures && (() => {
+            const gx = features.groupExtrasByChat[chat.chatId] || DEFAULT_GROUP_EXTRAS;
+            const patchGroup = (partial: Partial<typeof gx>) => {
+              onUpdateFeatures((prev) => ({
+                ...prev,
+                groupExtrasByChat: {
+                  ...prev.groupExtrasByChat,
+                  [chat.chatId]: {
+                    ...(prev.groupExtrasByChat[chat.chatId] || DEFAULT_GROUP_EXTRAS),
+                    ...partial,
+                  },
+                },
+              }));
+            };
+            return (
+              <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] space-y-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[#008069] dark:text-[#00A884] flex items-center gap-1.5">
+                    <Settings className="w-3.5 h-3.5" />
+                    <span>Supergroup Controls</span>
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] font-semibold">
+                    Up to 200,000 members
+                  </span>
+                </div>
+
+                {/* Topics */}
+                <div className="space-y-1.5">
+                  <div className="font-medium text-[#54656F] dark:text-[#AEBAC1]">Topics</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {gx.topics.map((topic) => (
+                      <span
+                        key={topic}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white dark:bg-[#202C33] font-medium text-[#111B21] dark:text-[#E9EDEF]"
+                      >
+                        #{topic}
+                        {isAdmin && gx.topics.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => patchGroup({ topics: gx.topics.filter((t) => t !== topic) })}
+                            className="text-red-500 cursor-pointer"
+                            aria-label={`Remove ${topic}`}
+                          >
+                            ×
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                  {isAdmin && (
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={newTopicText}
+                        onChange={(e) => setNewTopicText(e.target.value)}
+                        placeholder="Add topic..."
+                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#202C33] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const t = newTopicText.trim();
+                          if (!t || gx.topics.includes(t)) return;
+                          patchGroup({ topics: [...gx.topics, t] });
+                          setNewTopicText('');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#00A884] text-white font-semibold cursor-pointer"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Welcome Message */}
+                <div className="space-y-1">
+                  <div className="font-medium text-[#54656F] dark:text-[#AEBAC1]">Welcome message</div>
+                  <input
+                    type="text"
+                    disabled={!isAdmin}
+                    value={gx.welcomeMessage}
+                    onChange={(e) => patchGroup({ welcomeMessage: e.target.value })}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] focus:outline-none disabled:opacity-70"
+                  />
+                </div>
+
+                {/* Toggles */}
+                {isAdmin && (
+                  <div className="space-y-2 pt-1">
+                    {(
+                      [
+                        { key: 'isPublic', label: 'Public group (discoverable)' },
+                        { key: 'requireApproval', label: 'Member approval requests' },
+                        { key: 'antiSpamEnabled', label: 'Anti-spam moderation tools' },
+                        { key: 'hideMemberList', label: 'Hide member list from non-admins' },
+                      ] as const
+                    ).map((item) => (
+                      <label key={item.key} className="flex items-center justify-between gap-2 cursor-pointer">
+                        <span className="text-[#111B21] dark:text-[#E9EDEF]">{item.label}</span>
+                        <input
+                          type="checkbox"
+                          checked={gx[item.key]}
+                          onChange={(e) => patchGroup({ [item.key]: e.target.checked })}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                )}
+
+                {/* Admin Permissions */}
+                {isAdmin && (
+                  <div className="pt-2 border-t border-black/10 dark:border-white/10 space-y-1.5">
+                    <div className="font-medium text-[#54656F] dark:text-[#AEBAC1]">Admin permissions</div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(
+                        [
+                          { key: 'canPin', label: 'Pin messages' },
+                          { key: 'canModerate', label: 'Moderate' },
+                          { key: 'canInvite', label: 'Invite links' },
+                          { key: 'canManageTopics', label: 'Manage topics' },
+                        ] as const
+                      ).map((perm) => (
+                        <label key={perm.key} className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={gx.adminPermissions[perm.key]}
+                            onChange={(e) =>
+                              patchGroup({
+                                adminPermissions: {
+                                  ...gx.adminPermissions,
+                                  [perm.key]: e.target.checked,
+                                },
+                              })
+                            }
+                          />
+                          <span>{perm.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {!isAssistant && onReportUser && (
+            <button
+              type="button"
+              onClick={() => {
+                onReportUser(resolvedTitle);
+                onClose();
+              }}
+              className="w-full px-4 py-3 rounded-2xl bg-amber-500/10 text-amber-700 dark:text-amber-300 text-sm font-medium flex items-center gap-3 cursor-pointer"
+            >
+              <Flag className="w-4 h-4" />
+              <span>Report {isGroupOrCommunity ? 'group' : 'user'}</span>
+            </button>
           )}
 
           <button

@@ -132,6 +132,15 @@ import { NexxoraWebsite } from './components/NexxoraWebsite';
 import { ChatInfoModal, ImageLightbox } from './components/Modals';
 import { NewChatModal } from './components/NewChatModal';
 import { Avatar } from './components/Avatar';
+import { PremiumModal } from './components/PremiumModal';
+import { AppLockModal } from './components/AppLockModal';
+import {
+  DEFAULT_FEATURE_STATE,
+  loadFeatureState,
+  saveFeatureState,
+  type CallRecordingItem,
+  type MingleFeatureState,
+} from './lib/features';
 import {
   parseMingleQrPayload,
   type MingleQrPayload,
@@ -159,6 +168,53 @@ export default function App() {
   });
   const [openStatusComposer, setOpenStatusComposer] = useState(false);
   const [autoSpeak, setAutoSpeak] = useState(true);
+  const [features, setFeatures] = useState<MingleFeatureState>(() => ({ ...DEFAULT_FEATURE_STATE }));
+  const [showPremiumModal, setShowPremiumModal] = useState(false);
+  const [appUnlocked, setAppUnlocked] = useState(false);
+  const [activeCallIsGhost, setActiveCallIsGhost] = useState(false);
+  const loadedFeaturesUidRef = useRef<string>('');
+
+  const handleUpdateFeatures = useCallback(
+    (updater: (prev: MingleFeatureState) => MingleFeatureState) => {
+      setFeatures((prev) => {
+        const next = updater(prev);
+        if (account?.uid) {
+          saveFeatureState(account.uid, next);
+        }
+        return next;
+      });
+    },
+    [account?.uid]
+  );
+
+  // Load per-user feature store & remember account for Multiple Accounts switcher
+  useEffect(() => {
+    if (!account?.uid) {
+      loadedFeaturesUidRef.current = '';
+      setAppUnlocked(false);
+      return;
+    }
+    if (loadedFeaturesUidRef.current === account.uid) return;
+    loadedFeaturesUidRef.current = account.uid;
+    const loaded = loadFeatureState(account.uid);
+    const existing = loaded.savedAccounts.filter((a) => a.uid !== account.uid);
+    const updated: MingleFeatureState = {
+      ...loaded,
+      savedAccounts: [
+        {
+          uid: account.uid,
+          email: account.email,
+          displayName: account.displayName,
+          photoURL: account.photoURL || '',
+          lastUsedMs: Date.now(),
+        },
+        ...existing,
+      ].slice(0, 6),
+    };
+    setFeatures(updated);
+    saveFeatureState(account.uid, updated);
+    setAppUnlocked(!updated.appPasscode);
+  }, [account?.uid, account?.email, account?.displayName, account?.photoURL]);
   const [preferredLanguage, setPreferredLanguage] = useState<PreferredLanguage>(() => {
     try {
       const saved = localStorage.getItem('mingle_lang');
@@ -1179,9 +1235,17 @@ export default function App() {
         return;
       }
 
+      const isGmail =
+        Boolean(targetEmail) && /^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(targetEmail);
+      if (targetEmail && !isGmail) {
+        const msg = `QR scan successful (${targetEmail}). Non-Gmail account ke liye neeche prefilled email aur password se Sign In karein.`;
+        setLoginError(msg);
+        return;
+      }
+
       const qrProvider = new GoogleAuthProvider();
       const params: Record<string, string> = { prompt: 'select_account' };
-      if (targetEmail && /^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(targetEmail)) {
+      if (isGmail) {
         params.login_hint = targetEmail;
       }
       qrProvider.setCustomParameters(params);
@@ -1220,7 +1284,9 @@ export default function App() {
         return;
       }
       const friendly = formatFirebaseAuthError(err, 'QR Login');
-      setLoginError(friendly);
+      setLoginError(
+        `${friendly} — Agar popup block ho raha hai toh prefilled Email/Password se Sign In karein.`
+      );
       throw new Error(friendly);
     } finally {
       setLoginLoading(false);
@@ -2803,6 +2869,39 @@ export default function App() {
     }
   };
 
+  const scheduledDispatchRef = useRef({
+    scheduledMessages: features.scheduledMessages,
+    chats: resolvedChats,
+    send: handleSendMessage,
+  });
+  scheduledDispatchRef.current = {
+    scheduledMessages: features.scheduledMessages,
+    chats: resolvedChats,
+    send: handleSendMessage,
+  };
+
+  useEffect(() => {
+    if (!account?.uid) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const { scheduledMessages, chats: curChats, send } = scheduledDispatchRef.current;
+      const due = scheduledMessages.filter((item) => item.scheduledForMs <= now);
+      if (due.length === 0) return;
+      const dueIds = new Set(due.map((d) => d.id));
+      handleUpdateFeatures((prev) => ({
+        ...prev,
+        scheduledMessages: prev.scheduledMessages.filter((item) => !dueIds.has(item.id)),
+      }));
+      due.forEach((item) => {
+        const target = curChats.find((c) => c.chatId === item.chatId);
+        if (target) {
+          send(target, { type: 'text', text: item.text }).catch(() => undefined);
+        }
+      });
+    }, 10_000);
+    return () => window.clearInterval(timer);
+  }, [account?.uid, handleUpdateFeatures]);
+
   const RINGING_TTL_MS = 120_000;
 
   const isCallActiveWindow = useCallback((c: CallLog, nowMs = Date.now()) => {
@@ -2815,9 +2914,11 @@ export default function App() {
 
   const handleStartCall = async (
     callType: CallType,
-    target?: { uid: string; name: string; avatar?: string }
+    target?: { uid: string; name: string; avatar?: string },
+    opts?: { ghost?: boolean }
   ) => {
     if (!account) return;
+    setActiveCallIsGhost(Boolean(opts?.ghost && features.isPremium));
     const nowCheck = Date.now();
     // Auto-expire any stale unanswered ringing calls so they never block new calls
     calls
@@ -4270,6 +4371,73 @@ export default function App() {
 
   const showMobileChat = activeTab === 'chats' && Boolean(activeChatId);
 
+  const handleTriggerAiCallMe = async () => {
+    if (!account) return;
+    const callId = generateId('call');
+    const now = Date.now();
+    const callDoc: CallLog = {
+      callId,
+      callerId: MINGLE_ASSISTANT_ID,
+      callerName: MINGLE_ASSISTANT_NAME,
+      callerAvatar: '',
+      calleeId: account.uid,
+      calleeName: account.displayName || 'User',
+      calleeAvatar: (account.photoURL || '').slice(0, 50000),
+      participantIds: [MINGLE_ASSISTANT_ID, account.uid],
+      callType: 'audio',
+      status: 'ringing',
+      durationSec: 0,
+      createdAtMs: now,
+    };
+    setActiveCallIsGhost(false);
+    try {
+      await setDoc(doc(db, 'calls', callId), {
+        ...callDoc,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      console.error('Failed to trigger AI call:', err);
+    }
+  };
+
+  const handleForwardMessage = async (targetChatId: string, msg: ChatMessage) => {
+    const targetChat = resolvedChats.find((c) => c.chatId === targetChatId);
+    if (!targetChat) return;
+    await handleSendMessage(targetChat, {
+      type: msg.type,
+      text: msg.text ? `Forwarded: ${msg.text}` : msg.text,
+      mediaUrl: msg.mediaUrl || undefined,
+      audioDurationSec: msg.audioDurationSec || undefined,
+    });
+  };
+
+  const handleReportUser = (targetLabel: string) => {
+    handleUpdateFeatures((prev) => ({
+      ...prev,
+      spamReportedUids: prev.spamReportedUids.includes(targetLabel)
+        ? prev.spamReportedUids
+        : [targetLabel, ...prev.spamReportedUids].slice(0, 50),
+    }));
+  };
+
+  const handleSaveCallRecording = (item: CallRecordingItem) => {
+    handleUpdateFeatures((prev) => ({
+      ...prev,
+      callRecordings: [item, ...prev.callRecordings].slice(0, 30),
+    }));
+  };
+
+  if (features.appPasscode && !appUnlocked) {
+    return (
+      <AppLockModal
+        expectedPin={features.appPasscode}
+        biometricEnabled={features.biometricLockEnabled}
+        onUnlock={() => setAppUnlocked(true)}
+      />
+    );
+  }
+
   return (
     <div
       style={{ height: 'var(--visual-viewport-height, 100dvh)' }}
@@ -4427,6 +4595,10 @@ export default function App() {
             onOpenNexxoraSite={handleOpenNexxoraSite}
             onExportAllChats={handleExportAllChats}
             onQrLogin={handleQrLogin}
+            features={features}
+            onUpdateFeatures={handleUpdateFeatures}
+            onOpenPremium={() => setShowPremiumModal(true)}
+            onLockNow={() => setAppUnlocked(false)}
             onLogout={async () => {
               if (firebaseUser) {
                 await updateOwnPresence(firebaseUser.uid, {
@@ -4590,6 +4762,8 @@ export default function App() {
             onCreateChannelPost={handleCreateChannelPost}
             onDeleteChannelPost={handleDeleteChannelPost}
             onReactChannelPost={handleReactChannelPost}
+            features={features}
+            onUpdateFeatures={handleUpdateFeatures}
           />
         ) : activeTab === 'communities' ? (
           <CommunitiesTab
@@ -4617,7 +4791,11 @@ export default function App() {
             currentUid={account.uid}
             calls={resolvedCalls}
             contacts={callContacts}
+            features={features}
+            onUpdateFeatures={handleUpdateFeatures}
             onStartCall={handleStartCall}
+            onTriggerAiCallMe={handleTriggerAiCallMe}
+            onOpenPremium={() => setShowPremiumModal(true)}
             onClearCalls={async () => {
               const deletable = calls.filter(
                 (c) => c.callerId === account.uid || c.calleeId === account.uid
@@ -4784,6 +4962,28 @@ export default function App() {
             onDeleteChat={() => handleDeleteChat(activeChat)}
             onLeaveChat={() => handleLeaveChat(activeChat)}
             onViewImage={(url, caption) => setLightbox({ url, caption })}
+            features={features}
+            onUpdateFeatures={handleUpdateFeatures}
+            allChats={resolvedChats}
+            onForwardMessage={handleForwardMessage}
+            onScheduleMessage={(msgText, scheduledForMs) => {
+              handleUpdateFeatures((prev) => ({
+                ...prev,
+                scheduledMessages: [
+                  {
+                    id: `sch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                    chatId: activeChat.chatId,
+                    chatTitle: getResolvedChatTitle(activeChat, account.uid),
+                    text: msgText,
+                    scheduledForMs,
+                    createdAtMs: Date.now(),
+                  },
+                  ...prev.scheduledMessages,
+                ].slice(0, 30),
+              }));
+            }}
+            onOpenPremium={() => setShowPremiumModal(true)}
+            onReportUser={handleReportUser}
           />
         ) : (
           <div className="h-full flex flex-col items-center justify-center p-8 text-center bg-[#F0F2F5] dark:bg-[#222E35]">
@@ -4822,6 +5022,9 @@ export default function App() {
           onBatchRemoveGroupMembers={handleBatchRemoveGroupMembers}
           onLookupUser={handleLookupUser}
           onAddGroupMember={handleAddGroupMember}
+          features={features}
+          onUpdateFeatures={handleUpdateFeatures}
+          onReportUser={handleReportUser}
         />
       )}
 
@@ -4855,6 +5058,11 @@ export default function App() {
           onChangeVoice={handleChangeVoice}
           callSignals={callSignals}
           onSendSignal={handleSendCallSignal}
+          announceCallerName={features.announceCallerName}
+          isGhostCall={activeCallIsGhost || (features.isPremium && features.ghostCallEnabled)}
+          isPremium={features.isPremium}
+          onSaveRecording={handleSaveCallRecording}
+          onOpenPremium={() => setShowPremiumModal(true)}
           onAccept={async () => {
             try {
               await updateDoc(doc(db, 'calls', activeCall.callId), {
@@ -4987,6 +5195,16 @@ export default function App() {
             </button>
           </div>
         </div>
+      )}
+
+      {showPremiumModal && (
+        <PremiumModal
+          features={features}
+          onUpdateFeatures={handleUpdateFeatures}
+          contactsCount={callContacts.length}
+          callsCount={resolvedCalls.length}
+          onClose={() => setShowPremiumModal(false)}
+        />
       )}
     </div>
   );

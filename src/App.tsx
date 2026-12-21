@@ -4769,6 +4769,8 @@ export default function App() {
             onOpenStarred={() => setSettingsSection('starred')}
             onOpenLinkedDevices={() => setSettingsSection('devices')}
             onOpenPermissions={() => setSettingsSection('permissions')}
+            onOpenPremium={() => setShowPremiumModal(true)}
+            isPremium={features.isPremium}
             onQuickCameraStatus={() => {
               setActiveTab('updates');
               setOpenStatusComposer(true);

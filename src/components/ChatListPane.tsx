@@ -7,6 +7,7 @@ import {
   Camera,
   Check,
   CheckCheck,
+  Crown,
   Laptop,
   Lock,
   LogOut,
@@ -49,6 +50,8 @@ interface ChatListPaneProps {
   onOpenStarred: () => void;
   onOpenLinkedDevices: () => void;
   onOpenPermissions?: () => void;
+  onOpenPremium?: () => void;
+  isPremium?: boolean;
   onQuickCameraStatus: () => void;
   onTogglePin: (chat: ChatThread) => void;
   onToggleArchive: (chat: ChatThread) => void;
@@ -76,6 +79,8 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
   onOpenStarred,
   onOpenLinkedDevices,
   onOpenPermissions,
+  onOpenPremium,
+  isPremium = false,
   onQuickCameraStatus,
   onTogglePin,
   onToggleArchive,
@@ -480,6 +485,24 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
 
         {!hasSelection && (
           <div className="flex items-center gap-0.5 relative shrink-0">
+            {onOpenPremium && (
+              <button
+                type="button"
+                onClick={onOpenPremium}
+                className={`min-w-[40px] min-h-[40px] px-2 flex items-center justify-center gap-1 rounded-full transition-colors cursor-pointer ${
+                  isPremium
+                    ? 'bg-amber-400/25 text-amber-200 md:text-amber-600 md:dark:text-amber-300'
+                    : 'hover:bg-black/10 dark:hover:bg-white/10 text-amber-300 md:text-amber-500'
+                }`}
+                title="MingleWaveChat Premium"
+                aria-label="Open MingleWaveChat Premium"
+              >
+                <Crown className="w-5 h-5" />
+                <span className="hidden sm:inline text-[11px] font-bold">
+                  {isPremium ? 'PRO' : 'Premium'}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenNewChat}
@@ -559,6 +582,19 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                     <Laptop className="w-4 h-4 text-[#54656F] dark:text-[#8696A0]" />
                     <span>Linked devices</span>
                   </button>
+                  {onOpenPremium && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenPremium();
+                      }}
+                      className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer text-amber-600 dark:text-amber-300 font-semibold"
+                    >
+                      <Crown className="w-4 h-4" />
+                      <span>{isPremium ? 'Premium (Active)' : 'MingleWaveChat Premium'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {

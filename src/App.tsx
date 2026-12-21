@@ -252,6 +252,38 @@ export default function App() {
       return;
     }
     void refreshPremiumStatus();
+
+    // Auto-verify returning Credit/Debit Card checkout session
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const sessionId = params.get('premium_session_id');
+      if (sessionId && sessionId.startsWith('cs_')) {
+        params.delete('premium_session_id');
+        const nextQuery = params.toString();
+        window.history.replaceState(
+          {},
+          '',
+          `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`
+        );
+        firebaseUser
+          .getIdToken()
+          .then((token) =>
+            apiFetch('/api/premium/verify-card-session', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({ sessionId }),
+            })
+          )
+          .then(() => refreshPremiumStatus())
+          .then(() => setShowPremiumModal(true))
+          .catch(() => {});
+      }
+    } catch {
+      // Ignore URL parse error
+    }
   }, [firebaseUser, refreshPremiumStatus]);
 
   // Load per-user feature store & remember account for Multiple Accounts switcher

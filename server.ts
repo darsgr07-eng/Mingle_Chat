@@ -29,6 +29,7 @@ const FIREBASE_CONFIG_PATH = path.resolve(__dirname, 'firebase-applet-config.jso
 const OTP_HMAC_SECRET = crypto.randomBytes(32);
 
 type PremiumPlanId = 'monthly' | 'quarterly' | 'yearly';
+type PremiumProvider = 'gpay' | 'phonepe' | 'card' | 'redeem' | 'admin';
 
 interface PremiumPlanSpec {
   id: PremiumPlanId;
@@ -81,7 +82,7 @@ interface PremiumHistoryEntry {
   planName: string;
   amountInr: number;
   currency: 'INR';
-  provider: 'razorpay' | 'admin';
+  provider: PremiumProvider;
   activatedAtMs: number;
   expiresAtMs: number;
   status: 'active' | 'revoked';
@@ -91,7 +92,7 @@ interface PremiumEntitlement {
   uid: string;
   email: string;
   planId: PremiumPlanId;
-  provider: 'razorpay' | 'admin';
+  provider: PremiumProvider;
   orderId: string;
   paymentId: string;
   amountInr: number;
@@ -109,16 +110,46 @@ interface PendingPremiumOrder {
   planId: PremiumPlanId;
   amountPaise: number;
   currency: 'INR';
+  provider: PremiumProvider;
   createdAtMs: number;
   consumed?: boolean;
   paymentId?: string;
 }
 
+interface UpiProofRequest {
+  requestId: string;
+  uid: string;
+  email: string;
+  planId: PremiumPlanId;
+  amountInr: number;
+  app: 'gpay' | 'phonepe';
+  utr: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAtMs: number;
+  reviewedAtMs?: number;
+}
+
+interface RedeemCodeRecord {
+  id: string;
+  codeHash: string;
+  maskedCode: string;
+  planId: PremiumPlanId;
+  status: 'active' | 'redeemed' | 'revoked';
+  createdAtMs: number;
+  redeemedByUid?: string;
+  redeemedByEmail?: string;
+  redeemedAtMs?: number;
+}
+
 interface PremiumStoreData {
   entitlements: Record<string, PremiumEntitlement>;
   pendingOrders: Record<string, PendingPremiumOrder>;
+  upiRequests: Record<string, UpiProofRequest>;
+  redeemCodes: Record<string, RedeemCodeRecord>;
   emailToUid: Record<string, string>;
 }
+
+const redeemAttemptLog = new Map<string, number[]>();
 
 function loadPremiumStore(): PremiumStoreData {
   try {
@@ -131,6 +162,10 @@ function loadPremiumStore(): PremiumStoreData {
           parsed.pendingOrders && typeof parsed.pendingOrders === 'object'
             ? parsed.pendingOrders
             : {},
+        upiRequests:
+          parsed.upiRequests && typeof parsed.upiRequests === 'object' ? parsed.upiRequests : {},
+        redeemCodes:
+          parsed.redeemCodes && typeof parsed.redeemCodes === 'object' ? parsed.redeemCodes : {},
         emailToUid:
           parsed.emailToUid && typeof parsed.emailToUid === 'object' ? parsed.emailToUid : {},
       };
@@ -138,7 +173,13 @@ function loadPremiumStore(): PremiumStoreData {
   } catch {
     // Start fresh if store file cannot be parsed
   }
-  return { entitlements: {}, pendingOrders: {}, emailToUid: {} };
+  return {
+    entitlements: {},
+    pendingOrders: {},
+    upiRequests: {},
+    redeemCodes: {},
+    emailToUid: {},
+  };
 }
 
 function savePremiumStore(store: PremiumStoreData): void {
@@ -151,23 +192,26 @@ function savePremiumStore(store: PremiumStoreData): void {
   }
 }
 
-function getRazorpayConfig(): {
-  keyId: string;
-  keySecret: string;
-  webhookSecret: string;
-  configured: boolean;
-  mode: 'test' | 'live' | 'unconfigured';
-} {
-  const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
-  const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
-  const webhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
-  const configured = Boolean(keyId && keySecret);
-  const mode: 'test' | 'live' | 'unconfigured' = !configured
+function getPaymentConfig() {
+  const merchantUpiId = (process.env.MERCHANT_UPI_ID || '').trim();
+  const merchantName = (process.env.MERCHANT_NAME || 'MingleWaveChat').trim() || 'MingleWaveChat';
+  const stripeSecretKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+  const stripeWebhookSecret = (process.env.STRIPE_WEBHOOK_SECRET || '').trim();
+  const cardConfigured = Boolean(stripeSecretKey);
+  const cardMode: 'test' | 'live' | 'unconfigured' = !cardConfigured
     ? 'unconfigured'
-    : keyId.startsWith('rzp_live_')
+    : stripeSecretKey.startsWith('sk_live_')
       ? 'live'
       : 'test';
-  return { keyId, keySecret, webhookSecret, configured, mode };
+  return {
+    merchantUpiId,
+    merchantName,
+    upiConfigured: Boolean(merchantUpiId && /^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(merchantUpiId)),
+    stripeSecretKey,
+    stripeWebhookSecret,
+    cardConfigured,
+    cardMode,
+  };
 }
 
 function safeTimingEqualHex(expectedHex: string, receivedHex: string): boolean {
@@ -178,12 +222,43 @@ function safeTimingEqualHex(expectedHex: string, receivedHex: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
+function hashRedeemCode(raw: string): string {
+  const normalized = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return crypto.createHash('sha256').update(`mwc_redeem_v1:${normalized}`).digest('hex');
+}
+
+function generateReadableRedeemCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.randomBytes(12);
+  let raw = '';
+  for (let i = 0; i < 12; i++) {
+    raw += alphabet[bytes[i] % alphabet.length];
+  }
+  return `MWC-${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`;
+}
+
+function isRedeemRateLimited(uid: string): boolean {
+  const now = Date.now();
+  const windowMs = 10 * 60 * 1000;
+  const recent = (redeemAttemptLog.get(uid) || []).filter((ts) => now - ts < windowMs);
+  redeemAttemptLog.set(uid, recent);
+  return recent.length >= 6;
+}
+
+function recordFailedRedeemAttempt(uid: string): void {
+  const now = Date.now();
+  const windowMs = 10 * 60 * 1000;
+  const recent = (redeemAttemptLog.get(uid) || []).filter((ts) => now - ts < windowMs);
+  recent.push(now);
+  redeemAttemptLog.set(uid, recent);
+}
+
 const premiumStore = loadPremiumStore();
 
 function activateEntitlementFromOrder(
   order: PendingPremiumOrder,
   paymentId: string,
-  provider: 'razorpay' | 'admin' = 'razorpay'
+  provider: PremiumProvider
 ): PremiumEntitlement {
   const plan = PREMIUM_PLANS[order.planId];
   const now = Date.now();
@@ -191,12 +266,13 @@ function activateEntitlementFromOrder(
   const baseStart =
     existing && !existing.revoked && existing.expiresAtMs > now ? existing.expiresAtMs : now;
   const expiresAtMs = baseStart + plan.durationDays * 24 * 60 * 60 * 1000;
+  const amountInr = provider === 'admin' || provider === 'redeem' ? 0 : plan.amountInr;
   const historyEntry: PremiumHistoryEntry = {
     orderId: order.orderId,
     paymentId,
     planId: plan.id,
     planName: plan.name,
-    amountInr: provider === 'admin' ? 0 : plan.amountInr,
+    amountInr,
     currency: 'INR',
     provider,
     activatedAtMs: now,
@@ -210,7 +286,7 @@ function activateEntitlementFromOrder(
     provider,
     orderId: order.orderId,
     paymentId,
-    amountInr: provider === 'admin' ? 0 : plan.amountInr,
+    amountInr,
     currency: 'INR',
     activatedAtMs: now,
     expiresAtMs,
@@ -233,7 +309,7 @@ function buildPremiumStatusPayload(verified: {
   email: string;
   emailVerified: boolean;
 }) {
-  const rz = getRazorpayConfig();
+  const cfg = getPaymentConfig();
   const now = Date.now();
   if (verified.email) {
     premiumStore.emailToUid[verified.email.toLowerCase()] = verified.uid;
@@ -243,10 +319,18 @@ function buildPremiumStatusPayload(verified: {
   const plan = ent ? PREMIUM_PLANS[ent.planId] : null;
   const isAdmin = Boolean(verified.emailVerified && verified.email === ADMIN_SUPPORT_EMAIL);
 
+  const myPendingUpi = Object.values(premiumStore.upiRequests)
+    .filter((r) => r.uid === verified.uid)
+    .sort((a, b) => b.createdAtMs - a.createdAtMs)
+    .slice(0, 5);
+
   return {
-    configured: rz.configured,
-    mode: rz.mode,
-    webhookConfigured: Boolean(rz.webhookSecret),
+    upiConfigured: cfg.upiConfigured,
+    merchantUpiId: cfg.upiConfigured ? cfg.merchantUpiId : '',
+    merchantName: cfg.merchantName,
+    cardConfigured: cfg.cardConfigured,
+    cardMode: cfg.cardMode,
+    redeemEnabled: true,
     isPremium: isActive,
     planId: isActive && ent ? ent.planId : '',
     planName: isActive && plan ? plan.name : '',
@@ -257,6 +341,7 @@ function buildPremiumStatusPayload(verified: {
     paymentId: isActive && ent ? ent.paymentId : '',
     amountInr: isActive && ent ? ent.amountInr : 0,
     history: ent?.history || [],
+    myPendingUpi,
     plans: Object.values(PREMIUM_PLANS),
     isAdmin,
     adminSubscribers: isAdmin
@@ -269,6 +354,25 @@ function buildPremiumStatusPayload(verified: {
             provider: item.provider,
             expiresAtMs: item.expiresAtMs,
             paymentId: item.paymentId,
+          }))
+      : undefined,
+    adminPendingUpi: isAdmin
+      ? Object.values(premiumStore.upiRequests)
+          .filter((r) => r.status === 'pending')
+          .sort((a, b) => b.createdAtMs - a.createdAtMs)
+      : undefined,
+    adminRedeemCodes: isAdmin
+      ? Object.values(premiumStore.redeemCodes)
+          .sort((a, b) => b.createdAtMs - a.createdAtMs)
+          .slice(0, 30)
+          .map((c) => ({
+            id: c.id,
+            maskedCode: c.maskedCode,
+            planId: c.planId,
+            status: c.status,
+            createdAtMs: c.createdAtMs,
+            redeemedByEmail: c.redeemedByEmail,
+            redeemedAtMs: c.redeemedAtMs,
           }))
       : undefined,
   };
@@ -1228,7 +1332,7 @@ async function startServer() {
     express.json({
       limit: '15mb',
       verify: (req, _res, buf) => {
-        if (req.url && req.url.startsWith('/api/premium/webhook')) {
+        if (req.url && req.url.startsWith('/api/premium/stripe-webhook')) {
           (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
         }
       },
@@ -1236,21 +1340,26 @@ async function startServer() {
   );
 
   app.get('/api/health', (_req, res) => {
+    const cfg = getPaymentConfig();
     res.json({
       ok: true,
       hasKey: Boolean(process.env.GEMINI_API_KEY),
       emailConfigured: hasAnyEmailProviderConfigured(),
-      paymentsConfigured: getRazorpayConfig().configured,
+      upiConfigured: cfg.upiConfigured,
+      cardConfigured: cfg.cardConfigured,
+      redeemEnabled: true,
     });
   });
 
-  // --- Real Premium Subscriptions (Razorpay Orders + HMAC Verification + Webhook) ---
+  // --- Real Premium Subscriptions (GPay / PhonePe UPI + Credit/Debit Cards + Redeem Codes) ---
   app.get('/api/premium/plans', (_req, res) => {
-    const rz = getRazorpayConfig();
+    const cfg = getPaymentConfig();
     res.json({
       plans: Object.values(PREMIUM_PLANS),
-      configured: rz.configured,
-      mode: rz.mode,
+      upiConfigured: cfg.upiConfigured,
+      cardConfigured: cfg.cardConfigured,
+      cardMode: cfg.cardMode,
+      redeemEnabled: true,
     });
   });
 
@@ -1262,72 +1371,208 @@ async function startServer() {
     return res.json(buildPremiumStatusPayload(verified));
   });
 
-  app.post('/api/premium/create-order', async (req, res) => {
+  // 1) GPay / PhonePe Direct UPI Payment Submission (owner verifies UTR before activating)
+  app.post('/api/premium/submit-upi-proof', async (req, res) => {
     const verified = await verifyFirebaseIdToken(req.headers.authorization);
     if (!verified) {
-      return res.status(401).json({ error: 'Please sign in before starting a Premium payment.' });
+      return res.status(401).json({ error: 'Please sign in before submitting payment proof.' });
     }
 
-    const rz = getRazorpayConfig();
-    if (!rz.configured) {
+    const cfg = getPaymentConfig();
+    if (!cfg.upiConfigured) {
       return res.status(503).json({
         needsSetup: true,
         error:
-          'Razorpay payment gateway abhi setup nahi hua hai. Owner ko AI Studio Settings -> Secrets mein RAZORPAY_KEY_ID aur RAZORPAY_KEY_SECRET add karne honge.',
+          'GPay / PhonePe UPI abhi setup nahi hua hai. Owner ko Settings -> Secrets mein MERCHANT_UPI_ID add karna hoga.',
       });
     }
 
-    const body = req.body as { planId?: string };
+    const body = req.body as {
+      planId?: string;
+      app?: string;
+      utr?: string;
+    };
     const planId = String(body.planId || '').trim() as PremiumPlanId;
     const plan = PREMIUM_PLANS[planId];
     if (!plan) {
       return res.status(400).json({ error: 'Invalid Premium plan selected.' });
     }
 
+    const appType: 'gpay' | 'phonepe' = body.app === 'phonepe' ? 'phonepe' : 'gpay';
+    const utr = String(body.utr || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (utr.length < 10 || utr.length > 22) {
+      return res.status(400).json({
+        error: 'Valid 10–22 character UTR / Transaction Reference Number enter karein.',
+      });
+    }
+
+    const duplicate = Object.values(premiumStore.upiRequests).find(
+      (r) => r.utr === utr && r.status !== 'rejected'
+    );
+    if (duplicate) {
+      return res.status(409).json({
+        error: 'Ye UTR / Transaction ID pehle hi submit ki ja chuki hai.',
+      });
+    }
+
+    const reqId = `upi_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+    const record: UpiProofRequest = {
+      requestId: reqId,
+      uid: verified.uid,
+      email: verified.email || '',
+      planId: plan.id,
+      amountInr: plan.amountInr,
+      app: appType,
+      utr,
+      status: 'pending',
+      createdAtMs: Date.now(),
+    };
+    premiumStore.upiRequests[reqId] = record;
+    savePremiumStore(premiumStore);
+
+    return res.json({
+      submitted: true,
+      request: record,
+      status: buildPremiumStatusPayload(verified),
+    });
+  });
+
+  // 2) Single-Use Redeem Code (works 100% live right now — SHA-256 hashed, atomic, rate-limited)
+  app.post('/api/premium/redeem-code', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified) {
+      return res.status(401).json({ error: 'Please sign in before redeeming a code.' });
+    }
+
+    if (isRedeemRateLimited(verified.uid)) {
+      return res.status(429).json({
+        error: 'Bahut zyada invalid attempts. Kripya 10 minute baad dobara try karein.',
+      });
+    }
+
+    const body = req.body as { code?: string };
+    const rawCode = String(body.code || '').trim();
+    const cleaned = rawCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (cleaned.length < 8) {
+      recordFailedRedeemAttempt(verified.uid);
+      return res.status(400).json({ error: 'Valid Redeem Code enter karein (e.g. MWC-XXXX-XXXX-XXXX).' });
+    }
+
+    const candidateHash = hashRedeemCode(rawCode);
+    const matched = Object.values(premiumStore.redeemCodes).find((rec) =>
+      safeTimingEqualHex(rec.codeHash, candidateHash)
+    );
+
+    if (!matched) {
+      recordFailedRedeemAttempt(verified.uid);
+      return res.status(404).json({ error: 'Invalid Redeem Code. Code check karke dobara enter karein.' });
+    }
+    if (matched.status === 'redeemed') {
+      return res.status(409).json({ error: 'Ye Redeem Code pehle hi use ho chuka hai.' });
+    }
+    if (matched.status === 'revoked') {
+      return res.status(410).json({ error: 'Ye Redeem Code cancel / expire ho chuka hai.' });
+    }
+
+    matched.status = 'redeemed';
+    matched.redeemedByUid = verified.uid;
+    matched.redeemedByEmail = verified.email || '';
+    matched.redeemedAtMs = Date.now();
+    premiumStore.redeemCodes[matched.id] = matched;
+
+    const syntheticOrder: PendingPremiumOrder = {
+      orderId: `rdm_ord_${matched.id}`,
+      uid: verified.uid,
+      email: verified.email || '',
+      planId: matched.planId,
+      amountPaise: 0,
+      currency: 'INR',
+      provider: 'redeem',
+      createdAtMs: Date.now(),
+    };
+    activateEntitlementFromOrder(syntheticOrder, matched.maskedCode, 'redeem');
+
+    return res.json({
+      redeemed: true,
+      planName: PREMIUM_PLANS[matched.planId].name,
+      status: buildPremiumStatusPayload(verified),
+    });
+  });
+
+  // 3) Credit / Debit Card via Stripe Checkout (NO raw card fields in app, server-authoritative pricing)
+  app.post('/api/premium/create-card-checkout', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified) {
+      return res.status(401).json({ error: 'Please sign in before paying with card.' });
+    }
+
+    const cfg = getPaymentConfig();
+    if (!cfg.cardConfigured) {
+      return res.status(503).json({
+        needsSetup: true,
+        error:
+          'Credit/Debit Card gateway abhi setup nahi hua hai. Owner ko AI Studio Settings -> Secrets mein STRIPE_SECRET_KEY add karni hogi (tab tak GPay / PhonePe ya Redeem Code use karein).',
+      });
+    }
+
+    const body = req.body as { planId?: string; returnUrl?: string };
+    const planId = String(body.planId || '').trim() as PremiumPlanId;
+    const plan = PREMIUM_PLANS[planId];
+    if (!plan) {
+      return res.status(400).json({ error: 'Invalid Premium plan selected.' });
+    }
+
+    const baseUrl = resolvePublicBaseUrl(req);
+    const successUrl = `${baseUrl}/?premium_session_id={CHECKOUT_SESSION_ID}`;
+    const cancelUrl = `${baseUrl}/?premium_cancelled=1`;
+
     try {
-      const authHeader = Buffer.from(`${rz.keyId}:${rz.keySecret}`).toString('base64');
-      const receipt = `mwc_${verified.uid.slice(0, 8)}_${Date.now()}`.slice(0, 40);
-      const rzResp = await fetch('https://api.razorpay.com/v1/orders', {
+      const form = new URLSearchParams();
+      form.set('mode', 'payment');
+      form.set('payment_method_types[0]', 'card');
+      form.set('customer_email', verified.email || '');
+      form.set('line_items[0][quantity]', '1');
+      form.set('line_items[0][price_data][currency]', 'inr');
+      form.set('line_items[0][price_data][unit_amount]', String(plan.amountPaise));
+      form.set('line_items[0][price_data][product_data][name]', `MingleWaveChat Premium · ${plan.name}`);
+      form.set(
+        'line_items[0][price_data][product_data][description]',
+        `${plan.durationDays} days full protection & AI features`
+      );
+      form.set('metadata[uid]', verified.uid);
+      form.set('metadata[planId]', plan.id);
+      form.set('success_url', successUrl);
+      form.set('cancel_url', cancelUrl);
+
+      const stripeResp = await fetch('https://api.stripe.com/v1/checkout/sessions', {
         method: 'POST',
         headers: {
-          Authorization: `Basic ${authHeader}`,
-          'Content-Type': 'application/json',
+          Authorization: `Bearer ${cfg.stripeSecretKey}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
         },
-        body: JSON.stringify({
-          amount: plan.amountPaise,
-          currency: plan.currency,
-          receipt,
-          notes: {
-            uid: verified.uid,
-            email: verified.email || '',
-            planId: plan.id,
-            app: 'MingleWaveChat',
-          },
-        }),
+        body: form.toString(),
       });
 
-      const rzData = (await rzResp.json().catch(() => ({}))) as {
+      const session = (await stripeResp.json().catch(() => ({}))) as {
         id?: string;
-        amount?: number;
-        currency?: string;
-        error?: { description?: string };
+        url?: string;
+        error?: { message?: string };
       };
 
-      if (!rzResp.ok || !rzData.id) {
+      if (!stripeResp.ok || !session.id || !session.url) {
         return res.status(502).json({
-          error:
-            rzData.error?.description ||
-            'Could not create Razorpay payment order. Check your Razorpay API keys.',
+          error: session.error?.message || 'Could not start Credit/Debit Card checkout.',
         });
       }
 
       const pending: PendingPremiumOrder = {
-        orderId: rzData.id,
+        orderId: session.id,
         uid: verified.uid,
         email: verified.email || '',
         planId: plan.id,
         amountPaise: plan.amountPaise,
-        currency: plan.currency,
+        currency: 'INR',
+        provider: 'card',
         createdAtMs: Date.now(),
         consumed: false,
       };
@@ -1335,57 +1580,37 @@ async function startServer() {
       savePremiumStore(premiumStore);
 
       return res.json({
-        provider: 'razorpay',
-        mode: rz.mode,
-        keyId: rz.keyId,
-        orderId: rzData.id,
-        amount: rzData.amount || plan.amountPaise,
-        currency: rzData.currency || plan.currency,
-        plan,
-        prefill: {
-          email: verified.email || '',
-        },
+        checkoutUrl: session.url,
+        sessionId: session.id,
+        mode: cfg.cardMode,
       });
     } catch {
-      return res.status(502).json({ error: 'Payment gateway network error. Please try again.' });
+      return res.status(502).json({ error: 'Card payment network error. Please try again.' });
     }
   });
 
-  app.post('/api/premium/verify-payment', async (req, res) => {
+  app.post('/api/premium/verify-card-session', async (req, res) => {
     const verified = await verifyFirebaseIdToken(req.headers.authorization);
     if (!verified) {
-      return res.status(401).json({ error: 'Authentication required to verify payment.' });
+      return res.status(401).json({ error: 'Authentication required to verify card payment.' });
     }
 
-    const rz = getRazorpayConfig();
-    if (!rz.configured) {
-      return res.status(503).json({
-        needsSetup: true,
-        error: 'Razorpay keys are not configured on the server.',
-      });
+    const cfg = getPaymentConfig();
+    if (!cfg.cardConfigured) {
+      return res.status(503).json({ error: 'Card payment gateway not configured.' });
     }
 
-    const body = req.body as {
-      razorpay_order_id?: string;
-      razorpay_payment_id?: string;
-      razorpay_signature?: string;
-    };
-    const orderId = String(body.razorpay_order_id || '').trim();
-    const paymentId = String(body.razorpay_payment_id || '').trim();
-    const signature = String(body.razorpay_signature || '').trim();
-
-    if (!orderId || !paymentId || !signature) {
-      return res.status(400).json({ error: 'Incomplete payment verification payload.' });
+    const body = req.body as { sessionId?: string };
+    const sessionId = String(body.sessionId || '').trim();
+    if (!sessionId || !sessionId.startsWith('cs_')) {
+      return res.status(400).json({ error: 'Invalid card checkout session ID.' });
     }
 
-    const pending = premiumStore.pendingOrders[orderId];
-    if (!pending) {
-      return res.status(404).json({ error: 'Payment order not found or expired.' });
+    const pending = premiumStore.pendingOrders[sessionId];
+    if (pending && pending.uid !== verified.uid) {
+      return res.status(403).json({ error: 'This card payment belongs to a different account.' });
     }
-    if (pending.uid !== verified.uid) {
-      return res.status(403).json({ error: 'This payment order belongs to a different account.' });
-    }
-    if (pending.consumed) {
+    if (pending?.consumed) {
       return res.json({
         verified: true,
         alreadyProcessed: true,
@@ -1393,95 +1618,221 @@ async function startServer() {
       });
     }
 
-    const expectedSig = crypto
-      .createHmac('sha256', rz.keySecret)
-      .update(`${orderId}|${paymentId}`)
-      .digest('hex');
-
-    if (!safeTimingEqualHex(expectedSig, signature)) {
-      return res.status(400).json({ error: 'Invalid payment signature. Verification rejected.' });
-    }
-
-    // Double-check payment details directly with Razorpay API
     try {
-      const authHeader = Buffer.from(`${rz.keyId}:${rz.keySecret}`).toString('base64');
-      const payResp = await fetch(
-        `https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`,
+      const resp = await fetch(
+        `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
         {
-          headers: { Authorization: `Basic ${authHeader}` },
+          headers: { Authorization: `Bearer ${cfg.stripeSecretKey}` },
         }
       );
-      if (!payResp.ok) {
-        return res.status(502).json({ error: 'Could not confirm payment status with Razorpay.' });
+      if (!resp.ok) {
+        return res.status(502).json({ error: 'Could not verify card checkout session.' });
       }
-      const payData = (await payResp.json()) as {
-        status?: string;
-        order_id?: string;
-        amount?: number;
+      const session = (await resp.json()) as {
+        id?: string;
+        payment_status?: string;
+        amount_total?: number;
         currency?: string;
+        payment_intent?: string;
+        metadata?: { uid?: string; planId?: string };
       };
+      const metaUid = session.metadata?.uid || '';
+      const metaPlanId = (session.metadata?.planId || '') as PremiumPlanId;
+      const plan = PREMIUM_PLANS[metaPlanId];
       if (
-        payData.order_id !== orderId ||
-        payData.amount !== pending.amountPaise ||
-        payData.currency !== pending.currency ||
-        (payData.status !== 'captured' && payData.status !== 'authorized')
+        metaUid !== verified.uid ||
+        !plan ||
+        session.payment_status !== 'paid' ||
+        session.amount_total !== plan.amountPaise ||
+        (session.currency || '').toLowerCase() !== 'inr'
       ) {
-        return res.status(400).json({
-          error: 'Payment has not been completed or does not match order amount.',
-        });
+        return res.status(400).json({ error: 'Card payment not completed or does not match order.' });
       }
-    } catch {
-      return res.status(502).json({ error: 'Unable to reach Razorpay to confirm payment.' });
-    }
 
-    activateEntitlementFromOrder(pending, paymentId, 'razorpay');
-    return res.json({
-      verified: true,
-      status: buildPremiumStatusPayload(verified),
-    });
+      const orderToActivate: PendingPremiumOrder = pending || {
+        orderId: sessionId,
+        uid: verified.uid,
+        email: verified.email || '',
+        planId: plan.id,
+        amountPaise: plan.amountPaise,
+        currency: 'INR',
+        provider: 'card',
+        createdAtMs: Date.now(),
+      };
+      activateEntitlementFromOrder(
+        orderToActivate,
+        String(session.payment_intent || sessionId),
+        'card'
+      );
+
+      return res.json({
+        verified: true,
+        status: buildPremiumStatusPayload(verified),
+      });
+    } catch {
+      return res.status(502).json({ error: 'Unable to verify card payment right now.' });
+    }
   });
 
-  app.post('/api/premium/webhook', (req, res) => {
-    const rz = getRazorpayConfig();
-    if (!rz.webhookSecret) {
-      return res.status(503).json({ error: 'Webhook secret not configured.' });
+  app.post('/api/premium/stripe-webhook', (req, res) => {
+    const cfg = getPaymentConfig();
+    if (!cfg.stripeWebhookSecret) {
+      return res.status(503).json({ error: 'Stripe webhook secret not configured.' });
     }
     const rawBody = (req as express.Request & { rawBody?: Buffer }).rawBody;
-    const signature = String(req.headers['x-razorpay-signature'] || '').trim();
-    if (!rawBody || !signature) {
-      return res.status(400).json({ error: 'Missing webhook body or signature.' });
+    const sigHeader = String(req.headers['stripe-signature'] || '');
+    if (!rawBody || !sigHeader) {
+      return res.status(400).json({ error: 'Missing webhook signature.' });
     }
+    const parts = Object.fromEntries(
+      sigHeader.split(',').map((p) => {
+        const [k, v] = p.split('=');
+        return [k?.trim(), v?.trim()];
+      })
+    ) as { t?: string; v1?: string };
+    if (!parts.t || !parts.v1) {
+      return res.status(400).json({ error: 'Invalid stripe-signature header.' });
+    }
+    const signedPayload = `${parts.t}.${rawBody.toString('utf8')}`;
     const expected = crypto
-      .createHmac('sha256', rz.webhookSecret)
-      .update(rawBody)
+      .createHmac('sha256', cfg.stripeWebhookSecret)
+      .update(signedPayload)
       .digest('hex');
-    if (!safeTimingEqualHex(expected, signature)) {
-      return res.status(400).json({ error: 'Invalid webhook signature.' });
+    if (!safeTimingEqualHex(expected, parts.v1)) {
+      return res.status(400).json({ error: 'Webhook signature mismatch.' });
     }
 
     const event = req.body as {
-      event?: string;
-      payload?: {
-        payment?: { entity?: { id?: string; order_id?: string; amount?: number; currency?: string } };
+      type?: string;
+      data?: {
+        object?: {
+          id?: string;
+          payment_status?: string;
+          amount_total?: number;
+          payment_intent?: string;
+          metadata?: { uid?: string; planId?: string };
+        };
       };
     };
-    const eventName = event?.event || '';
-    if (eventName === 'payment.captured' || eventName === 'order.paid') {
-      const entity = event.payload?.payment?.entity;
-      const orderId = entity?.order_id || '';
-      const paymentId = entity?.id || '';
-      const pending = orderId ? premiumStore.pendingOrders[orderId] : undefined;
+    if (event?.type === 'checkout.session.completed') {
+      const obj = event.data?.object;
+      const sessionId = obj?.id || '';
+      const planId = (obj?.metadata?.planId || '') as PremiumPlanId;
+      const uid = obj?.metadata?.uid || '';
+      const plan = PREMIUM_PLANS[planId];
+      const existingPending = sessionId ? premiumStore.pendingOrders[sessionId] : undefined;
       if (
-        pending &&
-        !pending.consumed &&
-        paymentId &&
-        entity?.amount === pending.amountPaise &&
-        entity?.currency === pending.currency
+        sessionId &&
+        uid &&
+        plan &&
+        !existingPending?.consumed &&
+        obj?.payment_status === 'paid' &&
+        obj?.amount_total === plan.amountPaise
       ) {
-        activateEntitlementFromOrder(pending, paymentId, 'razorpay');
+        const order: PendingPremiumOrder = existingPending || {
+          orderId: sessionId,
+          uid,
+          email: '',
+          planId: plan.id,
+          amountPaise: plan.amountPaise,
+          currency: 'INR',
+          provider: 'card',
+          createdAtMs: Date.now(),
+        };
+        activateEntitlementFromOrder(order, String(obj.payment_intent || sessionId), 'card');
       }
     }
-    return res.json({ ok: true });
+    return res.json({ received: true });
+  });
+
+  // --- Owner-Only Admin Endpoints (Verified support.nexxora.msd@gmail.com) ---
+  app.post('/api/premium/admin-review-upi', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified || !verified.emailVerified || verified.email !== ADMIN_SUPPORT_EMAIL) {
+      return res.status(403).json({ error: 'Only the verified app owner can review UPI payments.' });
+    }
+
+    const body = req.body as { requestId?: string; decision?: 'approve' | 'reject' };
+    const record = premiumStore.upiRequests[String(body.requestId || '').trim()];
+    if (!record) {
+      return res.status(404).json({ error: 'UPI payment request not found.' });
+    }
+    if (record.status !== 'pending') {
+      return res.status(409).json({ error: 'Request already reviewed.' });
+    }
+
+    record.reviewedAtMs = Date.now();
+    if (body.decision === 'approve') {
+      record.status = 'approved';
+      premiumStore.upiRequests[record.requestId] = record;
+      const order: PendingPremiumOrder = {
+        orderId: record.requestId,
+        uid: record.uid,
+        email: record.email,
+        planId: record.planId,
+        amountPaise: PREMIUM_PLANS[record.planId].amountPaise,
+        currency: 'INR',
+        provider: record.app,
+        createdAtMs: record.createdAtMs,
+      };
+      activateEntitlementFromOrder(order, `UTR:${record.utr}`, record.app);
+    } else {
+      record.status = 'rejected';
+      premiumStore.upiRequests[record.requestId] = record;
+      savePremiumStore(premiumStore);
+    }
+
+    return res.json({ ok: true, status: buildPremiumStatusPayload(verified) });
+  });
+
+  app.post('/api/premium/admin-generate-code', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified || !verified.emailVerified || verified.email !== ADMIN_SUPPORT_EMAIL) {
+      return res.status(403).json({ error: 'Only the verified app owner can generate redeem codes.' });
+    }
+
+    const body = req.body as { planId?: string; count?: number };
+    const planId = String(body.planId || 'monthly').trim() as PremiumPlanId;
+    if (!PREMIUM_PLANS[planId]) {
+      return res.status(400).json({ error: 'Invalid plan selected.' });
+    }
+    const count = Math.min(10, Math.max(1, Math.floor(Number(body.count) || 1)));
+    const generated: { id: string; code: string; planId: PremiumPlanId }[] = [];
+
+    for (let i = 0; i < count; i++) {
+      const code = generateReadableRedeemCode();
+      const id = `rc_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+      const maskedCode = `MWC-••••-••••-${code.slice(-4)}`;
+      premiumStore.redeemCodes[id] = {
+        id,
+        codeHash: hashRedeemCode(code),
+        maskedCode,
+        planId,
+        status: 'active',
+        createdAtMs: Date.now(),
+      };
+      generated.push({ id, code, planId });
+    }
+    savePremiumStore(premiumStore);
+
+    return res.json({ ok: true, generated, status: buildPremiumStatusPayload(verified) });
+  });
+
+  app.post('/api/premium/admin-revoke-code', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified || !verified.emailVerified || verified.email !== ADMIN_SUPPORT_EMAIL) {
+      return res.status(403).json({ error: 'Only the verified app owner can revoke redeem codes.' });
+    }
+    const body = req.body as { codeId?: string };
+    const rec = premiumStore.redeemCodes[String(body.codeId || '').trim()];
+    if (!rec) return res.status(404).json({ error: 'Redeem code not found.' });
+    if (rec.status === 'redeemed') {
+      return res.status(409).json({ error: 'Already redeemed code cannot be revoked.' });
+    }
+    rec.status = 'revoked';
+    premiumStore.redeemCodes[rec.id] = rec;
+    savePremiumStore(premiumStore);
+    return res.json({ ok: true, status: buildPremiumStatusPayload(verified) });
   });
 
   app.post('/api/premium/admin-grant', async (req, res) => {
@@ -1531,6 +1882,7 @@ async function startServer() {
       planId,
       amountPaise: 0,
       currency: 'INR',
+      provider: 'admin',
       createdAtMs: Date.now(),
     };
     activateEntitlementFromOrder(syntheticOrder, `admin_grant_${Date.now()}`, 'admin');

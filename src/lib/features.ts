@@ -105,6 +105,7 @@ export interface ChannelExtras {
 }
 
 export type PremiumPlanId = 'monthly' | 'quarterly' | 'yearly';
+export type PremiumProvider = 'gpay' | 'phonepe' | 'card' | 'redeem' | 'admin';
 
 export interface PremiumPlanSpec {
   id: PremiumPlanId;
@@ -124,38 +125,67 @@ export interface PremiumHistoryEntry {
   planName: string;
   amountInr: number;
   currency: 'INR';
-  provider: 'razorpay' | 'admin';
+  provider: PremiumProvider;
   activatedAtMs: number;
   expiresAtMs: number;
   status: 'active' | 'revoked';
+}
+
+export interface UpiProofRequestItem {
+  requestId: string;
+  uid: string;
+  email: string;
+  planId: PremiumPlanId;
+  amountInr: number;
+  app: 'gpay' | 'phonepe';
+  utr: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAtMs: number;
+  reviewedAtMs?: number;
+}
+
+export interface AdminRedeemCodeSummary {
+  id: string;
+  maskedCode: string;
+  planId: PremiumPlanId;
+  status: 'active' | 'redeemed' | 'revoked';
+  createdAtMs: number;
+  redeemedByEmail?: string;
+  redeemedAtMs?: number;
 }
 
 export interface PremiumAdminSubscriber {
   uid: string;
   email: string;
   planId: PremiumPlanId;
-  provider: 'razorpay' | 'admin';
+  provider: PremiumProvider;
   expiresAtMs: number;
   paymentId: string;
 }
 
 export interface PremiumStatusSnapshot {
-  configured: boolean;
-  mode: 'test' | 'live' | 'unconfigured';
-  webhookConfigured?: boolean;
+  upiConfigured: boolean;
+  merchantUpiId: string;
+  merchantName: string;
+  cardConfigured: boolean;
+  cardMode: 'test' | 'live' | 'unconfigured';
+  redeemEnabled: boolean;
   isPremium: boolean;
   planId: PremiumPlanId | '';
   planName: string;
-  provider: 'razorpay' | 'admin' | '';
+  provider: PremiumProvider | '';
   activatedAtMs: number;
   expiresAtMs: number;
   orderId: string;
   paymentId: string;
   amountInr: number;
   history: PremiumHistoryEntry[];
+  myPendingUpi: UpiProofRequestItem[];
   plans: PremiumPlanSpec[];
   isAdmin: boolean;
   adminSubscribers?: PremiumAdminSubscriber[];
+  adminPendingUpi?: UpiProofRequestItem[];
+  adminRedeemCodes?: AdminRedeemCodeSummary[];
 }
 
 export const DEFAULT_PREMIUM_PLANS: PremiumPlanSpec[] = [

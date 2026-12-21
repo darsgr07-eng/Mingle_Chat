@@ -29,6 +29,10 @@ import {
 import { Avatar } from './Avatar';
 import { apiFetch, formatApiHttpError } from '../lib/api';
 import type { CallRecordingItem } from '../lib/features';
+import {
+  createNoiseFilteredMicStream,
+  type NoiseFilteredMicController,
+} from '../lib/noiseFilter';
 import { formatDuration, MINGLE_ASSISTANT_ID } from '../lib/seedData';
 import {
   ASSISTANT_VOICES,
@@ -161,6 +165,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
   // WebRTC Peer Call state
   const [peerConnState, setPeerConnState] = useState<string>('Connecting audio...');
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
+  const [peerScreenSharing, setPeerScreenSharing] = useState(false);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
   const [rtcReady, setRtcReady] = useState(false);
 
@@ -173,7 +178,13 @@ export const CallScreen: React.FC<CallScreenProps> = ({
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const dataChannelRef = useRef<RTCDataChannel | null>(null);
+  const noiseFilterRef = useRef<NoiseFilteredMicController | null>(null);
+  const noiseCancelRef = useRef(noiseCancel);
+  noiseCancelRef.current = noiseCancel;
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
   const offerSentRef = useRef(false);
+  const makingOfferRef = useRef(false);
   const processedSignalIdsRef = useRef<Set<string>>(new Set());
   const pendingIceCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const onSendSignalRef = useRef(onSendSignal);
@@ -225,17 +236,67 @@ export const CallScreen: React.FC<CallScreenProps> = ({
           raised?: boolean;
           emoji?: string;
           who?: string;
+          active?: boolean;
           effect?: VideoEffectId;
         };
         if (msg.kind === 'hand') {
           setPeerHandRaised(Boolean(msg.raised));
         } else if (msg.kind === 'reaction' && msg.emoji) {
           emitFloatingReaction(msg.emoji, msg.who || peerName);
+        } else if (msg.kind === 'video-state') {
+          setHasRemoteVideo(Boolean(msg.active));
+        } else if (msg.kind === 'screen-share') {
+          setPeerScreenSharing(Boolean(msg.active));
+          if (msg.active) setHasRemoteVideo(true);
         }
       } catch {
         // Ignore malformed event
       }
     };
+  };
+
+  const attachLocalPreview = (stream: MediaStream | null) => {
+    const el = localVideoRef.current;
+    if (!el) return;
+    if (el.srcObject !== stream) {
+      el.srcObject = stream;
+    }
+    if (stream) {
+      el.play().catch(() => {});
+    }
+  };
+
+  const attachRemotePreview = () => {
+    const stream = remoteStreamRef.current;
+    if (!stream) return;
+    if (remoteVideoRef.current) {
+      if (remoteVideoRef.current.srcObject !== stream) {
+        remoteVideoRef.current.srcObject = stream;
+      }
+      remoteVideoRef.current.play().catch(() => {});
+    }
+    if (remoteAudioRef.current) {
+      if (remoteAudioRef.current.srcObject !== stream) {
+        remoteAudioRef.current.srcObject = stream;
+      }
+      remoteAudioRef.current.play().catch(() => {});
+    }
+  };
+
+  const sendRenegotiateOffer = async () => {
+    const pc = pcRef.current;
+    if (!pc || makingOfferRef.current) return;
+    if (pc.signalingState !== 'stable') return;
+    try {
+      makingOfferRef.current = true;
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await onSendSignalRef.current('offer', JSON.stringify(offer));
+    } catch {
+      // Transient renegotiation error
+    } finally {
+      makingOfferRef.current = false;
+    }
   };
 
   // Ringtone + Announce Caller Name Aloud while incoming call rings
@@ -305,55 +366,64 @@ export const CallScreen: React.FC<CallScreenProps> = ({
       if (callRecTimerRef.current) window.clearInterval(callRecTimerRef.current);
       if (screenStreamRef.current) {
         screenStreamRef.current.getTracks().forEach((t) => t.stop());
+        screenStreamRef.current = null;
+      }
+      if (noiseFilterRef.current) {
+        noiseFilterRef.current.dispose();
+        noiseFilterRef.current = null;
       }
     };
   }, []);
 
-  // Local camera preview for Assistant video calls
+  // Local camera preview for Assistant calls (works even when upgraded from voice -> video!)
   useEffect(() => {
-    if (!isAssistantCall || call.callType !== 'video' || call.status !== 'connected') return;
+    if (!isAssistantCall || call.status !== 'connected') return;
     if (screenSharing) return;
     let active = true;
-    const startCam = async () => {
-      if (!cameraOn || !navigator.mediaDevices?.getUserMedia) {
+    const syncAssistantCam = async () => {
+      if (!cameraOn) {
         if (streamRef.current) {
-          streamRef.current.getTracks().forEach((t) => t.stop());
+          streamRef.current.getVideoTracks().forEach((t) => t.stop());
           streamRef.current = null;
         }
         setCameraAvailable(false);
         return;
       }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraAvailable(false);
+        showNotice('Camera is not supported on this device/browser.');
+        return;
+      }
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: facingMode } },
-          audio: {
-            noiseSuppression: noiseCancel,
-            echoCancellation: noiseCancel,
-            autoGainControl: noiseCancel,
-          },
+          audio: false,
         });
         if (!active) {
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
+        if (streamRef.current) {
+          streamRef.current.getVideoTracks().forEach((t) => t.stop());
+        }
         streamRef.current = stream;
         setCameraAvailable(true);
-        if (localVideoRef.current) {
-          localVideoRef.current.srcObject = stream;
-        }
+        attachLocalPreview(stream);
       } catch {
         setCameraAvailable(false);
+        setCameraOn(false);
+        showNotice('Camera permission blocked or unavailable.');
       }
     };
-    void startCam();
+    void syncAssistantCam();
     return () => {
       active = false;
       if (streamRef.current && !screenSharing) {
-        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current.getVideoTracks().forEach((t) => t.stop());
         streamRef.current = null;
       }
     };
-  }, [call.callType, call.status, isAssistantCall, cameraOn, facingMode, noiseCancel, screenSharing]);
+  }, [call.status, isAssistantCall, cameraOn, facingMode, screenSharing]);
 
   // Initialize WebRTC peer connection when real user-to-user call is connected
   useEffect(() => {
@@ -361,21 +431,25 @@ export const CallScreen: React.FC<CallScreenProps> = ({
 
     let cancelled = false;
     offerSentRef.current = false;
+    makingOfferRef.current = false;
     processedSignalIdsRef.current.clear();
     pendingIceCandidatesRef.current = [];
     setHasRemoteVideo(false);
+    setPeerScreenSharing(false);
     setMediaNotice(null);
     setPeerConnState(call.callType === 'video' ? 'Connecting video & audio...' : 'Connecting audio...');
 
     const setupPeerConnection = async () => {
       let localStream: MediaStream | null = null;
+      const nc = noiseCancelRef.current;
       if (navigator.mediaDevices?.getUserMedia) {
         try {
           localStream = await navigator.mediaDevices.getUserMedia({
             audio: {
-              noiseSuppression: noiseCancel,
-              echoCancellation: noiseCancel,
-              autoGainControl: noiseCancel,
+              noiseSuppression: nc,
+              echoCancellation: nc,
+              autoGainControl: nc,
+              channelCount: 1,
             },
             video: call.callType === 'video' ? { facingMode: { ideal: 'user' } } : false,
           });
@@ -384,9 +458,10 @@ export const CallScreen: React.FC<CallScreenProps> = ({
             try {
               localStream = await navigator.mediaDevices.getUserMedia({
                 audio: {
-                  noiseSuppression: noiseCancel,
-                  echoCancellation: noiseCancel,
-                  autoGainControl: noiseCancel,
+                  noiseSuppression: nc,
+                  echoCancellation: nc,
+                  autoGainControl: nc,
+                  channelCount: 1,
                 },
                 video: false,
               });
@@ -407,12 +482,22 @@ export const CallScreen: React.FC<CallScreenProps> = ({
         return;
       }
 
+      // Build real-time Web Audio Noise Cancellation pipeline for outgoing mic audio
+      let noiseController: NoiseFilteredMicController | null = null;
       if (localStream) {
+        noiseController = await createNoiseFilteredMicStream(localStream, nc);
+        if (cancelled) {
+          noiseController.dispose();
+          localStream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        noiseController.setMuted(mutedRef.current);
+        noiseFilterRef.current = noiseController;
         streamRef.current = localStream;
         const hasVid = localStream.getVideoTracks().length > 0;
         setCameraAvailable(hasVid);
-        if (localVideoRef.current && hasVid) {
-          localVideoRef.current.srcObject = localStream;
+        if (hasVid) {
+          attachLocalPreview(localStream);
         }
       } else {
         setCameraAvailable(false);
@@ -421,7 +506,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
       const pc = new RTCPeerConnection(RTC_CONFIG);
       pcRef.current = pc;
 
-      // Peer-to-peer RTCDataChannel for Raise Hand & Reactions (instant, zero DB cost)
+      // Peer-to-peer RTCDataChannel for Raise Hand, Reactions, Video & Screen-share state
       if (isOutgoing) {
         const dc = pc.createDataChannel('call-events');
         attachDataChannelHandlers(dc);
@@ -434,14 +519,21 @@ export const CallScreen: React.FC<CallScreenProps> = ({
       const remoteStream = new MediaStream();
       remoteStreamRef.current = remoteStream;
 
-      if (localStream) {
-        localStream.getTracks().forEach((track) => {
-          pc.addTrack(track, localStream!);
+      const outgoingStream = noiseController?.processedStream || localStream;
+      if (outgoingStream && outgoingStream.getTracks().length > 0) {
+        outgoingStream.getTracks().forEach((track) => {
+          pc.addTrack(track, outgoingStream);
         });
-      } else {
+      }
+      if (!outgoingStream || outgoingStream.getAudioTracks().length === 0) {
         pc.addTransceiver('audio', { direction: 'recvonly' });
-        if (call.callType === 'video') {
-          pc.addTransceiver('video', { direction: 'recvonly' });
+      }
+      // Always reserve a video transceiver or allow mid-call renegotiation
+      if (!outgoingStream || outgoingStream.getVideoTracks().length === 0) {
+        try {
+          pc.addTransceiver('video', { direction: 'sendrecv' });
+        } catch {
+          // Safe fallback: will addTrack + renegotiate when camera/screen starts
         }
       }
 
@@ -451,21 +543,31 @@ export const CallScreen: React.FC<CallScreenProps> = ({
           remoteStream.addTrack(track);
         }
         if (track.kind === 'video') {
-          setHasRemoteVideo(true);
+          const checkLiveVideo = () => {
+            const live = remoteStream
+              .getVideoTracks()
+              .some((t) => t.readyState === 'live' && !t.muted);
+            setHasRemoteVideo(live || track.readyState === 'live');
+          };
+          checkLiveVideo();
+          track.onunmute = () => {
+            setHasRemoteVideo(true);
+            attachRemotePreview();
+          };
+          track.onmute = () => {
+            const anyUnmuted = remoteStream
+              .getVideoTracks()
+              .some((t) => t.readyState === 'live' && !t.muted);
+            if (!anyUnmuted) setHasRemoteVideo(false);
+          };
           track.onended = () => {
-            if (remoteStream.getVideoTracks().length === 0) {
-              setHasRemoteVideo(false);
-            }
+            remoteStream.removeTrack(track);
+            const stillHasVid = remoteStream.getVideoTracks().some((t) => t.readyState === 'live');
+            setHasRemoteVideo(stillHasVid);
+            if (!stillHasVid) setPeerScreenSharing(false);
           };
         }
-        if (remoteVideoRef.current) {
-          remoteVideoRef.current.srcObject = remoteStream;
-          remoteVideoRef.current.play().catch(() => {});
-        }
-        if (remoteAudioRef.current) {
-          remoteAudioRef.current.srcObject = remoteStream;
-          remoteAudioRef.current.play().catch(() => {});
-        }
+        attachRemotePreview();
       };
 
       pc.onicecandidate = (event) => {
@@ -493,12 +595,15 @@ export const CallScreen: React.FC<CallScreenProps> = ({
       if (isOutgoing && !offerSentRef.current) {
         offerSentRef.current = true;
         try {
+          makingOfferRef.current = true;
           const offer = await pc.createOffer();
           if (cancelled) return;
           await pc.setLocalDescription(offer);
           await onSendSignalRef.current('offer', JSON.stringify(offer));
         } catch {
           setPeerConnState('Waiting for peer...');
+        } finally {
+          makingOfferRef.current = false;
         }
       }
     };
@@ -509,6 +614,10 @@ export const CallScreen: React.FC<CallScreenProps> = ({
       cancelled = true;
       setRtcReady(false);
       dataChannelRef.current = null;
+      if (noiseFilterRef.current) {
+        noiseFilterRef.current.dispose();
+        noiseFilterRef.current = null;
+      }
       if (pcRef.current) {
         pcRef.current.close();
         pcRef.current = null;
@@ -521,7 +630,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
     };
   }, [isAssistantCall, call.callId, call.status, call.callType, isOutgoing]);
 
-  // Process incoming WebRTC signals from Firestore
+  // Process incoming WebRTC signals from Firestore (supports bilateral mid-call renegotiation!)
   useEffect(() => {
     if (isAssistantCall || !rtcReady || !pcRef.current) return;
     const pc = pcRef.current;
@@ -546,14 +655,20 @@ export const CallScreen: React.FC<CallScreenProps> = ({
         processedSignalIdsRef.current.add(sig.signalId);
 
         try {
-          if (sig.type === 'offer' && !isOutgoing && pc.signalingState === 'stable') {
+          if (sig.type === 'offer') {
+            // Accept initial offer (callee) AND mid-call renegotiation offers (voice->video / screen share)
+            if (pc.signalingState === 'have-local-offer') {
+              // Polite peer rollback on offer collision
+              if (isOutgoing) continue;
+              await pc.setLocalDescription({ type: 'rollback' } as RTCSessionDescriptionInit);
+            }
             const desc = JSON.parse(sig.payload) as RTCSessionDescriptionInit;
             await pc.setRemoteDescription(new RTCSessionDescription(desc));
             await flushPendingIce();
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
             await onSendSignalRef.current('answer', JSON.stringify(answer));
-          } else if (sig.type === 'answer' && isOutgoing) {
+          } else if (sig.type === 'answer') {
             if (pc.signalingState === 'have-local-offer') {
               const desc = JSON.parse(sig.payload) as RTCSessionDescriptionInit;
               await pc.setRemoteDescription(new RTCSessionDescription(desc));
@@ -579,6 +694,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
   // Sync mute, camera, noise cancellation, and speaker controls
   useEffect(() => {
     if (isAssistantCall) return;
+    noiseFilterRef.current?.setMuted(muted);
     streamRef.current?.getAudioTracks().forEach((track) => {
       track.enabled = !muted;
     });
@@ -598,89 +714,209 @@ export const CallScreen: React.FC<CallScreenProps> = ({
     }
   }, [isAssistantCall, speaker]);
 
+  const attachVideoTrackToPeer = async (track: MediaStreamTrack, sourceStream: MediaStream) => {
+    const pc = pcRef.current;
+    if (!pc) return;
+    const videoTransceiver = pc
+      .getTransceivers()
+      .find((t) => t.sender.track?.kind === 'video' || t.receiver.track?.kind === 'video');
+    if (videoTransceiver) {
+      videoTransceiver.direction = 'sendrecv';
+      await videoTransceiver.sender.replaceTrack(track).catch(() => {});
+      await sendRenegotiateOffer();
+      return;
+    }
+    const existingSender = pc.getSenders().find((s) => s.track?.kind === 'video');
+    if (existingSender) {
+      await existingSender.replaceTrack(track).catch(() => {});
+    } else {
+      pc.addTrack(track, sourceStream);
+      await sendRenegotiateOffer();
+    }
+  };
+
+  const handleToggleCamera = async () => {
+    if (screenSharing) {
+      showNotice('Stop screen sharing first to switch to your camera.');
+      return;
+    }
+
+    if (cameraOn) {
+      setCameraOn(false);
+      if (!isAssistantCall) {
+        streamRef.current?.getVideoTracks().forEach((t) => {
+          t.enabled = false;
+        });
+        sendDataChannelEvent({ kind: 'video-state', active: false });
+      }
+      return;
+    }
+
+    // Turning camera ON — works seamlessly even if call started as a VOICE call!
+    if (isAssistantCall) {
+      setCameraOn(true);
+      showNotice('Video camera turned ON.');
+      return;
+    }
+
+    const existingVidTrack = streamRef.current
+      ?.getVideoTracks()
+      .find((t) => t.readyState === 'live');
+    if (existingVidTrack) {
+      existingVidTrack.enabled = true;
+      setCameraOn(true);
+      setCameraAvailable(true);
+      attachLocalPreview(streamRef.current);
+      if (pcRef.current && streamRef.current) {
+        await attachVideoTrackToPeer(existingVidTrack, streamRef.current);
+      }
+      sendDataChannelEvent({ kind: 'video-state', active: true });
+      showNotice('Video camera turned ON.');
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      showNotice('Camera is not available on this device/browser.');
+      return;
+    }
+
+    try {
+      const camStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facingMode } },
+        audio: false,
+      });
+      const newVidTrack = camStream.getVideoTracks()[0];
+      if (!newVidTrack) {
+        showNotice('Could not start camera video track.');
+        return;
+      }
+
+      if (!streamRef.current) {
+        streamRef.current = new MediaStream();
+      }
+      streamRef.current.getVideoTracks().forEach((old) => {
+        streamRef.current?.removeTrack(old);
+        old.stop();
+      });
+      streamRef.current.addTrack(newVidTrack);
+
+      setCameraOn(true);
+      setCameraAvailable(true);
+      attachLocalPreview(streamRef.current);
+
+      if (pcRef.current) {
+        await attachVideoTrackToPeer(newVidTrack, streamRef.current);
+      }
+      sendDataChannelEvent({ kind: 'video-state', active: true });
+      showNotice('Video camera ON! Peer ko aapki video dikh rahi hai.');
+    } catch {
+      setCameraOn(false);
+      setCameraAvailable(false);
+      showNotice('Camera permission blocked ya camera unavailable hai.');
+    }
+  };
+
   const handleToggleNoiseCancellation = async () => {
     const next = !noiseCancel;
     setNoiseCancel(next);
-    const audioTracks = streamRef.current?.getAudioTracks() || [];
-    for (const track of audioTracks) {
-      try {
-        await track.applyConstraints({
-          noiseSuppression: next,
-          echoCancellation: next,
-          autoGainControl: next,
-        });
-      } catch {
-        // Device may not support dynamic constraints
+    if (noiseFilterRef.current) {
+      await noiseFilterRef.current.setEnabled(next);
+    } else {
+      const audioTracks = streamRef.current?.getAudioTracks() || [];
+      for (const track of audioTracks) {
+        try {
+          await track.applyConstraints({
+            noiseSuppression: next,
+            echoCancellation: next,
+            autoGainControl: next,
+          });
+        } catch {
+          // Device may not support dynamic constraints
+        }
       }
     }
     showNotice(
       next
-        ? 'Noise / Voice Cancellation ON (Echo + Background filter active)'
+        ? 'Noise Cancellation ON (Fan/traffic filter + Echo + Voice clarity)'
         : 'Noise Cancellation OFF (Raw mic audio)'
     );
   };
 
+  const stopScreenShareAndRestore = async () => {
+    screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+    screenStreamRef.current = null;
+    setScreenSharing(false);
+    sendDataChannelEvent({ kind: 'screen-share', active: false });
+
+    const camTrack = streamRef.current?.getVideoTracks().find((t) => t.readyState === 'live');
+    if (pcRef.current) {
+      const videoTransceiver = pcRef.current
+        .getTransceivers()
+        .find((t) => t.sender.track?.kind === 'video' || t.receiver.track?.kind === 'video');
+      const sender =
+        videoTransceiver?.sender ||
+        pcRef.current.getSenders().find((s) => s.track?.kind === 'video');
+      if (sender) {
+        await sender.replaceTrack(camTrack && cameraOn ? camTrack : null).catch(() => {});
+      }
+    }
+    if (camTrack && cameraOn && streamRef.current) {
+      setCameraAvailable(true);
+      attachLocalPreview(streamRef.current);
+    } else {
+      setCameraAvailable(Boolean(camTrack));
+      sendDataChannelEvent({ kind: 'video-state', active: Boolean(camTrack && cameraOn) });
+    }
+  };
+
   const handleToggleScreenShare = async () => {
     if (screenSharing) {
-      screenStreamRef.current?.getTracks().forEach((t) => t.stop());
-      screenStreamRef.current = null;
-      setScreenSharing(false);
-      // Restore camera track on PeerConnection
-      const camTrack = streamRef.current?.getVideoTracks()[0];
-      if (pcRef.current && camTrack) {
-        const sender = pcRef.current.getSenders().find((s) => s.track?.kind === 'video');
-        if (sender) await sender.replaceTrack(camTrack).catch(() => {});
-      }
-      if (localVideoRef.current && streamRef.current) {
-        localVideoRef.current.srcObject = streamRef.current;
-      }
+      await stopScreenShareAndRestore();
       showNotice('Screen sharing stopped.');
       return;
     }
 
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      showNotice('Screen sharing is not supported on this mobile browser. Use Chrome/Edge on Android or Desktop.');
+      showNotice(
+        'Screen sharing is browser/device mein supported nahi hai (app ko Chrome/Edge browser tab mein kholkar try karein).'
+      );
       return;
     }
 
     try {
       const displayStream = await navigator.mediaDevices.getDisplayMedia({
-        video: true,
+        video: { frameRate: { ideal: 15, max: 30 } },
         audio: false,
       });
       const screenTrack = displayStream.getVideoTracks()[0];
-      if (!screenTrack) return;
+      if (!screenTrack) {
+        displayStream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       screenStreamRef.current = displayStream;
       setScreenSharing(true);
       setCameraAvailable(true);
 
-      if (pcRef.current) {
-        const sender = pcRef.current.getSenders().find((s) => s.track?.kind === 'video');
-        if (sender) {
-          await sender.replaceTrack(screenTrack).catch(() => {});
-        } else {
-          pcRef.current.addTrack(screenTrack, displayStream);
-        }
+      if (!isAssistantCall && pcRef.current) {
+        await attachVideoTrackToPeer(screenTrack, displayStream);
       }
-      if (localVideoRef.current) {
-        localVideoRef.current.srcObject = displayStream;
-      }
+      attachLocalPreview(displayStream);
+      sendDataChannelEvent({ kind: 'screen-share', active: true });
 
       screenTrack.onended = () => {
-        setScreenSharing(false);
-        screenStreamRef.current = null;
-        const camTrack = streamRef.current?.getVideoTracks()[0];
-        if (pcRef.current && camTrack) {
-          const s = pcRef.current.getSenders().find((sn) => sn.track?.kind === 'video');
-          if (s) s.replaceTrack(camTrack).catch(() => {});
-        }
-        if (localVideoRef.current && streamRef.current) {
-          localVideoRef.current.srcObject = streamRef.current;
-        }
+        void stopScreenShareAndRestore();
+        showNotice('Screen sharing stopped.');
       };
-      showNotice('Sharing your screen live!');
-    } catch {
-      showNotice('Screen sharing cancelled or blocked.');
+      showNotice('Screen share LIVE! Dusre user ko aapki screen dikh rahi hai.');
+    } catch (err) {
+      const name = (err as { name?: string })?.name || '';
+      if (name === 'NotAllowedError') {
+        showNotice(
+          'Screen share permission deny hui ya iframe mein blocked hai. App ko new browser tab mein kholkar allow karein.'
+        );
+      } else {
+        showNotice('Screen sharing start nahi ho saki. Dobara try karein.');
+      }
     }
   };
 
@@ -971,15 +1207,25 @@ export const CallScreen: React.FC<CallScreenProps> = ({
     setSpeaking(false);
     chunksRef.current = [];
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      const rawMicStream = await navigator.mediaDevices.getUserMedia({
         audio: {
           noiseSuppression: noiseCancel,
           echoCancellation: noiseCancel,
           autoGainControl: noiseCancel,
+          channelCount: 1,
         },
       });
-      const rec = new MediaRecorder(stream);
+      const filteredMic = await createNoiseFilteredMicStream(rawMicStream, noiseCancel);
+      const rec = new MediaRecorder(filteredMic.processedStream);
       recorderRef.current = rec;
+      recorderRef.current.addEventListener(
+        'stop',
+        () => {
+          filteredMic.dispose();
+          rawMicStream.getTracks().forEach((t) => t.stop());
+        },
+        { once: true }
+      );
       rec.ondataavailable = (ev) => {
         if (ev.data.size > 0) chunksRef.current.push(ev.data);
       };
@@ -1036,11 +1282,20 @@ export const CallScreen: React.FC<CallScreenProps> = ({
             </span>
           )}
 
-          {noiseCancel && call.status === 'connected' && (
-            <span className="inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-full bg-[#25D366]/20 text-[#25D366] font-medium">
+          {call.status === 'connected' && (
+            <button
+              type="button"
+              onClick={handleToggleNoiseCancellation}
+              className={`inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-full font-medium cursor-pointer transition-colors ${
+                noiseCancel
+                  ? 'bg-[#25D366]/20 text-[#25D366] border border-[#25D366]/30'
+                  : 'bg-white/10 text-white/65 border border-white/10'
+              }`}
+              title="Toggle Voice / Noise Cancellation"
+            >
               <AudioLines className="w-3 h-3" />
-              <span>Noise Cancel ON</span>
-            </span>
+              <span>{noiseCancel ? 'Noise Cancel ON' : 'Noise Cancel OFF'}</span>
+            </button>
           )}
 
           {recordingCall && (
@@ -1137,24 +1392,27 @@ export const CallScreen: React.FC<CallScreenProps> = ({
           </div>
         )}
 
-        {(call.callType === 'video' || screenSharing) && call.status === 'connected' ? (
+        {(call.callType === 'video' || cameraOn || hasRemoteVideo || screenSharing) &&
+        call.status === 'connected' ? (
           <div className="relative w-full max-w-xl h-[260px] sm:h-[360px] rounded-3xl overflow-hidden bg-[#182229] border border-white/10 flex flex-col items-center justify-center">
             {isAssistantCall ? (
               (cameraOn && cameraAvailable) || screenSharing ? (
                 <video
                   ref={(el) => {
                     localVideoRef.current = el;
-                    if (el && (screenStreamRef.current || streamRef.current)) {
-                      el.srcObject = screenStreamRef.current || streamRef.current;
+                    const active = screenSharing ? screenStreamRef.current : streamRef.current;
+                    if (el && active) {
+                      if (el.srcObject !== active) el.srcObject = active;
+                      el.play().catch(() => {});
                     }
                   }}
                   autoPlay
                   muted
                   playsInline
                   style={{ filter: screenSharing ? 'none' : activeEffectCss }}
-                  className={`absolute inset-0 w-full h-full object-cover ${
-                    screenSharing || facingMode === 'environment' ? '' : 'scale-x-[-1]'
-                  }`}
+                  className={`absolute inset-0 w-full h-full ${
+                    screenSharing ? 'object-contain bg-black' : 'object-cover'
+                  } ${screenSharing || facingMode === 'environment' ? '' : 'scale-x-[-1]'}`}
                 />
               ) : (
                 <div className="relative z-10 flex flex-col items-center justify-center p-4">
@@ -1167,21 +1425,34 @@ export const CallScreen: React.FC<CallScreenProps> = ({
             ) : (
               <>
                 <video
-                  ref={remoteVideoRef}
+                  ref={(el) => {
+                    remoteVideoRef.current = el;
+                    if (el && remoteStreamRef.current) {
+                      if (el.srcObject !== remoteStreamRef.current) {
+                        el.srcObject = remoteStreamRef.current;
+                      }
+                      el.play().catch(() => {});
+                    }
+                  }}
                   autoPlay
                   muted
                   playsInline
-                  className={`absolute inset-0 w-full h-full object-cover ${
-                    hasRemoteVideo ? 'opacity-100' : 'opacity-0 pointer-events-none'
-                  }`}
+                  className={`absolute inset-0 w-full h-full ${
+                    peerScreenSharing ? 'object-contain bg-black' : 'object-cover'
+                  } ${hasRemoteVideo ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
                 />
                 {!hasRemoteVideo && (
                   <div className="relative z-10 flex flex-col items-center justify-center p-4">
                     <Avatar src={peerAvatar} name={peerName} size="xl" />
                     <p className="mt-3 text-xs text-white/75">
-                      {peerName} · Waiting for peer camera
+                      {peerName} · {screenSharing ? 'Sharing your screen' : cameraOn ? 'Your camera is ON' : 'Waiting for peer camera'}
                     </p>
                   </div>
+                )}
+                {peerScreenSharing && (
+                  <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-[#00A884] text-[10px] font-bold tracking-wide">
+                    {peerName} is sharing screen
+                  </span>
                 )}
               </>
             )}
@@ -1189,20 +1460,27 @@ export const CallScreen: React.FC<CallScreenProps> = ({
             <div className="absolute bottom-3 right-3 z-20 w-24 h-32 rounded-2xl overflow-hidden bg-[#202C33] border border-white/20 shadow-xl flex items-center justify-center">
               {(cameraOn && cameraAvailable) || screenSharing ? (
                 <video
-                  ref={localVideoRef}
+                  ref={(el) => {
+                    localVideoRef.current = el;
+                    const active = screenSharing ? screenStreamRef.current : streamRef.current;
+                    if (el && active) {
+                      if (el.srcObject !== active) el.srcObject = active;
+                      el.play().catch(() => {});
+                    }
+                  }}
                   autoPlay
                   muted
                   playsInline
                   style={{ filter: screenSharing ? 'none' : activeEffectCss }}
-                  className={`w-full h-full object-cover ${
-                    screenSharing || facingMode === 'environment' ? '' : 'scale-x-[-1]'
-                  }`}
+                  className={`w-full h-full ${
+                    screenSharing ? 'object-contain bg-black' : 'object-cover'
+                  } ${screenSharing || facingMode === 'environment' ? '' : 'scale-x-[-1]'}`}
                 />
               ) : (
                 <div className="text-center px-2">
                   <VideoOff className="w-5 h-5 mx-auto text-white/60 mb-1" />
                   <span className="text-[10px] text-white/60">
-                    {cameraOn ? 'You' : 'Camera off'}
+                    {cameraOn ? 'Starting...' : 'Camera off'}
                   </span>
                 </div>
               )}
@@ -1527,7 +1805,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
 
               <button
                 type="button"
-                onClick={() => setCameraOn((v) => !v)}
+                onClick={() => void handleToggleCamera()}
                 className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                   cameraOn ? 'bg-white text-[#111B21]' : 'bg-white/10 text-white hover:bg-white/20'
                 }`}

@@ -31,6 +31,7 @@ import {
   getResolvedChatTitle,
   MINGLE_ASSISTANT_ID,
 } from '../lib/seedData';
+import { stripFormattingMarkers } from '../lib/textFormat';
 import type { ChatThread } from '../types/whatsapp';
 
 type ChatFilter = 'all' | 'unread' | 'favorites' | 'groups';
@@ -1016,7 +1017,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                               </span>
                             )}
                             <span className="text-[13px] text-[#667781] dark:text-[#8696A0] truncate">
-                              {chat.lastMessageText || 'Ask me anything'}
+                              {stripFormattingMarkers(chat.lastMessageText) || 'Ask me anything'}
                             </span>
                           </>
                         )}

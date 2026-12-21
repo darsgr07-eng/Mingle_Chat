@@ -104,18 +104,43 @@ export interface ChannelExtras {
   subscriberCountBoost: number;
 }
 
-export type PremiumPlanId = 'monthly' | 'quarterly' | 'yearly';
+export type PremiumPlanId =
+  | 'starter'
+  | 'privacy'
+  | 'guard'
+  | 'max'
+  | 'monthly'
+  | 'quarterly'
+  | 'yearly';
+
+export type CanonicalPremiumPlanId = 'starter' | 'privacy' | 'guard' | 'max';
 export type PremiumProvider = 'gpay' | 'phonepe' | 'card' | 'redeem' | 'admin';
 
+export type PremiumFeatureKey =
+  | 'noAds'
+  | 'premiumBadge'
+  | 'whoViewedProfile'
+  | 'ghostCall'
+  | 'incognitoMode'
+  | 'advancedSpamBlock'
+  | 'backups'
+  | 'familyProtection'
+  | 'aiCallAssistant'
+  | 'aiCallSummaries';
+
 export interface PremiumPlanSpec {
-  id: PremiumPlanId;
+  id: CanonicalPremiumPlanId;
   name: string;
+  groupLabel: string;
   tagline: string;
   amountPaise: number;
   amountInr: number;
   currency: 'INR';
   durationDays: number;
   badge: string;
+  tierRank: number;
+  features: PremiumFeatureKey[];
+  highlights: string[];
 }
 
 export interface PremiumHistoryEntry {
@@ -172,7 +197,10 @@ export interface PremiumStatusSnapshot {
   redeemEnabled: boolean;
   isPremium: boolean;
   planId: PremiumPlanId | '';
+  canonicalPlanId?: CanonicalPremiumPlanId | '';
   planName: string;
+  tierRank?: number;
+  unlockedFeatures?: PremiumFeatureKey[];
   provider: PremiumProvider | '';
   activatedAtMs: number;
   expiresAtMs: number;
@@ -188,38 +216,147 @@ export interface PremiumStatusSnapshot {
   adminRedeemCodes?: AdminRedeemCodeSummary[];
 }
 
+export const STARTER_FEATURES: PremiumFeatureKey[] = [
+  'noAds',
+  'premiumBadge',
+  'whoViewedProfile',
+];
+
+export const PRIVACY_FEATURES: PremiumFeatureKey[] = [
+  ...STARTER_FEATURES,
+  'ghostCall',
+  'incognitoMode',
+];
+
+export const GUARD_FEATURES: PremiumFeatureKey[] = [
+  ...PRIVACY_FEATURES,
+  'advancedSpamBlock',
+  'backups',
+  'familyProtection',
+];
+
+export const MAX_FEATURES: PremiumFeatureKey[] = [
+  ...GUARD_FEATURES,
+  'aiCallAssistant',
+  'aiCallSummaries',
+];
+
 export const DEFAULT_PREMIUM_PLANS: PremiumPlanSpec[] = [
   {
-    id: 'monthly',
-    name: 'Monthly Shield',
-    tagline: 'Billed monthly · Cancel anytime',
+    id: 'starter',
+    name: 'Basic Shield',
+    groupLabel: 'Group 1 · Ad-Free & Identity',
+    tagline: 'Entry pack · Clean ad-free chat & crown badge',
+    amountPaise: 4900,
+    amountInr: 49,
+    currency: 'INR',
+    durationDays: 30,
+    badge: 'Starter',
+    tierRank: 1,
+    features: STARTER_FEATURES,
+    highlights: ['No Advertisements', 'Premium Crown Badge', 'Who Viewed Your Profile'],
+  },
+  {
+    id: 'privacy',
+    name: 'Privacy Pro',
+    groupLabel: 'Group 2 · Stealth & Privacy',
+    tagline: 'Basic + Ghost Call & Incognito stealth mode',
     amountPaise: 9900,
     amountInr: 99,
     currency: 'INR',
     durationDays: 30,
-    badge: 'Flexible',
+    badge: 'Popular',
+    tierRank: 2,
+    features: PRIVACY_FEATURES,
+    highlights: ['All Basic Shield perks', 'Ghost Call (Anonymous)', 'Incognito Mode'],
   },
   {
-    id: 'quarterly',
-    name: 'Quarterly Pro',
-    tagline: '₹83/mo · 3 months full protection',
-    amountPaise: 24900,
-    amountInr: 249,
+    id: 'guard',
+    name: 'TrueGuard Plus',
+    groupLabel: 'Group 3 · Spam & Family',
+    tagline: 'Privacy + Spam Shield, Backups & Family Guard',
+    amountPaise: 17900,
+    amountInr: 179,
     currency: 'INR',
-    durationDays: 90,
+    durationDays: 60,
     badge: 'Best Value',
+    tierRank: 3,
+    features: GUARD_FEATURES,
+    highlights: [
+      'All Privacy Pro perks',
+      'Advanced Spam Auto-Block',
+      'Contact / Call / Block Backups',
+      'Family Protection & Sync',
+    ],
   },
   {
-    id: 'yearly',
-    name: 'Yearly Max',
-    tagline: '₹67/mo · 12 months max shield',
-    amountPaise: 79900,
-    amountInr: 799,
+    id: 'max',
+    name: 'Ultimate Max',
+    groupLabel: 'All 4 Groups · Full Power',
+    tagline: 'Everything unlocked · AI Call Assistant & Summaries',
+    amountPaise: 49900,
+    amountInr: 499,
     currency: 'INR',
-    durationDays: 365,
-    badge: 'Save 33%',
+    durationDays: 180,
+    badge: 'All Unlocked',
+    tierRank: 4,
+    features: MAX_FEATURES,
+    highlights: [
+      'ALL Basic, Privacy & Guard perks',
+      'AI Call Assistant (Talks in Call)',
+      'AI Call Recording Summaries',
+      'Max Protection for 6 Months',
+    ],
   },
 ];
+
+export function normalizePremiumPlanId(
+  planId: PremiumPlanId | string | undefined
+): CanonicalPremiumPlanId | '' {
+  switch (planId) {
+    case 'starter':
+      return 'starter';
+    case 'privacy':
+    case 'monthly':
+      return 'privacy';
+    case 'guard':
+    case 'quarterly':
+      return 'guard';
+    case 'max':
+    case 'yearly':
+      return 'max';
+    default:
+      return '';
+  }
+}
+
+export function getPlanSpecById(
+  planId: PremiumPlanId | string | undefined
+): PremiumPlanSpec | null {
+  const canonical = normalizePremiumPlanId(planId);
+  if (!canonical) return null;
+  return DEFAULT_PREMIUM_PLANS.find((p) => p.id === canonical) || null;
+}
+
+export function getPlanRequiredForFeature(key: PremiumFeatureKey): PremiumPlanSpec {
+  return (
+    DEFAULT_PREMIUM_PLANS.find((p) => p.features.includes(key)) ||
+    DEFAULT_PREMIUM_PLANS[DEFAULT_PREMIUM_PLANS.length - 1]
+  );
+}
+
+export function hasPremiumFeature(
+  state: Pick<MingleFeatureState, 'isPremium' | 'premiumPlanId'> | null | undefined,
+  key: PremiumFeatureKey
+): boolean {
+  if (!state?.isPremium) return false;
+  const spec = getPlanSpecById(state.premiumPlanId);
+  if (!spec) {
+    // If legacy/unknown verified active plan without mapped ID, grant starter perks only safely
+    return STARTER_FEATURES.includes(key);
+  }
+  return spec.features.includes(key);
+}
 
 export interface MingleFeatureState {
   // Premium Plan (Strictly server-verified via /api/premium/status)

@@ -28,6 +28,8 @@ import { Avatar } from './Avatar';
 import { apiFetch } from '../lib/api';
 import {
   assessPhoneSpamRisk,
+  getPlanSpecById,
+  hasPremiumFeature,
   type CallRecordingItem,
   type MingleFeatureState,
 } from '../lib/features';
@@ -216,7 +218,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
   };
 
   const handleSummarizeSavedRec = async (rec: CallRecordingItem) => {
-    if (!features.isPremium) {
+    if (!hasPremiumFeature(features, 'aiCallSummaries')) {
       onOpenPremium();
       return;
     }
@@ -262,7 +264,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
           {features.isPremium && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 md:text-amber-600 md:dark:text-amber-300 text-[10px] font-bold">
               <Crown className="w-3 h-3" />
-              <span>PRO</span>
+              <span>{getPlanSpecById(features.premiumPlanId)?.badge || 'PRO'}</span>
             </span>
           )}
         </div>
@@ -369,16 +371,16 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                 <span className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">
                   Ghost Call (Anonymous)
                 </span>
-                {!features.isPremium && (
+                {!hasPremiumFeature(features, 'ghostCall') && (
                   <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-600 dark:text-amber-300 text-[9.5px] font-bold">
-                    PRO
+                    Privacy Pro+
                   </span>
                 )}
               </div>
               <button
                 type="button"
                 onClick={() => {
-                  if (!features.isPremium) {
+                  if (!hasPremiumFeature(features, 'ghostCall')) {
                     onOpenPremium();
                     return;
                   }
@@ -388,12 +390,12 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                   }));
                 }}
                 className={`px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer ${
-                  features.isPremium && features.ghostCallEnabled
+                  hasPremiumFeature(features, 'ghostCall') && features.ghostCallEnabled
                     ? 'bg-amber-500 text-white'
                     : 'bg-[#F0F2F5] dark:bg-[#2A3942] text-[#54656F] dark:text-[#AEBAC1]'
                 }`}
               >
-                {features.isPremium
+                {hasPremiumFeature(features, 'ghostCall')
                   ? features.ghostCallEnabled
                     ? 'ON'
                     : 'OFF'
@@ -456,7 +458,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                           onStartCall(
                             'audio',
                             { uid: contact.uid, name: contact.name, avatar: contact.avatar },
-                            { ghost: features.isPremium && features.ghostCallEnabled }
+                            { ghost: hasPremiumFeature(features, 'ghostCall') && features.ghostCallEnabled }
                           )
                         }
                         className="w-10 h-10 flex items-center justify-center rounded-full text-[#008069] dark:text-[#00A884] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
@@ -470,7 +472,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                           onStartCall(
                             'video',
                             { uid: contact.uid, name: contact.name, avatar: contact.avatar },
-                            { ghost: features.isPremium && features.ghostCallEnabled }
+                            { ghost: hasPremiumFeature(features, 'ghostCall') && features.ghostCallEnabled }
                           )
                         }
                         className="w-10 h-10 flex items-center justify-center rounded-full text-[#008069] dark:text-[#00A884] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"

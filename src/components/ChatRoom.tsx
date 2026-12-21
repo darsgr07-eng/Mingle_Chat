@@ -89,11 +89,17 @@ import {
   encodeEventMessage,
   encodePollMessage,
   generateCustomStickerDataUrl,
+  hasPremiumFeature,
   isViewOnceText,
   stripViewOncePrefix,
   VIEW_ONCE_PREFIX,
   type MingleFeatureState,
 } from '../lib/features';
+import {
+  hasFormattingSyntax,
+  renderFormattedMessage,
+  stripFormattingMarkers,
+} from '../lib/textFormat';
 import type {
   CallType,
   ChatMessage,
@@ -157,95 +163,8 @@ function extractApkUrls(text: string): string[] {
   return found;
 }
 
-function renderInlineFormatting(text: string, keyPrefix: string): React.ReactNode[] {
-  const tokenRegex = /(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~|`[^`\n]+`)/g;
-  const parts: React.ReactNode[] = [];
-  let lastIdx = 0;
-  let k = 0;
-  let match: RegExpExecArray | null;
-  while ((match = tokenRegex.exec(text)) !== null) {
-    if (match.index > lastIdx) {
-      parts.push(text.slice(lastIdx, match.index));
-    }
-    const token = match[0];
-    const inner = token.slice(1, -1);
-    if (token.startsWith('*') && token.endsWith('*')) {
-      parts.push(
-        <strong key={`${keyPrefix}_b${k++}`} className="font-bold">
-          {inner}
-        </strong>
-      );
-    } else if (token.startsWith('_') && token.endsWith('_')) {
-      parts.push(
-        <em key={`${keyPrefix}_i${k++}`} className="italic">
-          {inner}
-        </em>
-      );
-    } else if (token.startsWith('~') && token.endsWith('~')) {
-      parts.push(
-        <span key={`${keyPrefix}_s${k++}`} className="line-through opacity-80">
-          {inner}
-        </span>
-      );
-    } else if (token.startsWith('`') && token.endsWith('`')) {
-      parts.push(
-        <code
-          key={`${keyPrefix}_c${k++}`}
-          className="px-1 py-0.5 rounded bg-black/10 dark:bg-white/10 font-mono text-[0.9em]"
-        >
-          {inner}
-        </code>
-      );
-    } else {
-      parts.push(token);
-    }
-    lastIdx = match.index + token.length;
-  }
-  if (lastIdx < text.length) {
-    parts.push(text.slice(lastIdx));
-  }
-  return parts;
-}
-
 function renderMessageTextWithLinks(text: string): React.ReactNode {
-  const nodes: React.ReactNode[] = [];
-  let lastIndex = 0;
-  let keyIdx = 0;
-  URL_MATCH_REGEX.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = URL_MATCH_REGEX.exec(text)) !== null) {
-    const start = match.index;
-    const rawMatched = match[0];
-    if (start > lastIndex) {
-      nodes.push(...renderInlineFormatting(text.slice(lastIndex, start), `seg_${keyIdx++}`));
-    }
-    const stripped = rawMatched.replace(/[.,;:!?]+$/, '');
-    const trailing = rawMatched.slice(stripped.length);
-    const safeHref = toSafeHttpUrl(stripped);
-    if (safeHref) {
-      nodes.push(
-        <a
-          key={`lnk_${keyIdx++}`}
-          href={safeHref}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(e) => e.stopPropagation()}
-          onTouchStart={(e) => e.stopPropagation()}
-          className="text-[#027EB5] dark:text-[#53BDEB] underline underline-offset-2 break-all hover:opacity-80"
-        >
-          {stripped}
-        </a>
-      );
-      if (trailing) nodes.push(trailing);
-    } else {
-      nodes.push(rawMatched);
-    }
-    lastIndex = start + rawMatched.length;
-  }
-  if (lastIndex < text.length) {
-    nodes.push(...renderInlineFormatting(text.slice(lastIndex), `seg_${keyIdx++}`));
-  }
-  return nodes.length > 0 ? nodes : text;
+  return renderFormattedMessage(text);
 }
 
 interface ChatRoomProps {
@@ -1632,7 +1551,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                 Pinned · {features.pinnedMessageByChat[chat.chatId].senderName}:{' '}
               </span>
               <span className="text-[#54656F] dark:text-[#AEBAC1] truncate">
-                {features.pinnedMessageByChat[chat.chatId].text}
+                {stripFormattingMarkers(features.pinnedMessageByChat[chat.chatId].text)}
               </span>
             </div>
           </div>
@@ -1653,8 +1572,8 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         </div>
       )}
 
-      {/* Non-Premium Subtle Ad-Free Promo Strip (Hidden for Premium users) */}
-      {features && !features.isPremium && !adDismissed && !isAssistantChat && (
+      {/* Non-Premium Subtle Ad-Free Promo Strip (Hidden for any tier with noAds) */}
+      {features && !hasPremiumFeature(features, 'noAds') && !adDismissed && !isAssistantChat && (
         <div className="px-3 py-1 bg-amber-500/10 border-b border-amber-500/20 flex items-center justify-between gap-2 text-[11px] text-amber-800 dark:text-amber-300 z-10 shrink-0">
           <button
             type="button"
@@ -1662,7 +1581,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
             className="flex items-center gap-1.5 font-medium hover:underline cursor-pointer truncate"
           >
             <Crown className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Sponsored · Go Premium for No Ads, Ghost Call & Max Spam Shield</span>
+            <span className="truncate">Sponsored · Go Premium (from ₹49) for No Ads & Max Shield</span>
           </button>
           <button
             type="button"
@@ -1779,7 +1698,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                       {msg.replyToSender}
                     </div>
                     <div className="text-[#54656F] dark:text-[#AEBAC1] truncate">
-                      {msg.replyToText}
+                      {stripFormattingMarkers(msg.replyToText || '')}
                     </div>
                   </div>
                 )}
@@ -2410,7 +2329,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                                 <div className="text-[10px] font-semibold text-[#008069] dark:text-[#25D366] mb-0.5">
                                   Translated ({translated.lang})
                                 </div>
-                                {translated.text}
+                                {renderFormattedMessage(translated.text)}
                               </div>
                             )}
                             {apkUrls.map((apkUrl) => {
@@ -3249,10 +3168,70 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         </div>
       ) : (
         <div
-          className={`px-2 sm:px-3 pt-2 ${
+          className={`px-2 sm:px-3 pt-1.5 ${
             isKeyboardOpen ? 'pb-2' : 'pb-safe pb-2'
-          } bg-[#F0F2F5] dark:bg-[#202C33] flex items-end gap-2 z-20 shrink-0 transition-[padding] duration-150`}
+          } bg-[#F0F2F5] dark:bg-[#202C33] flex flex-col gap-1.5 z-20 shrink-0 transition-[padding] duration-150`}
         >
+          {text.length > 0 && (
+            <div className="flex flex-col gap-1 px-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { label: 'B', title: 'Bold', marker: '*', cls: 'font-bold' },
+                      { label: 'I', title: 'Italic', marker: '_', cls: 'italic' },
+                      { label: 'U', title: 'Underline', marker: '__', cls: 'underline' },
+                      { label: 'S', title: 'Strikethrough', marker: '~', cls: 'line-through' },
+                      { label: '</>', title: 'Code', marker: '`', cls: 'font-mono text-[10px]' },
+                    ] as const
+                  ).map((btn) => (
+                    <button
+                      key={btn.title}
+                      type="button"
+                      title={btn.title}
+                      aria-label={btn.title}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        const el = composerInputRef.current;
+                        const m = btn.marker;
+                        if (!el) {
+                          setText((prev) => `${prev}${m}text${m}`);
+                          return;
+                        }
+                        const start = el.selectionStart ?? text.length;
+                        const end = el.selectionEnd ?? text.length;
+                        const selected = text.slice(start, end) || 'text';
+                        const next = `${text.slice(0, start)}${m}${selected}${m}${text.slice(end)}`;
+                        setText(next);
+                        window.requestAnimationFrame(() => {
+                          el.focus();
+                          const innerStart = start + m.length;
+                          el.setSelectionRange(innerStart, innerStart + selected.length);
+                        });
+                      }}
+                      className={`min-w-[28px] h-7 px-2 rounded-lg bg-white dark:bg-[#2A3942] border border-black/10 dark:border-white/10 text-xs text-[#111B21] dark:text-[#E9EDEF] hover:bg-[#00A884]/15 hover:text-[#008069] dark:hover:text-[#25D366] cursor-pointer ${btn.cls}`}
+                    >
+                      {btn.label}
+                    </button>
+                  ))}
+                </div>
+                {hasFormattingSyntax(text) && (
+                  <span className="text-[10px] font-medium text-[#008069] dark:text-[#25D366] truncate">
+                    Preview below (symbols hide on send)
+                  </span>
+                )}
+              </div>
+              {hasFormattingSyntax(text) && (
+                <div
+                  dir="auto"
+                  className="px-3 py-1.5 rounded-xl bg-[#D9FDD3]/70 dark:bg-[#005C4B]/50 text-xs text-[#111B21] dark:text-[#E9EDEF] truncate border border-[#00A884]/25"
+                >
+                  {renderFormattedMessage(text)}
+                </div>
+              )}
+            </div>
+          )}
+          <div className="flex items-end gap-2">
           <div className="flex-1 flex items-center bg-white dark:bg-[#2A3942] rounded-3xl px-2 py-1 shadow-xs min-w-0">
             <button
               type="button"
@@ -3343,6 +3322,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
               <Mic className="w-5 h-5" />
             </button>
           )}
+          </div>
         </div>
       )}
 

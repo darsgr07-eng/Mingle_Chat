@@ -135,7 +135,9 @@ import { Avatar } from './components/Avatar';
 import { PremiumModal } from './components/PremiumModal';
 import { AppLockModal } from './components/AppLockModal';
 import {
+  assessPhoneSpamRisk,
   DEFAULT_FEATURE_STATE,
+  hasPremiumFeature,
   loadFeatureState,
   saveFeatureState,
   type CallRecordingItem,
@@ -176,7 +178,12 @@ export default function App() {
   const [appUnlocked, setAppUnlocked] = useState(false);
   const [activeCallIsGhost, setActiveCallIsGhost] = useState(false);
   const loadedFeaturesUidRef = useRef<string>('');
+  const featuresRef = useRef<MingleFeatureState>(features);
   const premiumStatusRef = useRef<PremiumStatusSnapshot | null>(null);
+
+  useEffect(() => {
+    featuresRef.current = features;
+  }, [features]);
 
   useEffect(() => {
     premiumStatusRef.current = premiumStatus;
@@ -376,6 +383,10 @@ export default function App() {
   const [adminBugAlert, setAdminBugAlert] = useState<BugReport | null>(null);
   const [callSignals, setCallSignals] = useState<CallSignal[]>([]);
   const [peerProfilesByUid, setPeerProfilesByUid] = useState<Record<string, UserLookupProfile>>({});
+  const peerProfilesByUidRef = useRef<Record<string, UserLookupProfile>>({});
+  useEffect(() => {
+    peerProfilesByUidRef.current = peerProfilesByUid;
+  }, [peerProfilesByUid]);
   const [statusNowMs, setStatusNowMs] = useState<number>(() => Date.now());
 
   const callConnectTimerRef = useRef<number | null>(null);
@@ -416,9 +427,15 @@ export default function App() {
     ) => {
       const lookupKey = sanitizeId(`uid_${uid}`);
       if (!lookupKey) return;
+      const f = featuresRef.current;
+      const isIncognito = Boolean(hasPremiumFeature(f, 'incognitoMode') && f.incognitoMode);
+      const safePatch =
+        isIncognito || f.onlineVisibility === 'nobody'
+          ? { ...patch, isOnline: false, activityChatId: '', activityType: '' as PeerActivityType }
+          : patch;
       try {
         await updateDoc(doc(db, 'userLookup', lookupKey), {
-          ...patch,
+          ...safePatch,
           updatedAt: serverTimestamp(),
         });
       } catch {
@@ -454,8 +471,10 @@ export default function App() {
 
   const syncIncomingReceiptStatus = useCallback(
     async (chatId: string, list: ChatMessage[], uid: string, markRead: boolean) => {
+      const f = featuresRef.current;
+      const isIncognito = Boolean(hasPremiumFeature(f, 'incognitoMode') && f.incognitoMode);
       const targetStatus: MessageStatus =
-        markRead && readReceiptsRef.current ? 'read' : 'delivered';
+        markRead && readReceiptsRef.current && !isIncognito ? 'read' : 'delivered';
       const toUpdate = list.filter((m) => {
         if (m.senderId === uid || isFakeDemoId(m.senderId) || m.isDeletedForEveryone) {
           return false;
@@ -958,13 +977,56 @@ export default function App() {
         const list = snap.docs
           .map((d) => d.data() as CallLog)
           .filter((c) => !isFakeDemoId(c.callerId) && !isFakeDemoId(c.calleeId));
-        setCalls(list);
+
+        // Enforce real-time incoming spam protection (auto-decline blocked callers)
+        const f = featuresRef.current;
+        const profiles = peerProfilesByUidRef.current;
+        const isSpamCall = (c: CallLog): boolean => {
+          if (c.callerId === uid || c.callerId === MINGLE_ASSISTANT_ID) return false;
+          const callerProfile = profiles[c.callerId];
+          const callerLabel = (c.callerName || '').trim();
+          if (
+            f.spamReportedUids.includes(c.callerId) ||
+            (callerLabel && f.spamReportedUids.includes(callerLabel))
+          ) {
+            return true;
+          }
+          if (callerProfile?.phone) {
+            const risk = assessPhoneSpamRisk(callerProfile.phone, f.blockedNumbers);
+            if (risk.risk === 'blocked') return true;
+          }
+          return false;
+        };
+
+        const filteredList: CallLog[] = [];
+        for (const c of list) {
+          const isIncomingRinging =
+            c.status === 'ringing' &&
+            c.callerId !== uid &&
+            (c.calleeId === uid || (Boolean(c.isGroup) && c.participantIds.includes(uid)));
+          if (isIncomingRinging && f.autoBlockSpam && isSpamCall(c)) {
+            updateDoc(doc(db, 'calls', c.callId), {
+              status: 'declined',
+              durationSec: 0,
+              updatedAt: serverTimestamp(),
+            }).catch(() => undefined);
+            continue;
+          }
+          filteredList.push(c);
+        }
+
+        setCalls(filteredList);
 
         if (seenIncomingCallIdsRef.current === null) {
           seenIncomingCallIdsRef.current = new Set(list.map((c) => c.callId));
         } else {
           const seen = seenIncomingCallIdsRef.current;
-          const freshIncoming = list.filter(
+          const knownContactIds = new Set(
+            chatsRef.current
+              .filter((ch) => ch.type === 'direct')
+              .flatMap((ch) => ch.participantIds)
+          );
+          const freshIncoming = filteredList.filter(
             (c) =>
               !seen.has(c.callId) &&
               (c.calleeId === uid ||
@@ -977,11 +1039,17 @@ export default function App() {
           list.forEach((c) => seen.add(c.callId));
           if (freshIncoming.length > 0 && account.notificationsEnabled) {
             const latestCall = freshIncoming[0];
-            showIncomingCallNotification(
-              latestCall.callerName || 'MingleWaveChat User',
-              latestCall.callType,
-              latestCall.callId
-            ).catch(() => undefined);
+            const isUnknownCaller =
+              !latestCall.isGroup &&
+              latestCall.callerId !== MINGLE_ASSISTANT_ID &&
+              !knownContactIds.has(latestCall.callerId);
+            if (!(f.silenceUnknownCallers && isUnknownCaller)) {
+              showIncomingCallNotification(
+                latestCall.callerName || 'MingleWaveChat User',
+                latestCall.callType,
+                latestCall.callId
+              ).catch(() => undefined);
+            }
           }
         }
       },
@@ -3024,7 +3092,10 @@ export default function App() {
     opts?: { ghost?: boolean }
   ) => {
     if (!account) return;
-    setActiveCallIsGhost(Boolean(opts?.ghost && features.isPremium));
+    const isGhost = Boolean(
+      (opts?.ghost || features.ghostCallEnabled) && hasPremiumFeature(features, 'ghostCall')
+    );
+    setActiveCallIsGhost(isGhost);
     const nowCheck = Date.now();
     // Auto-expire any stale unanswered ringing calls so they never block new calls
     calls
@@ -3051,8 +3122,10 @@ export default function App() {
       ? (target!.name || '').trim().slice(0, 80) || 'MingleWaveChat User'
       : MINGLE_ASSISTANT_NAME;
     const calleeAvatar = isPeerTarget ? (target!.avatar || '').slice(0, 50000) : '';
-    const safeCallerName =
-      (account.displayName || '').trim().slice(0, 80) || 'User';
+    const safeCallerName = isGhost
+      ? 'Anonymous Caller'
+      : (account.displayName || '').trim().slice(0, 80) || 'User';
+    const safeCallerAvatar = isGhost ? '' : (account.photoURL || '').slice(0, 50000);
 
     const callId = generateId('call');
     const now = Date.now();
@@ -3060,7 +3133,7 @@ export default function App() {
       callId,
       callerId: account.uid,
       callerName: safeCallerName,
-      callerAvatar: (account.photoURL || '').slice(0, 50000),
+      callerAvatar: safeCallerAvatar,
       calleeId,
       calleeName,
       calleeAvatar,
@@ -3197,11 +3270,15 @@ export default function App() {
     const peerUid = chat.participantIds.find((id) => id !== account.uid);
     if (!peerUid) return;
     const peerName = getResolvedChatTitle(chat, account.uid);
-    await handleStartCall(callType, {
-      uid: peerUid,
-      name: peerName,
-      avatar: chat.avatar,
-    });
+    await handleStartCall(
+      callType,
+      {
+        uid: peerUid,
+        name: peerName,
+        avatar: chat.avatar,
+      },
+      { ghost: hasPremiumFeature(features, 'ghostCall') && features.ghostCallEnabled }
+    );
   };
 
   const handleLookupUser = useCallback(
@@ -4206,7 +4283,11 @@ export default function App() {
           avatar: fallbackAvatar && fallbackAvatar !== account.photoURL ? fallbackAvatar : '',
         };
       };
-      const caller = resolveSide(c.callerId, c.callerName, c.callerAvatar);
+      // Preserve Ghost Call anonymity on receiver side (do not leak real profile name/photo)
+      const isGhostIncoming = c.callerName === 'Anonymous Caller' && c.callerId !== account.uid;
+      const caller = isGhostIncoming
+        ? { name: 'Anonymous Caller', avatar: '' }
+        : resolveSide(c.callerId, c.callerName, c.callerAvatar);
       const callee = resolveSide(c.calleeId, c.calleeName, c.calleeAvatar);
       return {
         ...c,
@@ -5167,8 +5248,12 @@ export default function App() {
           callSignals={callSignals}
           onSendSignal={handleSendCallSignal}
           announceCallerName={features.announceCallerName}
-          isGhostCall={activeCallIsGhost || (features.isPremium && features.ghostCallEnabled)}
+          isGhostCall={
+            activeCallIsGhost ||
+            (hasPremiumFeature(features, 'ghostCall') && features.ghostCallEnabled)
+          }
           isPremium={features.isPremium}
+          canSummarizeCalls={hasPremiumFeature(features, 'aiCallSummaries')}
           onSaveRecording={handleSaveCallRecording}
           onOpenPremium={() => setShowPremiumModal(true)}
           onAccept={async () => {

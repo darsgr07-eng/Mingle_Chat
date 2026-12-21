@@ -30,7 +30,12 @@ import { apiFetch } from '../lib/api';
 import {
   DEFAULT_PREMIUM_PLANS,
   downloadJsonFile,
+  getPlanRequiredForFeature,
+  getPlanSpecById,
+  hasPremiumFeature,
+  type CanonicalPremiumPlanId,
   type MingleFeatureState,
+  type PremiumFeatureKey,
   type PremiumPlanId,
   type PremiumPlanSpec,
   type PremiumProvider,
@@ -54,16 +59,22 @@ interface PremiumModalProps {
 
 type PaymentTab = 'gpay' | 'phonepe' | 'card' | 'redeem';
 
-const PREMIUM_PERKS = [
-  { icon: Ghost, title: 'Ghost Call (Anonymous Calling)', desc: 'Hide your caller ID when placing voice or video calls' },
-  { icon: Eye, title: 'Who Viewed Your Profile', desc: 'See recent viewers from Profile, Chat, Status & Channels' },
-  { icon: EyeOff, title: 'Incognito Mode', desc: 'Browse chats, online status & stories invisibly' },
-  { icon: Crown, title: 'Premium Badge', desc: 'Verified crown badge displayed beside your name' },
-  { icon: Sparkles, title: 'No Advertisements', desc: '100% ad-free calling, chatting & updates experience' },
-  { icon: ShieldAlert, title: 'Advanced Spam Blocking', desc: 'Truecaller-style auto-block for spam & scam numbers' },
-  { icon: Download, title: 'Contact, Call & Blocklist Backup', desc: 'Export encrypted JSON protection backups anytime' },
-  { icon: Users, title: 'Family Protection & Remote Spam Sync', desc: 'Protect family numbers with shared spam block rules' },
-  { icon: Shield, title: 'AI Call Assistant & Summaries', desc: 'AI answers/talks in calls + call recording summaries' },
+const PREMIUM_PERKS: {
+  key: PremiumFeatureKey;
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  desc: string;
+}[] = [
+  { key: 'noAds', icon: Sparkles, title: 'No Advertisements', desc: '100% ad-free calling, chatting & updates experience' },
+  { key: 'premiumBadge', icon: Crown, title: 'Premium Crown Badge', desc: 'Verified crown badge displayed beside your name' },
+  { key: 'whoViewedProfile', icon: Eye, title: 'Who Viewed Your Profile', desc: 'See recent viewers from Profile, Chat, Status & Channels' },
+  { key: 'ghostCall', icon: Ghost, title: 'Ghost Call (Anonymous Calling)', desc: 'Hide your caller ID when placing voice or video calls' },
+  { key: 'incognitoMode', icon: EyeOff, title: 'Incognito Mode', desc: 'Hide online status & blue read ticks invisibly' },
+  { key: 'advancedSpamBlock', icon: ShieldAlert, title: 'Advanced Spam Blocking', desc: 'Truecaller-style auto-block for spam & scam numbers' },
+  { key: 'backups', icon: Download, title: 'Contact, Call & Blocklist Backup', desc: 'Export encrypted JSON protection backups anytime' },
+  { key: 'familyProtection', icon: Users, title: 'Family Protection & Remote Sync', desc: 'Protect family numbers with shared spam block rules' },
+  { key: 'aiCallAssistant', icon: Shield, title: 'AI Call Assistant', desc: 'AI answers & talks naturally inside calls' },
+  { key: 'aiCallSummaries', icon: ShieldCheck, title: 'AI Call Recording Summaries', desc: 'Auto-summarize recorded call transcripts with AI' },
 ];
 
 function formatDate(ms: number): string {
@@ -108,7 +119,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
   userEmail,
   onClose,
 }) => {
-  const [selectedPlanId, setSelectedPlanId] = useState<PremiumPlanId>('quarterly');
+  const [selectedPlanId, setSelectedPlanId] = useState<CanonicalPremiumPlanId>('guard');
   const [activeTab, setActiveTab] = useState<PaymentTab>('gpay');
 
   // UPI (GPay / PhonePe) state
@@ -128,7 +139,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
   const [familyPhone, setFamilyPhone] = useState('');
 
   // Admin panel state (shown only when server verifies owner email)
-  const [adminGenPlan, setAdminGenPlan] = useState<PremiumPlanId>('monthly');
+  const [adminGenPlan, setAdminGenPlan] = useState<CanonicalPremiumPlanId>('privacy');
   const [adminGenCount, setAdminGenCount] = useState(1);
   const [adminGeneratedCodes, setAdminGeneratedCodes] = useState<
     { id: string; code: string; planId: PremiumPlanId }[]
@@ -144,6 +155,9 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
       : DEFAULT_PREMIUM_PLANS;
 
   const isPremiumActive = Boolean(premiumStatus?.isPremium);
+  const activePlanSpec = isPremiumActive
+    ? getPlanSpecById(premiumStatus?.canonicalPlanId || premiumStatus?.planId)
+    : null;
   const selectedPlan = plans.find((p) => p.id === selectedPlanId) || plans[0];
 
   const upiId = premiumStatus?.merchantUpiId || '';
@@ -556,45 +570,80 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
             </div>
           )}
 
-          {/* Plan Selection */}
+          {/* Tiered Plan Group Selection (2x2 Grid) */}
           <div className="space-y-2.5">
-            <div className="text-xs font-bold uppercase tracking-wide text-[#008069] dark:text-[#00A884]">
-              {isPremiumActive ? 'Extend / Renew Plan' : '1. Choose a Plan'}
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-bold uppercase tracking-wide text-[#008069] dark:text-[#00A884]">
+                {isPremiumActive ? 'Upgrade / Renew Tier' : '1. Choose a Premium Group'}
+              </div>
+              <span className="text-[10px] font-semibold text-[#667781] dark:text-[#8696A0]">
+                4 tiers · ₹49 to ₹499
+              </span>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {plans.map((plan) => {
                 const selected = plan.id === selectedPlanId;
+                const isCurrentTier = activePlanSpec?.id === plan.id;
+                const isMax = plan.id === 'max';
                 return (
                   <button
                     key={plan.id}
                     type="button"
                     onClick={() => setSelectedPlanId(plan.id)}
-                    className={`p-2.5 rounded-2xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
+                    className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer flex flex-col gap-2 ${
                       selected
-                        ? 'border-[#00A884] bg-[#00A884]/10 shadow-sm'
+                        ? isMax
+                          ? 'border-amber-500 bg-gradient-to-br from-amber-500/15 to-[#00A884]/10 shadow-sm'
+                          : 'border-[#00A884] bg-[#00A884]/10 shadow-sm'
                         : 'border-black/10 dark:border-white/10 bg-[#F0F2F5] dark:bg-[#202C33] hover:border-[#00A884]/50'
                     }`}
                   >
-                    <span
-                      className={`inline-block self-start px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase ${
-                        selected
-                          ? 'bg-[#00A884] text-white'
-                          : 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
-                      }`}
-                    >
-                      {plan.badge}
-                    </span>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
+                          isMax
+                            ? 'bg-amber-400 text-[#111B21]'
+                            : selected
+                              ? 'bg-[#00A884] text-white'
+                              : 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
+                        {plan.badge}
+                      </span>
+                      {isCurrentTier ? (
+                        <span className="text-[9.5px] font-bold text-[#008069] dark:text-[#25D366]">
+                          Current
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-medium text-[#667781] dark:text-[#8696A0]">
+                          {plan.durationDays} days
+                        </span>
+                      )}
+                    </div>
                     <div>
-                      <div className="text-[11px] font-bold text-[#111B21] dark:text-[#E9EDEF] leading-tight">
-                        {plan.name}
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className="text-[13px] font-bold text-[#111B21] dark:text-[#E9EDEF] leading-tight">
+                          {plan.name}
+                        </div>
+                        <div className="text-base font-extrabold text-[#111B21] dark:text-[#E9EDEF] shrink-0">
+                          ₹{plan.amountInr}
+                        </div>
                       </div>
-                      <div className="text-lg font-extrabold text-[#111B21] dark:text-[#E9EDEF]">
-                        ₹{plan.amountInr}
-                      </div>
-                      <div className="text-[9.5px] text-[#667781] dark:text-[#8696A0]">
-                        {plan.durationDays} days
+                      <div className="text-[10px] font-semibold text-[#008069] dark:text-[#00A884] mt-0.5">
+                        {plan.groupLabel}
                       </div>
                     </div>
+                    <ul className="space-y-1 pt-1 border-t border-black/5 dark:border-white/10">
+                      {(plan.highlights || []).map((h) => (
+                        <li
+                          key={h}
+                          className="text-[10.5px] text-[#54656F] dark:text-[#AEBAC1] flex items-center gap-1.5"
+                        >
+                          <Check className="w-3 h-3 text-[#00A884] shrink-0" />
+                          <span className="truncate">{h}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </button>
                 );
               })}
@@ -880,20 +929,42 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
             )}
           </div>
 
-          {/* Included Features Checklist */}
+          {/* Tier Feature Breakdown Checklist */}
           <div className="space-y-2">
-            <div className="text-xs font-bold uppercase tracking-wide text-[#008069] dark:text-[#00A884]">
-              Included with Premium
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-bold uppercase tracking-wide text-[#008069] dark:text-[#00A884]">
+                Features in {selectedPlan.name} ({selectedPlan.features.length}/10)
+              </div>
+              {activePlanSpec && (
+                <span className="text-[10px] font-semibold text-[#667781] dark:text-[#8696A0]">
+                  Active: {activePlanSpec.name}
+                </span>
+              )}
             </div>
             <div className="grid grid-cols-1 gap-2">
               {PREMIUM_PERKS.map((perk) => {
                 const Icon = perk.icon;
+                const includedInSelected = selectedPlan.features.includes(perk.key);
+                const unlockedNow = hasPremiumFeature(features, perk.key);
+                const requiredPlan = getPlanRequiredForFeature(perk.key);
                 return (
                   <div
-                    key={perk.title}
-                    className="p-3 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-start gap-3"
+                    key={perk.key}
+                    className={`p-3 rounded-xl flex items-start gap-3 transition-colors ${
+                      includedInSelected || unlockedNow
+                        ? 'bg-[#F0F2F5] dark:bg-[#202C33]'
+                        : 'bg-[#F0F2F5]/55 dark:bg-[#202C33]/50 opacity-75'
+                    }`}
                   >
-                    <div className="w-8 h-8 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+                    <div
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        unlockedNow
+                          ? 'bg-[#00A884]/15 text-[#008069] dark:text-[#25D366]'
+                          : includedInSelected
+                            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                            : 'bg-black/5 dark:bg-white/5 text-[#8696A0]'
+                      }`}
+                    >
                       <Icon className="w-4 h-4" />
                     </div>
                     <div className="flex-1 min-w-0">
@@ -904,10 +975,17 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                         {perk.desc}
                       </div>
                     </div>
-                    {isPremiumActive ? (
+                    {unlockedNow ? (
                       <Check className="w-4 h-4 text-[#00A884] shrink-0 mt-1" />
+                    ) : includedInSelected ? (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[9px] font-bold shrink-0 mt-1">
+                        In Plan
+                      </span>
                     ) : (
-                      <Lock className="w-3.5 h-3.5 text-[#8696A0] shrink-0 mt-1.5" />
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-[#667781] dark:text-[#8696A0] text-[9px] font-semibold shrink-0 mt-1">
+                        <Lock className="w-2.5 h-2.5" />
+                        <span>{requiredPlan.name}</span>
+                      </span>
                     )}
                   </div>
                 );
@@ -915,146 +993,194 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
             </div>
           </div>
 
-          {/* Unlocked Controls */}
+          {/* Unlocked Controls (Individually Gated by Active Tier) */}
           {isPremiumActive && (
             <>
               <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-3">
                 <div className="text-xs font-bold text-[#008069] dark:text-[#00A884]">
-                  Premium Toggles
+                  Active Tier Controls
                 </div>
                 {(
                   [
-                    { key: 'ghostCallEnabled', label: 'Ghost Call (Anonymous Caller ID)' },
-                    { key: 'incognitoMode', label: 'Incognito Mode (Hide Online & Read)' },
-                    { key: 'autoBlockSpam', label: 'Advanced Spam Auto-Block' },
-                    { key: 'remoteFamilySpamSync', label: 'Remote Family Spam Management' },
+                    {
+                      key: 'ghostCallEnabled' as const,
+                      feature: 'ghostCall' as PremiumFeatureKey,
+                      label: 'Ghost Call (Anonymous Caller ID)',
+                    },
+                    {
+                      key: 'incognitoMode' as const,
+                      feature: 'incognitoMode' as PremiumFeatureKey,
+                      label: 'Incognito Mode (Hide Online & Read)',
+                    },
+                    {
+                      key: 'autoBlockSpam' as const,
+                      feature: 'advancedSpamBlock' as PremiumFeatureKey,
+                      label: 'Advanced Spam Auto-Block',
+                    },
+                    {
+                      key: 'remoteFamilySpamSync' as const,
+                      feature: 'familyProtection' as PremiumFeatureKey,
+                      label: 'Remote Family Spam Management',
+                    },
                   ] as const
-                ).map((item) => (
-                  <label
-                    key={item.key}
-                    className="flex items-center justify-between text-xs font-medium text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
-                  >
-                    <span>{item.label}</span>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(features[item.key])}
-                      onChange={(e) =>
-                        onUpdateFeatures((prev) => ({
-                          ...prev,
-                          [item.key]: e.target.checked,
-                        }))
-                      }
-                      className="w-4 h-4 accent-[#00A884]"
-                    />
-                  </label>
-                ))}
-              </div>
-
-              <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2.5">
-                <div className="text-xs font-bold text-[#008069] dark:text-[#00A884]">
-                  One-Tap Protection Backups
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      downloadJsonFile('mingle-contacts-backup.json', {
-                        exportedAt: new Date().toISOString(),
-                        contactsCount,
-                        familyMembers: features.familyMembers,
-                      });
-                      flash('Contact backup downloaded.');
-                    }}
-                    className="p-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-[11px] font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
-                  >
-                    Contacts ({contactsCount})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      downloadJsonFile('mingle-call-history-backup.json', {
-                        exportedAt: new Date().toISOString(),
-                        callsCount,
-                        recordings: features.callRecordings.length,
-                        scheduledCalls: features.scheduledCalls,
-                      });
-                      flash('Call history backup downloaded.');
-                    }}
-                    className="p-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-[11px] font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
-                  >
-                    Calls ({callsCount})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      downloadJsonFile('mingle-blocklist-backup.json', {
-                        exportedAt: new Date().toISOString(),
-                        blockedNumbers: features.blockedNumbers,
-                        spamReportedUids: features.spamReportedUids,
-                      });
-                      flash('Blocklist backup downloaded.');
-                    }}
-                    className="p-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-[11px] font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
-                  >
-                    Blocklist ({features.blockedNumbers.length})
-                  </button>
-                </div>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-3">
-                <div className="text-xs font-bold text-[#008069] dark:text-[#00A884]">
-                  Family Protection & Remote Spam Control
-                </div>
-                <form onSubmit={handleAddFamilyMember} className="flex gap-2">
-                  <input
-                    type="text"
-                    value={familyName}
-                    onChange={(e) => setFamilyName(e.target.value)}
-                    placeholder="Name"
-                    className="w-1/3 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs focus:outline-none"
-                  />
-                  <input
-                    type="tel"
-                    value={familyPhone}
-                    onChange={(e) => setFamilyPhone(e.target.value)}
-                    placeholder="+91 Phone"
-                    className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    className="px-3 rounded-xl bg-[#00A884] text-white cursor-pointer"
-                    aria-label="Add family member"
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
-                </form>
-                {features.familyMembers.map((fm) => (
-                  <div
-                    key={fm.id}
-                    className="flex items-center justify-between p-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-xs"
-                  >
-                    <div>
-                      <div className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">{fm.name}</div>
-                      <div className="text-[10.5px] text-[#667781] dark:text-[#8696A0]">
-                        {fm.phone} · Spam Shield {fm.spamProtectionEnabled ? 'ON' : 'OFF'}
-                      </div>
+                ).map((item) => {
+                  const unlocked = hasPremiumFeature(features, item.feature);
+                  const reqPlan = getPlanRequiredForFeature(item.feature);
+                  return (
+                    <div
+                      key={item.key}
+                      className="flex items-center justify-between gap-2 text-xs font-medium text-[#111B21] dark:text-[#E9EDEF]"
+                    >
+                      <span className={unlocked ? '' : 'opacity-60'}>{item.label}</span>
+                      {unlocked ? (
+                        <input
+                          type="checkbox"
+                          checked={Boolean(features[item.key])}
+                          onChange={(e) =>
+                            onUpdateFeatures((prev) => ({
+                              ...prev,
+                              [item.key]: e.target.checked,
+                            }))
+                          }
+                          className="w-4 h-4 accent-[#00A884] cursor-pointer"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPlanId(reqPlan.id)}
+                          className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold cursor-pointer shrink-0"
+                        >
+                          Upgrade · {reqPlan.name}
+                        </button>
+                      )}
                     </div>
+                  );
+                })}
+              </div>
+
+              {hasPremiumFeature(features, 'backups') ? (
+                <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2.5">
+                  <div className="text-xs font-bold text-[#008069] dark:text-[#00A884]">
+                    One-Tap Protection Backups
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
                     <button
                       type="button"
-                      onClick={() =>
-                        onUpdateFeatures((prev) => ({
-                          ...prev,
-                          familyMembers: prev.familyMembers.filter((m) => m.id !== fm.id),
-                        }))
-                      }
-                      className="p-1.5 text-red-500 cursor-pointer"
-                      aria-label="Remove family member"
+                      onClick={() => {
+                        downloadJsonFile('mingle-contacts-backup.json', {
+                          exportedAt: new Date().toISOString(),
+                          contactsCount,
+                          familyMembers: features.familyMembers,
+                        });
+                        flash('Contact backup downloaded.');
+                      }}
+                      className="p-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-[11px] font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      Contacts ({contactsCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        downloadJsonFile('mingle-call-history-backup.json', {
+                          exportedAt: new Date().toISOString(),
+                          callsCount,
+                          recordings: features.callRecordings.length,
+                          scheduledCalls: features.scheduledCalls,
+                        });
+                        flash('Call history backup downloaded.');
+                      }}
+                      className="p-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-[11px] font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
+                    >
+                      Calls ({callsCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        downloadJsonFile('mingle-blocklist-backup.json', {
+                          exportedAt: new Date().toISOString(),
+                          blockedNumbers: features.blockedNumbers,
+                          spamReportedUids: features.spamReportedUids,
+                        });
+                        flash('Blocklist backup downloaded.');
+                      }}
+                      className="p-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-[11px] font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
+                    >
+                      Blocklist ({features.blockedNumbers.length})
                     </button>
                   </div>
-                ))}
-              </div>
+                </div>
+              ) : (
+                <div className="p-3.5 rounded-2xl bg-[#F0F2F5]/70 dark:bg-[#202C33]/70 flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 text-[#54656F] dark:text-[#AEBAC1]">
+                    <Lock className="w-4 h-4 shrink-0" />
+                    <span>Backups & Family Guard require TrueGuard Plus</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPlanId('guard')}
+                    className="px-2.5 py-1 rounded-full bg-[#00A884] text-white text-[10px] font-bold cursor-pointer shrink-0"
+                  >
+                    Upgrade
+                  </button>
+                </div>
+              )}
+
+              {hasPremiumFeature(features, 'familyProtection') && (
+                <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-3">
+                  <div className="text-xs font-bold text-[#008069] dark:text-[#00A884]">
+                    Family Protection & Remote Spam Control
+                  </div>
+                  <form onSubmit={handleAddFamilyMember} className="flex gap-2">
+                    <input
+                      type="text"
+                      value={familyName}
+                      onChange={(e) => setFamilyName(e.target.value)}
+                      placeholder="Name"
+                      className="w-1/3 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs focus:outline-none"
+                    />
+                    <input
+                      type="tel"
+                      value={familyPhone}
+                      onChange={(e) => setFamilyPhone(e.target.value)}
+                      placeholder="+91 Phone"
+                      className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="px-3 rounded-xl bg-[#00A884] text-white cursor-pointer"
+                      aria-label="Add family member"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </form>
+                  {features.familyMembers.map((fm) => (
+                    <div
+                      key={fm.id}
+                      className="flex items-center justify-between p-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-xs"
+                    >
+                      <div>
+                        <div className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">{fm.name}</div>
+                        <div className="text-[10.5px] text-[#667781] dark:text-[#8696A0]">
+                          {fm.phone} · Spam Shield {fm.spamProtectionEnabled ? 'ON' : 'OFF'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateFeatures((prev) => ({
+                            ...prev,
+                            familyMembers: prev.familyMembers.filter((m) => m.id !== fm.id),
+                          }))
+                        }
+                        className="p-1.5 text-red-500 cursor-pointer"
+                        aria-label="Remove family member"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </>
           )}
 
@@ -1110,12 +1236,13 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                 <div className="flex gap-2">
                   <select
                     value={adminGenPlan}
-                    onChange={(e) => setAdminGenPlan(e.target.value as PremiumPlanId)}
+                    onChange={(e) => setAdminGenPlan(e.target.value as CanonicalPremiumPlanId)}
                     className="flex-1 px-2.5 py-2 rounded-xl bg-slate-800 text-xs text-white focus:outline-none"
                   >
-                    <option value="monthly">Monthly (₹99)</option>
-                    <option value="quarterly">Quarterly (₹249)</option>
-                    <option value="yearly">Yearly (₹799)</option>
+                    <option value="starter">Basic Shield (₹49 / 30d)</option>
+                    <option value="privacy">Privacy Pro (₹99 / 30d)</option>
+                    <option value="guard">TrueGuard Plus (₹179 / 60d)</option>
+                    <option value="max">Ultimate Max (₹499 / 180d)</option>
                   </select>
                   <input
                     type="number"

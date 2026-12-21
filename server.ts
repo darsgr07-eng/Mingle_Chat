@@ -28,52 +28,150 @@ const PREMIUM_STORE_PATH = path.join('/tmp', 'minglewavechat-premium-store.json'
 const FIREBASE_CONFIG_PATH = path.resolve(__dirname, 'firebase-applet-config.json');
 const OTP_HMAC_SECRET = crypto.randomBytes(32);
 
-type PremiumPlanId = 'monthly' | 'quarterly' | 'yearly';
+type CanonicalPremiumPlanId = 'starter' | 'privacy' | 'guard' | 'max';
+type PremiumPlanId = CanonicalPremiumPlanId | 'monthly' | 'quarterly' | 'yearly';
 type PremiumProvider = 'gpay' | 'phonepe' | 'card' | 'redeem' | 'admin';
 
+type PremiumFeatureKey =
+  | 'noAds'
+  | 'premiumBadge'
+  | 'whoViewedProfile'
+  | 'ghostCall'
+  | 'incognitoMode'
+  | 'advancedSpamBlock'
+  | 'backups'
+  | 'familyProtection'
+  | 'aiCallAssistant'
+  | 'aiCallSummaries';
+
 interface PremiumPlanSpec {
-  id: PremiumPlanId;
+  id: CanonicalPremiumPlanId;
   name: string;
+  groupLabel: string;
   tagline: string;
   amountPaise: number;
   amountInr: number;
   currency: 'INR';
   durationDays: number;
   badge: string;
+  tierRank: number;
+  features: PremiumFeatureKey[];
+  highlights: string[];
 }
 
-const PREMIUM_PLANS: Record<PremiumPlanId, PremiumPlanSpec> = {
-  monthly: {
-    id: 'monthly',
-    name: 'Monthly Shield',
-    tagline: 'Billed monthly · Cancel anytime',
+const STARTER_FEATURES: PremiumFeatureKey[] = [
+  'noAds',
+  'premiumBadge',
+  'whoViewedProfile',
+];
+const PRIVACY_FEATURES: PremiumFeatureKey[] = [
+  ...STARTER_FEATURES,
+  'ghostCall',
+  'incognitoMode',
+];
+const GUARD_FEATURES: PremiumFeatureKey[] = [
+  ...PRIVACY_FEATURES,
+  'advancedSpamBlock',
+  'backups',
+  'familyProtection',
+];
+const MAX_FEATURES: PremiumFeatureKey[] = [
+  ...GUARD_FEATURES,
+  'aiCallAssistant',
+  'aiCallSummaries',
+];
+
+const PREMIUM_PLANS: Record<CanonicalPremiumPlanId, PremiumPlanSpec> = {
+  starter: {
+    id: 'starter',
+    name: 'Basic Shield',
+    groupLabel: 'Group 1 · Ad-Free & Identity',
+    tagline: 'Entry pack · Clean ad-free chat & crown badge',
+    amountPaise: 4900,
+    amountInr: 49,
+    currency: 'INR',
+    durationDays: 30,
+    badge: 'Starter',
+    tierRank: 1,
+    features: STARTER_FEATURES,
+    highlights: ['No Advertisements', 'Premium Crown Badge', 'Who Viewed Your Profile'],
+  },
+  privacy: {
+    id: 'privacy',
+    name: 'Privacy Pro',
+    groupLabel: 'Group 2 · Stealth & Privacy',
+    tagline: 'Basic + Ghost Call & Incognito stealth mode',
     amountPaise: 9900,
     amountInr: 99,
     currency: 'INR',
     durationDays: 30,
-    badge: 'Flexible',
+    badge: 'Popular',
+    tierRank: 2,
+    features: PRIVACY_FEATURES,
+    highlights: ['All Basic Shield perks', 'Ghost Call (Anonymous)', 'Incognito Mode'],
   },
-  quarterly: {
-    id: 'quarterly',
-    name: 'Quarterly Pro',
-    tagline: '₹83/mo · 3 months full protection',
-    amountPaise: 24900,
-    amountInr: 249,
+  guard: {
+    id: 'guard',
+    name: 'TrueGuard Plus',
+    groupLabel: 'Group 3 · Spam & Family',
+    tagline: 'Privacy + Spam Shield, Backups & Family Guard',
+    amountPaise: 17900,
+    amountInr: 179,
     currency: 'INR',
-    durationDays: 90,
+    durationDays: 60,
     badge: 'Best Value',
+    tierRank: 3,
+    features: GUARD_FEATURES,
+    highlights: [
+      'All Privacy Pro perks',
+      'Advanced Spam Auto-Block',
+      'Contact / Call / Block Backups',
+      'Family Protection & Sync',
+    ],
   },
-  yearly: {
-    id: 'yearly',
-    name: 'Yearly Max',
-    tagline: '₹67/mo · 12 months max shield',
-    amountPaise: 79900,
-    amountInr: 799,
+  max: {
+    id: 'max',
+    name: 'Ultimate Max',
+    groupLabel: 'All 4 Groups · Full Power',
+    tagline: 'Everything unlocked · AI Call Assistant & Summaries',
+    amountPaise: 49900,
+    amountInr: 499,
     currency: 'INR',
-    durationDays: 365,
-    badge: 'Save 33%',
+    durationDays: 180,
+    badge: 'All Unlocked',
+    tierRank: 4,
+    features: MAX_FEATURES,
+    highlights: [
+      'ALL Basic, Privacy & Guard perks',
+      'AI Call Assistant (Talks in Call)',
+      'AI Call Recording Summaries',
+      'Max Protection for 6 Months',
+    ],
   },
 };
+
+function resolveCanonicalPlanId(raw: string | undefined): CanonicalPremiumPlanId | '' {
+  switch (String(raw || '').trim()) {
+    case 'starter':
+      return 'starter';
+    case 'privacy':
+    case 'monthly':
+      return 'privacy';
+    case 'guard':
+    case 'quarterly':
+      return 'guard';
+    case 'max':
+    case 'yearly':
+      return 'max';
+    default:
+      return '';
+  }
+}
+
+function getServerPlan(raw: string | undefined): PremiumPlanSpec | null {
+  const id = resolveCanonicalPlanId(raw);
+  return id ? PREMIUM_PLANS[id] : null;
+}
 
 interface PremiumHistoryEntry {
   orderId: string;
@@ -260,7 +358,7 @@ function activateEntitlementFromOrder(
   paymentId: string,
   provider: PremiumProvider
 ): PremiumEntitlement {
-  const plan = PREMIUM_PLANS[order.planId];
+  const plan = getServerPlan(order.planId) || PREMIUM_PLANS.starter;
   const now = Date.now();
   const existing = premiumStore.entitlements[order.uid];
   const baseStart =
@@ -316,7 +414,7 @@ function buildPremiumStatusPayload(verified: {
   }
   const ent = premiumStore.entitlements[verified.uid];
   const isActive = Boolean(ent && !ent.revoked && ent.expiresAtMs > now);
-  const plan = ent ? PREMIUM_PLANS[ent.planId] : null;
+  const plan = ent ? getServerPlan(ent.planId) : null;
   const isAdmin = Boolean(verified.emailVerified && verified.email === ADMIN_SUPPORT_EMAIL);
 
   const myPendingUpi = Object.values(premiumStore.upiRequests)
@@ -333,7 +431,10 @@ function buildPremiumStatusPayload(verified: {
     redeemEnabled: true,
     isPremium: isActive,
     planId: isActive && ent ? ent.planId : '',
+    canonicalPlanId: isActive && plan ? plan.id : '',
     planName: isActive && plan ? plan.name : '',
+    tierRank: isActive && plan ? plan.tierRank : 0,
+    unlockedFeatures: isActive && plan ? plan.features : [],
     provider: isActive && ent ? ent.provider : '',
     activatedAtMs: isActive && ent ? ent.activatedAtMs : 0,
     expiresAtMs: isActive && ent ? ent.expiresAtMs : 0,
@@ -1392,8 +1493,7 @@ async function startServer() {
       app?: string;
       utr?: string;
     };
-    const planId = String(body.planId || '').trim() as PremiumPlanId;
-    const plan = PREMIUM_PLANS[planId];
+    const plan = getServerPlan(body.planId);
     if (!plan) {
       return res.status(400).json({ error: 'Invalid Premium plan selected.' });
     }
@@ -1494,7 +1594,7 @@ async function startServer() {
 
     return res.json({
       redeemed: true,
-      planName: PREMIUM_PLANS[matched.planId].name,
+      planName: (getServerPlan(matched.planId) || PREMIUM_PLANS.starter).name,
       status: buildPremiumStatusPayload(verified),
     });
   });
@@ -1516,8 +1616,7 @@ async function startServer() {
     }
 
     const body = req.body as { planId?: string; returnUrl?: string };
-    const planId = String(body.planId || '').trim() as PremiumPlanId;
-    const plan = PREMIUM_PLANS[planId];
+    const plan = getServerPlan(body.planId);
     if (!plan) {
       return res.status(400).json({ error: 'Invalid Premium plan selected.' });
     }
@@ -1637,8 +1736,7 @@ async function startServer() {
         metadata?: { uid?: string; planId?: string };
       };
       const metaUid = session.metadata?.uid || '';
-      const metaPlanId = (session.metadata?.planId || '') as PremiumPlanId;
-      const plan = PREMIUM_PLANS[metaPlanId];
+      const plan = getServerPlan(session.metadata?.planId);
       if (
         metaUid !== verified.uid ||
         !plan ||
@@ -1717,9 +1815,8 @@ async function startServer() {
     if (event?.type === 'checkout.session.completed') {
       const obj = event.data?.object;
       const sessionId = obj?.id || '';
-      const planId = (obj?.metadata?.planId || '') as PremiumPlanId;
       const uid = obj?.metadata?.uid || '';
-      const plan = PREMIUM_PLANS[planId];
+      const plan = getServerPlan(obj?.metadata?.planId);
       const existingPending = sessionId ? premiumStore.pendingOrders[sessionId] : undefined;
       if (
         sessionId &&
@@ -1765,12 +1862,13 @@ async function startServer() {
     if (body.decision === 'approve') {
       record.status = 'approved';
       premiumStore.upiRequests[record.requestId] = record;
+      const approvedPlan = getServerPlan(record.planId) || PREMIUM_PLANS.starter;
       const order: PendingPremiumOrder = {
         orderId: record.requestId,
         uid: record.uid,
         email: record.email,
-        planId: record.planId,
-        amountPaise: PREMIUM_PLANS[record.planId].amountPaise,
+        planId: approvedPlan.id,
+        amountPaise: approvedPlan.amountPaise,
         currency: 'INR',
         provider: record.app,
         createdAtMs: record.createdAtMs,
@@ -1792,10 +1890,11 @@ async function startServer() {
     }
 
     const body = req.body as { planId?: string; count?: number };
-    const planId = String(body.planId || 'monthly').trim() as PremiumPlanId;
-    if (!PREMIUM_PLANS[planId]) {
+    const selectedGenPlan = getServerPlan(body.planId || 'privacy');
+    if (!selectedGenPlan) {
       return res.status(400).json({ error: 'Invalid plan selected.' });
     }
+    const planId = selectedGenPlan.id;
     const count = Math.min(10, Math.max(1, Math.floor(Number(body.count) || 1)));
     const generated: { id: string; code: string; planId: PremiumPlanId }[] = [];
 
@@ -1871,15 +1970,15 @@ async function startServer() {
       return res.json({ ok: true, status: buildPremiumStatusPayload(verified) });
     }
 
-    const planId = String(body.planId || 'monthly').trim() as PremiumPlanId;
-    if (!PREMIUM_PLANS[planId]) {
+    const grantPlan = getServerPlan(body.planId || 'privacy');
+    if (!grantPlan) {
       return res.status(400).json({ error: 'Invalid plan selected.' });
     }
     const syntheticOrder: PendingPremiumOrder = {
       orderId: `admin_ord_${Date.now()}`,
       uid: resolvedUid,
       email: targetEmail || premiumStore.entitlements[resolvedUid]?.email || '',
-      planId,
+      planId: grantPlan.id,
       amountPaise: 0,
       currency: 'INR',
       provider: 'admin',

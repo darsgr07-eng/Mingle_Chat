@@ -62,6 +62,7 @@ interface CallScreenProps {
   announceCallerName?: boolean;
   isGhostCall?: boolean;
   isPremium?: boolean;
+  canSummarizeCalls?: boolean;
   onSaveRecording?: (item: CallRecordingItem) => void;
   onOpenPremium?: () => void;
 }
@@ -104,6 +105,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
   announceCallerName = true,
   isGhostCall = false,
   isPremium = false,
+  canSummarizeCalls,
   onSaveRecording,
   onOpenPremium,
 }) => {
@@ -1070,7 +1072,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
 
   const handleSummarizeRecording = async () => {
     if (!savedRecNotice || summarizingRec) return;
-    if (!isPremium) {
+    if (!(canSummarizeCalls ?? isPremium)) {
       onOpenPremium?.();
       return;
     }

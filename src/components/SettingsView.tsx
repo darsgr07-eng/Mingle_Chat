@@ -78,6 +78,8 @@ import {
 } from '../lib/seedData';
 import {
   downloadJsonFile,
+  getPlanSpecById,
+  hasPremiumFeature,
   maskPhoneNumber,
   type MingleFeatureState,
   type VisibilityOption,
@@ -599,7 +601,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div className="min-w-0 flex-1">
                   <div className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate flex items-center gap-1.5">
                     <span className="truncate">{account.displayName}</span>
-                    {features?.isPremium && (
+                    {hasPremiumFeature(features, 'premiumBadge') && (
                       <Crown className="w-4 h-4 text-amber-500 fill-amber-400 shrink-0" />
                     )}
                   </div>
@@ -643,10 +645,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </div>
                     <div className="min-w-0">
                       <div className="text-sm font-bold truncate">
-                        {features?.isPremium ? 'Premium Max Protection Active' : 'Upgrade to Mingle Premium'}
+                        {features?.isPremium
+                          ? `${getPlanSpecById(features.premiumPlanId)?.name || 'Premium'} Active`
+                          : 'Upgrade to Mingle Premium (4 Plans)'}
                       </div>
                       <div className="text-[11px] opacity-90 truncate">
-                        Ghost Call · No Ads · AI Call Summary · Family Shield
+                        {features?.isPremium
+                          ? getPlanSpecById(features.premiumPlanId)?.groupLabel ||
+                            'Tap to view perks or upgrade tier'
+                          : 'Basic ₹49 · Privacy ₹99 · Guard ₹179 · Max ₹499'}
                       </div>
                     </div>
                   </div>

@@ -140,6 +140,7 @@ import {
   saveFeatureState,
   type CallRecordingItem,
   type MingleFeatureState,
+  type PremiumStatusSnapshot,
 } from './lib/features';
 import {
   parseMingleQrPayload,
@@ -169,15 +170,32 @@ export default function App() {
   const [openStatusComposer, setOpenStatusComposer] = useState(false);
   const [autoSpeak, setAutoSpeak] = useState(true);
   const [features, setFeatures] = useState<MingleFeatureState>(() => ({ ...DEFAULT_FEATURE_STATE }));
+  const [premiumStatus, setPremiumStatus] = useState<PremiumStatusSnapshot | null>(null);
+  const [premiumLoading, setPremiumLoading] = useState(false);
   const [showPremiumModal, setShowPremiumModal] = useState(false);
   const [appUnlocked, setAppUnlocked] = useState(false);
   const [activeCallIsGhost, setActiveCallIsGhost] = useState(false);
   const loadedFeaturesUidRef = useRef<string>('');
+  const premiumStatusRef = useRef<PremiumStatusSnapshot | null>(null);
+
+  useEffect(() => {
+    premiumStatusRef.current = premiumStatus;
+  }, [premiumStatus]);
 
   const handleUpdateFeatures = useCallback(
     (updater: (prev: MingleFeatureState) => MingleFeatureState) => {
       setFeatures((prev) => {
-        const next = updater(prev);
+        const nextRaw = updater(prev);
+        const srv = premiumStatusRef.current;
+        const verifiedActive = Boolean(srv?.isPremium);
+        const next: MingleFeatureState = {
+          ...nextRaw,
+          isPremium: verifiedActive,
+          premiumActivatedAtMs: verifiedActive && srv ? srv.activatedAtMs : 0,
+          premiumExpiresAtMs: verifiedActive && srv ? srv.expiresAtMs : 0,
+          premiumPlanId: verifiedActive && srv ? srv.planId : '',
+          premiumPaymentId: verifiedActive && srv ? srv.paymentId : '',
+        };
         if (account?.uid) {
           saveFeatureState(account.uid, next);
         }
@@ -186,6 +204,55 @@ export default function App() {
     },
     [account?.uid]
   );
+
+  const refreshPremiumStatus = useCallback(async (): Promise<PremiumStatusSnapshot | null> => {
+    if (!firebaseUser) {
+      setPremiumStatus(null);
+      setFeatures((prev) => ({
+        ...prev,
+        isPremium: false,
+        premiumActivatedAtMs: 0,
+        premiumExpiresAtMs: 0,
+        premiumPlanId: '',
+        premiumPaymentId: '',
+      }));
+      return null;
+    }
+    setPremiumLoading(true);
+    try {
+      const idToken = await firebaseUser.getIdToken();
+      const resp = await apiFetch('/api/premium/status', {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      if (!resp.ok) return null;
+      const snap = (await resp.json()) as PremiumStatusSnapshot;
+      setPremiumStatus(snap);
+      premiumStatusRef.current = snap;
+      setFeatures((prev) => ({
+        ...prev,
+        isPremium: Boolean(snap.isPremium),
+        premiumActivatedAtMs: snap.isPremium ? snap.activatedAtMs : 0,
+        premiumExpiresAtMs: snap.isPremium ? snap.expiresAtMs : 0,
+        premiumPlanId: snap.isPremium ? snap.planId : '',
+        premiumPaymentId: snap.isPremium ? snap.paymentId : '',
+      }));
+      return snap;
+    } catch {
+      return null;
+    } finally {
+      setPremiumLoading(false);
+    }
+  }, [firebaseUser]);
+
+  // Verify real Premium entitlement whenever authenticated user changes
+  useEffect(() => {
+    if (!firebaseUser) {
+      setPremiumStatus(null);
+      premiumStatusRef.current = null;
+      return;
+    }
+    void refreshPremiumStatus();
+  }, [firebaseUser, refreshPremiumStatus]);
 
   // Load per-user feature store & remember account for Multiple Accounts switcher
   useEffect(() => {
@@ -198,8 +265,15 @@ export default function App() {
     loadedFeaturesUidRef.current = account.uid;
     const loaded = loadFeatureState(account.uid);
     const existing = loaded.savedAccounts.filter((a) => a.uid !== account.uid);
+    const srv = premiumStatusRef.current;
+    const verifiedActive = Boolean(srv?.isPremium);
     const updated: MingleFeatureState = {
       ...loaded,
+      isPremium: verifiedActive,
+      premiumActivatedAtMs: verifiedActive && srv ? srv.activatedAtMs : 0,
+      premiumExpiresAtMs: verifiedActive && srv ? srv.expiresAtMs : 0,
+      premiumPlanId: verifiedActive && srv ? srv.planId : '',
+      premiumPaymentId: verifiedActive && srv ? srv.paymentId : '',
       savedAccounts: [
         {
           uid: account.uid,
@@ -5203,6 +5277,13 @@ export default function App() {
           onUpdateFeatures={handleUpdateFeatures}
           contactsCount={callContacts.length}
           callsCount={resolvedCalls.length}
+          premiumStatus={premiumStatus}
+          premiumLoading={premiumLoading}
+          onGetIdToken={async () => (firebaseUser ? firebaseUser.getIdToken() : '')}
+          onRefreshPremiumStatus={refreshPremiumStatus}
+          userName={account?.displayName || ''}
+          userEmail={account?.email || ''}
+          userPhone={account?.phone || ''}
           onClose={() => setShowPremiumModal(false)}
         />
       )}

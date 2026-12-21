@@ -104,10 +104,100 @@ export interface ChannelExtras {
   subscriberCountBoost: number;
 }
 
+export type PremiumPlanId = 'monthly' | 'quarterly' | 'yearly';
+
+export interface PremiumPlanSpec {
+  id: PremiumPlanId;
+  name: string;
+  tagline: string;
+  amountPaise: number;
+  amountInr: number;
+  currency: 'INR';
+  durationDays: number;
+  badge: string;
+}
+
+export interface PremiumHistoryEntry {
+  orderId: string;
+  paymentId: string;
+  planId: PremiumPlanId;
+  planName: string;
+  amountInr: number;
+  currency: 'INR';
+  provider: 'razorpay' | 'admin';
+  activatedAtMs: number;
+  expiresAtMs: number;
+  status: 'active' | 'revoked';
+}
+
+export interface PremiumAdminSubscriber {
+  uid: string;
+  email: string;
+  planId: PremiumPlanId;
+  provider: 'razorpay' | 'admin';
+  expiresAtMs: number;
+  paymentId: string;
+}
+
+export interface PremiumStatusSnapshot {
+  configured: boolean;
+  mode: 'test' | 'live' | 'unconfigured';
+  webhookConfigured?: boolean;
+  isPremium: boolean;
+  planId: PremiumPlanId | '';
+  planName: string;
+  provider: 'razorpay' | 'admin' | '';
+  activatedAtMs: number;
+  expiresAtMs: number;
+  orderId: string;
+  paymentId: string;
+  amountInr: number;
+  history: PremiumHistoryEntry[];
+  plans: PremiumPlanSpec[];
+  isAdmin: boolean;
+  adminSubscribers?: PremiumAdminSubscriber[];
+}
+
+export const DEFAULT_PREMIUM_PLANS: PremiumPlanSpec[] = [
+  {
+    id: 'monthly',
+    name: 'Monthly Shield',
+    tagline: 'Billed monthly · Cancel anytime',
+    amountPaise: 9900,
+    amountInr: 99,
+    currency: 'INR',
+    durationDays: 30,
+    badge: 'Flexible',
+  },
+  {
+    id: 'quarterly',
+    name: 'Quarterly Pro',
+    tagline: '₹83/mo · 3 months full protection',
+    amountPaise: 24900,
+    amountInr: 249,
+    currency: 'INR',
+    durationDays: 90,
+    badge: 'Best Value',
+  },
+  {
+    id: 'yearly',
+    name: 'Yearly Max',
+    tagline: '₹67/mo · 12 months max shield',
+    amountPaise: 79900,
+    amountInr: 799,
+    currency: 'INR',
+    durationDays: 365,
+    badge: 'Save 33%',
+  },
+];
+
 export interface MingleFeatureState {
-  // Premium Plan (In-app preview upgrade)
+  // Premium Plan (Strictly server-verified via /api/premium/status)
   isPremium: boolean;
   premiumActivatedAtMs: number;
+  premiumExpiresAtMs: number;
+  premiumPlanId: PremiumPlanId | '';
+  premiumPaymentId: string;
 
   // Privacy & Security
   hidePhoneNumber: boolean;
@@ -178,6 +268,9 @@ export const DEFAULT_CHANNEL_EXTRAS: ChannelExtras = {
 export const DEFAULT_FEATURE_STATE: MingleFeatureState = {
   isPremium: false,
   premiumActivatedAtMs: 0,
+  premiumExpiresAtMs: 0,
+  premiumPlanId: '',
+  premiumPaymentId: '',
   hidePhoneNumber: false,
   aboutVisibility: 'everyone',
   onlineVisibility: 'everyone',
@@ -225,6 +318,12 @@ export function loadFeatureState(uid: string): MingleFeatureState {
     return {
       ...DEFAULT_FEATURE_STATE,
       ...parsed,
+      // Never trust localStorage for paid Premium entitlement — server /api/premium/status is authoritative
+      isPremium: false,
+      premiumActivatedAtMs: 0,
+      premiumExpiresAtMs: 0,
+      premiumPlanId: '',
+      premiumPaymentId: '',
       blockedNumbers: Array.isArray(parsed.blockedNumbers) ? parsed.blockedNumbers : [],
       spamReportedUids: Array.isArray(parsed.spamReportedUids) ? parsed.spamReportedUids : [],
       familyMembers: Array.isArray(parsed.familyMembers) ? parsed.familyMembers : [],
@@ -265,9 +364,14 @@ export function loadFeatureState(uid: string): MingleFeatureState {
 export function saveFeatureState(uid: string, state: MingleFeatureState): void {
   if (typeof window === 'undefined') return;
   try {
-    // Strip oversized inline audio blobs before persisting to localStorage
+    // Strip oversized inline audio blobs & server-controlled entitlement fields before persisting
     const leanState: MingleFeatureState = {
       ...state,
+      isPremium: false,
+      premiumActivatedAtMs: 0,
+      premiumExpiresAtMs: 0,
+      premiumPlanId: '',
+      premiumPaymentId: '',
       callRecordings: state.callRecordings.slice(0, 30).map((r) => ({
         ...r,
         audioDataUrl:

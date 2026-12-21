@@ -24,8 +24,255 @@ const __dirname = path.dirname(__filename);
 
 const ADMIN_SUPPORT_EMAIL = 'support.nexxora.msd@gmail.com';
 const PUSH_STORE_PATH = path.join('/tmp', 'minglewavechat-push-store.json');
+const PREMIUM_STORE_PATH = path.join('/tmp', 'minglewavechat-premium-store.json');
 const FIREBASE_CONFIG_PATH = path.resolve(__dirname, 'firebase-applet-config.json');
 const OTP_HMAC_SECRET = crypto.randomBytes(32);
+
+type PremiumPlanId = 'monthly' | 'quarterly' | 'yearly';
+
+interface PremiumPlanSpec {
+  id: PremiumPlanId;
+  name: string;
+  tagline: string;
+  amountPaise: number;
+  amountInr: number;
+  currency: 'INR';
+  durationDays: number;
+  badge: string;
+}
+
+const PREMIUM_PLANS: Record<PremiumPlanId, PremiumPlanSpec> = {
+  monthly: {
+    id: 'monthly',
+    name: 'Monthly Shield',
+    tagline: 'Billed monthly · Cancel anytime',
+    amountPaise: 9900,
+    amountInr: 99,
+    currency: 'INR',
+    durationDays: 30,
+    badge: 'Flexible',
+  },
+  quarterly: {
+    id: 'quarterly',
+    name: 'Quarterly Pro',
+    tagline: '₹83/mo · 3 months full protection',
+    amountPaise: 24900,
+    amountInr: 249,
+    currency: 'INR',
+    durationDays: 90,
+    badge: 'Best Value',
+  },
+  yearly: {
+    id: 'yearly',
+    name: 'Yearly Max',
+    tagline: '₹67/mo · 12 months max shield',
+    amountPaise: 79900,
+    amountInr: 799,
+    currency: 'INR',
+    durationDays: 365,
+    badge: 'Save 33%',
+  },
+};
+
+interface PremiumHistoryEntry {
+  orderId: string;
+  paymentId: string;
+  planId: PremiumPlanId;
+  planName: string;
+  amountInr: number;
+  currency: 'INR';
+  provider: 'razorpay' | 'admin';
+  activatedAtMs: number;
+  expiresAtMs: number;
+  status: 'active' | 'revoked';
+}
+
+interface PremiumEntitlement {
+  uid: string;
+  email: string;
+  planId: PremiumPlanId;
+  provider: 'razorpay' | 'admin';
+  orderId: string;
+  paymentId: string;
+  amountInr: number;
+  currency: 'INR';
+  activatedAtMs: number;
+  expiresAtMs: number;
+  revoked?: boolean;
+  history: PremiumHistoryEntry[];
+}
+
+interface PendingPremiumOrder {
+  orderId: string;
+  uid: string;
+  email: string;
+  planId: PremiumPlanId;
+  amountPaise: number;
+  currency: 'INR';
+  createdAtMs: number;
+  consumed?: boolean;
+  paymentId?: string;
+}
+
+interface PremiumStoreData {
+  entitlements: Record<string, PremiumEntitlement>;
+  pendingOrders: Record<string, PendingPremiumOrder>;
+  emailToUid: Record<string, string>;
+}
+
+function loadPremiumStore(): PremiumStoreData {
+  try {
+    if (fs.existsSync(PREMIUM_STORE_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(PREMIUM_STORE_PATH, 'utf8')) as Partial<PremiumStoreData>;
+      return {
+        entitlements:
+          parsed.entitlements && typeof parsed.entitlements === 'object' ? parsed.entitlements : {},
+        pendingOrders:
+          parsed.pendingOrders && typeof parsed.pendingOrders === 'object'
+            ? parsed.pendingOrders
+            : {},
+        emailToUid:
+          parsed.emailToUid && typeof parsed.emailToUid === 'object' ? parsed.emailToUid : {},
+      };
+    }
+  } catch {
+    // Start fresh if store file cannot be parsed
+  }
+  return { entitlements: {}, pendingOrders: {}, emailToUid: {} };
+}
+
+function savePremiumStore(store: PremiumStoreData): void {
+  try {
+    const tmpPath = `${PREMIUM_STORE_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(store, null, 2), 'utf8');
+    fs.renameSync(tmpPath, PREMIUM_STORE_PATH);
+  } catch {
+    // Non-fatal in read-only filesystems
+  }
+}
+
+function getRazorpayConfig(): {
+  keyId: string;
+  keySecret: string;
+  webhookSecret: string;
+  configured: boolean;
+  mode: 'test' | 'live' | 'unconfigured';
+} {
+  const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
+  const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+  const webhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+  const configured = Boolean(keyId && keySecret);
+  const mode: 'test' | 'live' | 'unconfigured' = !configured
+    ? 'unconfigured'
+    : keyId.startsWith('rzp_live_')
+      ? 'live'
+      : 'test';
+  return { keyId, keySecret, webhookSecret, configured, mode };
+}
+
+function safeTimingEqualHex(expectedHex: string, receivedHex: string): boolean {
+  if (!expectedHex || !receivedHex) return false;
+  const a = Buffer.from(expectedHex.trim().toLowerCase(), 'utf8');
+  const b = Buffer.from(receivedHex.trim().toLowerCase(), 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+const premiumStore = loadPremiumStore();
+
+function activateEntitlementFromOrder(
+  order: PendingPremiumOrder,
+  paymentId: string,
+  provider: 'razorpay' | 'admin' = 'razorpay'
+): PremiumEntitlement {
+  const plan = PREMIUM_PLANS[order.planId];
+  const now = Date.now();
+  const existing = premiumStore.entitlements[order.uid];
+  const baseStart =
+    existing && !existing.revoked && existing.expiresAtMs > now ? existing.expiresAtMs : now;
+  const expiresAtMs = baseStart + plan.durationDays * 24 * 60 * 60 * 1000;
+  const historyEntry: PremiumHistoryEntry = {
+    orderId: order.orderId,
+    paymentId,
+    planId: plan.id,
+    planName: plan.name,
+    amountInr: provider === 'admin' ? 0 : plan.amountInr,
+    currency: 'INR',
+    provider,
+    activatedAtMs: now,
+    expiresAtMs,
+    status: 'active',
+  };
+  const updated: PremiumEntitlement = {
+    uid: order.uid,
+    email: order.email,
+    planId: plan.id,
+    provider,
+    orderId: order.orderId,
+    paymentId,
+    amountInr: provider === 'admin' ? 0 : plan.amountInr,
+    currency: 'INR',
+    activatedAtMs: now,
+    expiresAtMs,
+    revoked: false,
+    history: [historyEntry, ...(existing?.history || [])].slice(0, 20),
+  };
+  premiumStore.entitlements[order.uid] = updated;
+  if (order.email) {
+    premiumStore.emailToUid[order.email.toLowerCase()] = order.uid;
+  }
+  order.consumed = true;
+  order.paymentId = paymentId;
+  premiumStore.pendingOrders[order.orderId] = order;
+  savePremiumStore(premiumStore);
+  return updated;
+}
+
+function buildPremiumStatusPayload(verified: {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+}) {
+  const rz = getRazorpayConfig();
+  const now = Date.now();
+  if (verified.email) {
+    premiumStore.emailToUid[verified.email.toLowerCase()] = verified.uid;
+  }
+  const ent = premiumStore.entitlements[verified.uid];
+  const isActive = Boolean(ent && !ent.revoked && ent.expiresAtMs > now);
+  const plan = ent ? PREMIUM_PLANS[ent.planId] : null;
+  const isAdmin = Boolean(verified.emailVerified && verified.email === ADMIN_SUPPORT_EMAIL);
+
+  return {
+    configured: rz.configured,
+    mode: rz.mode,
+    webhookConfigured: Boolean(rz.webhookSecret),
+    isPremium: isActive,
+    planId: isActive && ent ? ent.planId : '',
+    planName: isActive && plan ? plan.name : '',
+    provider: isActive && ent ? ent.provider : '',
+    activatedAtMs: isActive && ent ? ent.activatedAtMs : 0,
+    expiresAtMs: isActive && ent ? ent.expiresAtMs : 0,
+    orderId: isActive && ent ? ent.orderId : '',
+    paymentId: isActive && ent ? ent.paymentId : '',
+    amountInr: isActive && ent ? ent.amountInr : 0,
+    history: ent?.history || [],
+    plans: Object.values(PREMIUM_PLANS),
+    isAdmin,
+    adminSubscribers: isAdmin
+      ? Object.values(premiumStore.entitlements)
+          .filter((item) => !item.revoked && item.expiresAtMs > now)
+          .map((item) => ({
+            uid: item.uid,
+            email: item.email,
+            planId: item.planId,
+            provider: item.provider,
+            expiresAtMs: item.expiresAtMs,
+            paymentId: item.paymentId,
+          }))
+      : undefined,
+  };
+}
 
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
@@ -977,14 +1224,317 @@ async function startServer() {
     return next();
   });
 
-  app.use(express.json({ limit: '15mb' }));
+  app.use(
+    express.json({
+      limit: '15mb',
+      verify: (req, _res, buf) => {
+        if (req.url && req.url.startsWith('/api/premium/webhook')) {
+          (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+        }
+      },
+    })
+  );
 
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
       hasKey: Boolean(process.env.GEMINI_API_KEY),
       emailConfigured: hasAnyEmailProviderConfigured(),
+      paymentsConfigured: getRazorpayConfig().configured,
     });
+  });
+
+  // --- Real Premium Subscriptions (Razorpay Orders + HMAC Verification + Webhook) ---
+  app.get('/api/premium/plans', (_req, res) => {
+    const rz = getRazorpayConfig();
+    res.json({
+      plans: Object.values(PREMIUM_PLANS),
+      configured: rz.configured,
+      mode: rz.mode,
+    });
+  });
+
+  app.get('/api/premium/status', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified) {
+      return res.status(401).json({ error: 'Authentication required to check Premium status.' });
+    }
+    return res.json(buildPremiumStatusPayload(verified));
+  });
+
+  app.post('/api/premium/create-order', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified) {
+      return res.status(401).json({ error: 'Please sign in before starting a Premium payment.' });
+    }
+
+    const rz = getRazorpayConfig();
+    if (!rz.configured) {
+      return res.status(503).json({
+        needsSetup: true,
+        error:
+          'Razorpay payment gateway abhi setup nahi hua hai. Owner ko AI Studio Settings -> Secrets mein RAZORPAY_KEY_ID aur RAZORPAY_KEY_SECRET add karne honge.',
+      });
+    }
+
+    const body = req.body as { planId?: string };
+    const planId = String(body.planId || '').trim() as PremiumPlanId;
+    const plan = PREMIUM_PLANS[planId];
+    if (!plan) {
+      return res.status(400).json({ error: 'Invalid Premium plan selected.' });
+    }
+
+    try {
+      const authHeader = Buffer.from(`${rz.keyId}:${rz.keySecret}`).toString('base64');
+      const receipt = `mwc_${verified.uid.slice(0, 8)}_${Date.now()}`.slice(0, 40);
+      const rzResp = await fetch('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${authHeader}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          amount: plan.amountPaise,
+          currency: plan.currency,
+          receipt,
+          notes: {
+            uid: verified.uid,
+            email: verified.email || '',
+            planId: plan.id,
+            app: 'MingleWaveChat',
+          },
+        }),
+      });
+
+      const rzData = (await rzResp.json().catch(() => ({}))) as {
+        id?: string;
+        amount?: number;
+        currency?: string;
+        error?: { description?: string };
+      };
+
+      if (!rzResp.ok || !rzData.id) {
+        return res.status(502).json({
+          error:
+            rzData.error?.description ||
+            'Could not create Razorpay payment order. Check your Razorpay API keys.',
+        });
+      }
+
+      const pending: PendingPremiumOrder = {
+        orderId: rzData.id,
+        uid: verified.uid,
+        email: verified.email || '',
+        planId: plan.id,
+        amountPaise: plan.amountPaise,
+        currency: plan.currency,
+        createdAtMs: Date.now(),
+        consumed: false,
+      };
+      premiumStore.pendingOrders[pending.orderId] = pending;
+      savePremiumStore(premiumStore);
+
+      return res.json({
+        provider: 'razorpay',
+        mode: rz.mode,
+        keyId: rz.keyId,
+        orderId: rzData.id,
+        amount: rzData.amount || plan.amountPaise,
+        currency: rzData.currency || plan.currency,
+        plan,
+        prefill: {
+          email: verified.email || '',
+        },
+      });
+    } catch {
+      return res.status(502).json({ error: 'Payment gateway network error. Please try again.' });
+    }
+  });
+
+  app.post('/api/premium/verify-payment', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified) {
+      return res.status(401).json({ error: 'Authentication required to verify payment.' });
+    }
+
+    const rz = getRazorpayConfig();
+    if (!rz.configured) {
+      return res.status(503).json({
+        needsSetup: true,
+        error: 'Razorpay keys are not configured on the server.',
+      });
+    }
+
+    const body = req.body as {
+      razorpay_order_id?: string;
+      razorpay_payment_id?: string;
+      razorpay_signature?: string;
+    };
+    const orderId = String(body.razorpay_order_id || '').trim();
+    const paymentId = String(body.razorpay_payment_id || '').trim();
+    const signature = String(body.razorpay_signature || '').trim();
+
+    if (!orderId || !paymentId || !signature) {
+      return res.status(400).json({ error: 'Incomplete payment verification payload.' });
+    }
+
+    const pending = premiumStore.pendingOrders[orderId];
+    if (!pending) {
+      return res.status(404).json({ error: 'Payment order not found or expired.' });
+    }
+    if (pending.uid !== verified.uid) {
+      return res.status(403).json({ error: 'This payment order belongs to a different account.' });
+    }
+    if (pending.consumed) {
+      return res.json({
+        verified: true,
+        alreadyProcessed: true,
+        status: buildPremiumStatusPayload(verified),
+      });
+    }
+
+    const expectedSig = crypto
+      .createHmac('sha256', rz.keySecret)
+      .update(`${orderId}|${paymentId}`)
+      .digest('hex');
+
+    if (!safeTimingEqualHex(expectedSig, signature)) {
+      return res.status(400).json({ error: 'Invalid payment signature. Verification rejected.' });
+    }
+
+    // Double-check payment details directly with Razorpay API
+    try {
+      const authHeader = Buffer.from(`${rz.keyId}:${rz.keySecret}`).toString('base64');
+      const payResp = await fetch(
+        `https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`,
+        {
+          headers: { Authorization: `Basic ${authHeader}` },
+        }
+      );
+      if (!payResp.ok) {
+        return res.status(502).json({ error: 'Could not confirm payment status with Razorpay.' });
+      }
+      const payData = (await payResp.json()) as {
+        status?: string;
+        order_id?: string;
+        amount?: number;
+        currency?: string;
+      };
+      if (
+        payData.order_id !== orderId ||
+        payData.amount !== pending.amountPaise ||
+        payData.currency !== pending.currency ||
+        (payData.status !== 'captured' && payData.status !== 'authorized')
+      ) {
+        return res.status(400).json({
+          error: 'Payment has not been completed or does not match order amount.',
+        });
+      }
+    } catch {
+      return res.status(502).json({ error: 'Unable to reach Razorpay to confirm payment.' });
+    }
+
+    activateEntitlementFromOrder(pending, paymentId, 'razorpay');
+    return res.json({
+      verified: true,
+      status: buildPremiumStatusPayload(verified),
+    });
+  });
+
+  app.post('/api/premium/webhook', (req, res) => {
+    const rz = getRazorpayConfig();
+    if (!rz.webhookSecret) {
+      return res.status(503).json({ error: 'Webhook secret not configured.' });
+    }
+    const rawBody = (req as express.Request & { rawBody?: Buffer }).rawBody;
+    const signature = String(req.headers['x-razorpay-signature'] || '').trim();
+    if (!rawBody || !signature) {
+      return res.status(400).json({ error: 'Missing webhook body or signature.' });
+    }
+    const expected = crypto
+      .createHmac('sha256', rz.webhookSecret)
+      .update(rawBody)
+      .digest('hex');
+    if (!safeTimingEqualHex(expected, signature)) {
+      return res.status(400).json({ error: 'Invalid webhook signature.' });
+    }
+
+    const event = req.body as {
+      event?: string;
+      payload?: {
+        payment?: { entity?: { id?: string; order_id?: string; amount?: number; currency?: string } };
+      };
+    };
+    const eventName = event?.event || '';
+    if (eventName === 'payment.captured' || eventName === 'order.paid') {
+      const entity = event.payload?.payment?.entity;
+      const orderId = entity?.order_id || '';
+      const paymentId = entity?.id || '';
+      const pending = orderId ? premiumStore.pendingOrders[orderId] : undefined;
+      if (
+        pending &&
+        !pending.consumed &&
+        paymentId &&
+        entity?.amount === pending.amountPaise &&
+        entity?.currency === pending.currency
+      ) {
+        activateEntitlementFromOrder(pending, paymentId, 'razorpay');
+      }
+    }
+    return res.json({ ok: true });
+  });
+
+  app.post('/api/premium/admin-grant', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified || !verified.emailVerified || verified.email !== ADMIN_SUPPORT_EMAIL) {
+      return res.status(403).json({ error: 'Only the verified app owner can manage manual grants.' });
+    }
+
+    const body = req.body as {
+      targetEmail?: string;
+      targetUid?: string;
+      planId?: string;
+      action?: 'grant' | 'revoke';
+    };
+    const targetEmail = String(body.targetEmail || '').trim().toLowerCase();
+    const explicitUid = String(body.targetUid || '').trim();
+    const resolvedUid = explicitUid || (targetEmail ? premiumStore.emailToUid[targetEmail] || '' : '');
+    if (!resolvedUid) {
+      return res.status(400).json({
+        error: 'Target UID required (or target user must open the app once after signing in).',
+      });
+    }
+
+    if (body.action === 'revoke') {
+      const existing = premiumStore.entitlements[resolvedUid];
+      if (!existing) {
+        return res.status(404).json({ error: 'No active entitlement found for that user.' });
+      }
+      existing.revoked = true;
+      existing.expiresAtMs = Date.now();
+      if (existing.history.length > 0) {
+        existing.history[0] = { ...existing.history[0], status: 'revoked' };
+      }
+      premiumStore.entitlements[resolvedUid] = existing;
+      savePremiumStore(premiumStore);
+      return res.json({ ok: true, status: buildPremiumStatusPayload(verified) });
+    }
+
+    const planId = String(body.planId || 'monthly').trim() as PremiumPlanId;
+    if (!PREMIUM_PLANS[planId]) {
+      return res.status(400).json({ error: 'Invalid plan selected.' });
+    }
+    const syntheticOrder: PendingPremiumOrder = {
+      orderId: `admin_ord_${Date.now()}`,
+      uid: resolvedUid,
+      email: targetEmail || premiumStore.entitlements[resolvedUid]?.email || '',
+      planId,
+      amountPaise: 0,
+      currency: 'INR',
+      createdAtMs: Date.now(),
+    };
+    activateEntitlementFromOrder(syntheticOrder, `admin_grant_${Date.now()}`, 'admin');
+    return res.json({ ok: true, status: buildPremiumStatusPayload(verified) });
   });
 
   app.get('/api/push/vapid-public-key', (_req, res) => {
@@ -1867,20 +2417,30 @@ Technical & Design Standards:
       if (!process.env.GEMINI_API_KEY) {
         return res.status(500).json({ error: 'GEMINI_API_KEY is not configured.' });
       }
-      const body = req.body as { audioDataUrl?: string };
-      const dataUrl = String(body.audioDataUrl || '');
-      const match = dataUrl.match(/^data:([^;,]+);base64,(.+)$/);
-      if (!match) {
+      const body = req.body as {
+        audioDataUrl?: string;
+        audioBase64?: string;
+        mimeType?: string;
+      };
+      let rawMime = String(body.mimeType || '').trim();
+      let base64Data = String(body.audioBase64 || '').trim();
+      if (!base64Data && body.audioDataUrl) {
+        const match = String(body.audioDataUrl).match(/^data:([^;,]+);base64,(.+)$/);
+        if (match) {
+          rawMime = match[1];
+          base64Data = match[2];
+        }
+      }
+      if (!base64Data) {
         return res.status(400).json({ error: 'Valid audio data is required for transcription.' });
       }
-      const mimeType = match[1].includes('webm')
+      const mimeType = rawMime.includes('webm')
         ? 'audio/webm'
-        : match[1].includes('ogg')
+        : rawMime.includes('ogg')
           ? 'audio/ogg'
-          : match[1].includes('mp4')
+          : rawMime.includes('mp4')
             ? 'audio/mp4'
-            : match[1];
-      const base64Data = match[2];
+            : rawMime || 'audio/webm';
       const { ai } = getAiClients();
       const resp = await generateWithModelFallback((model) =>
         ai.models.generateContent({
@@ -1925,7 +2485,7 @@ Technical & Design Standards:
         })
       );
       const translation = (resp.text || '').trim();
-      return res.json({ translation, targetLanguage });
+      return res.json({ translation, translated: translation, targetLanguage });
     } catch (err) {
       const { status, message } = extractErrorDetails(err);
       return res.status(status).json({ error: message });

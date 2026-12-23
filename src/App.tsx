@@ -134,9 +134,21 @@ import { NewChatModal } from './components/NewChatModal';
 import { Avatar } from './components/Avatar';
 import { PremiumModal } from './components/PremiumModal';
 import { AppLockModal } from './components/AppLockModal';
+import { AiToolkitModal } from './components/AiToolkitModal';
+import { GlobalDiscoveryModal } from './components/GlobalDiscoveryModal';
+import { SuperSuiteModal, type SuiteTab } from './components/SuperSuiteModal';
+import {
+  applyAppearanceToDocument,
+  DEFAULT_SUITE_STATE,
+  loadSuiteState,
+  saveSuiteState,
+  type MingleSuiteState,
+} from './lib/suiteStore';
 import {
   assessPhoneSpamRisk,
   DEFAULT_FEATURE_STATE,
+  DEFAULT_PREMIUM_PLANS,
+  getPlanSpecById,
   hasPremiumFeature,
   loadFeatureState,
   saveFeatureState,
@@ -144,6 +156,11 @@ import {
   type MingleFeatureState,
   type PremiumStatusSnapshot,
 } from './lib/features';
+import {
+  fetchUserEntitlementFromFirestore,
+  listAdminRedeemCodesFromFirestore,
+  listAdminSubscribersFromFirestore,
+} from './lib/redeemFirestore';
 import {
   parseMingleQrPayload,
   type MingleQrPayload,
@@ -175,11 +192,38 @@ export default function App() {
   const [premiumStatus, setPremiumStatus] = useState<PremiumStatusSnapshot | null>(null);
   const [premiumLoading, setPremiumLoading] = useState(false);
   const [showPremiumModal, setShowPremiumModal] = useState(false);
+  const [showAiToolkit, setShowAiToolkit] = useState(false);
+  const [showGlobalDiscovery, setShowGlobalDiscovery] = useState(false);
+  const [superSuiteTab, setSuperSuiteTab] = useState<SuiteTab | null>(null);
+  const [suite, setSuite] = useState<MingleSuiteState>(DEFAULT_SUITE_STATE);
   const [appUnlocked, setAppUnlocked] = useState(false);
   const [activeCallIsGhost, setActiveCallIsGhost] = useState(false);
   const loadedFeaturesUidRef = useRef<string>('');
   const featuresRef = useRef<MingleFeatureState>(features);
   const premiumStatusRef = useRef<PremiumStatusSnapshot | null>(null);
+
+  useEffect(() => {
+    if (account?.uid) {
+      setSuite(loadSuiteState(account.uid));
+    } else {
+      setSuite(DEFAULT_SUITE_STATE);
+    }
+  }, [account?.uid]);
+
+  useEffect(() => {
+    applyAppearanceToDocument(suite.appearance, suite.advanced);
+  }, [suite.appearance, suite.advanced]);
+
+  const handleUpdateSuite = useCallback(
+    (updater: (prev: MingleSuiteState) => MingleSuiteState) => {
+      setSuite((prev) => {
+        const next = updater(prev);
+        if (account?.uid) saveSuiteState(account.uid, next);
+        return next;
+      });
+    },
+    [account?.uid]
+  );
 
   useEffect(() => {
     featuresRef.current = features;
@@ -227,29 +271,157 @@ export default function App() {
     }
     setPremiumLoading(true);
     try {
-      const idToken = await firebaseUser.getIdToken();
-      const resp = await apiFetch('/api/premium/status', {
-        headers: { Authorization: `Bearer ${idToken}` },
-      });
-      if (!resp.ok) return null;
-      const snap = (await resp.json()) as PremiumStatusSnapshot;
+      const uid = firebaseUser.uid;
+      const isOwnerAdmin = Boolean(firebaseUser.emailVerified && isAdminEmail(firebaseUser.email));
+
+      const fsEntPromise = fetchUserEntitlementFromFirestore(uid);
+      const fsAdminCodesPromise = isOwnerAdmin
+        ? listAdminRedeemCodesFromFirestore().catch(() => [])
+        : Promise.resolve([]);
+      const fsAdminSubsPromise = isOwnerAdmin
+        ? listAdminSubscribersFromFirestore().catch(() => [])
+        : Promise.resolve([]);
+
+      const serverPromise = (async (): Promise<PremiumStatusSnapshot | null> => {
+        try {
+          const idToken = await firebaseUser.getIdToken();
+          const resp = await apiFetch('/api/premium/status', {
+            headers: { Authorization: `Bearer ${idToken}` },
+          });
+          if (!resp.ok) return null;
+          return (await resp.json()) as PremiumStatusSnapshot;
+        } catch {
+          return null;
+        }
+      })();
+
+      const [fsEnt, fsAdminCodes, fsAdminSubs, serverSnap] = await Promise.all([
+        fsEntPromise,
+        fsAdminCodesPromise,
+        fsAdminSubsPromise,
+        serverPromise,
+      ]);
+
+      const nowMs = Date.now();
+      const fsActive = Boolean(fsEnt && !fsEnt.revoked && fsEnt.expiresAtMs > nowMs);
+      const serverActive = Boolean(serverSnap?.isPremium && serverSnap.expiresAtMs > nowMs);
+
+      const useFsEntitlement =
+        fsActive && (!serverActive || (fsEnt!.expiresAtMs >= (serverSnap?.expiresAtMs || 0)));
+
+      const base: PremiumStatusSnapshot = serverSnap
+        ? { ...serverSnap }
+        : {
+            upiConfigured: false,
+            merchantUpiId: '',
+            merchantName: 'MingleWaveChat',
+            cardConfigured: false,
+            cardMode: 'unconfigured',
+            redeemEnabled: true,
+            isPremium: false,
+            planId: '',
+            canonicalPlanId: '',
+            planName: '',
+            tierRank: 0,
+            unlockedFeatures: [],
+            provider: '',
+            activatedAtMs: 0,
+            expiresAtMs: 0,
+            orderId: '',
+            paymentId: '',
+            amountInr: 0,
+            history: [],
+            myPendingUpi: [],
+            plans: DEFAULT_PREMIUM_PLANS,
+            isAdmin: isOwnerAdmin,
+          };
+
+      let snap: PremiumStatusSnapshot = {
+        ...base,
+        redeemEnabled: true,
+        plans: base.plans && base.plans.length > 0 ? base.plans : DEFAULT_PREMIUM_PLANS,
+        isAdmin: Boolean(base.isAdmin || isOwnerAdmin),
+      };
+
+      if (useFsEntitlement && fsEnt) {
+        const spec = getPlanSpecById(fsEnt.planId) || DEFAULT_PREMIUM_PLANS[1];
+        const alreadyInHistory = snap.history.some(
+          (h) => h.paymentId === fsEnt.paymentId && h.activatedAtMs === fsEnt.activatedAtMs
+        );
+        const fsHistoryEntry = {
+          orderId: fsEnt.provider === 'redeem' ? 'redeem_code' : 'owner_grant',
+          paymentId: fsEnt.paymentId || 'Verified',
+          planId: fsEnt.planId,
+          planName: spec.name,
+          amountInr: fsEnt.amountInr || 0,
+          currency: 'INR' as const,
+          provider: fsEnt.provider,
+          activatedAtMs: fsEnt.activatedAtMs,
+          expiresAtMs: fsEnt.expiresAtMs,
+          status: fsEnt.revoked ? ('revoked' as const) : ('active' as const),
+        };
+        snap = {
+          ...snap,
+          isPremium: true,
+          planId: fsEnt.planId,
+          canonicalPlanId: spec.id,
+          planName: spec.name,
+          tierRank: spec.tierRank,
+          unlockedFeatures: spec.features,
+          provider: fsEnt.provider,
+          activatedAtMs: fsEnt.activatedAtMs,
+          expiresAtMs: fsEnt.expiresAtMs,
+          orderId: fsHistoryEntry.orderId,
+          paymentId: fsEnt.paymentId,
+          amountInr: fsEnt.amountInr || 0,
+          history: alreadyInHistory ? snap.history : [fsHistoryEntry, ...snap.history],
+        };
+      }
+
+      if (snap.isAdmin) {
+        const seenCodeIds = new Set(fsAdminCodes.map((c) => c.id));
+        const mergedCodes = [
+          ...fsAdminCodes,
+          ...(base.adminRedeemCodes || []).filter((c) => !seenCodeIds.has(c.id)),
+        ].sort((a, b) => b.createdAtMs - a.createdAtMs);
+
+        const subMap = new Map<string, typeof fsAdminSubs[number]>();
+        for (const s of base.adminSubscribers || []) subMap.set(s.uid, s);
+        for (const s of fsAdminSubs) {
+          const prev = subMap.get(s.uid);
+          if (!prev || s.expiresAtMs >= prev.expiresAtMs) subMap.set(s.uid, s);
+        }
+
+        snap = {
+          ...snap,
+          adminRedeemCodes: mergedCodes,
+          adminSubscribers: Array.from(subMap.values()).sort((a, b) => b.expiresAtMs - a.expiresAtMs),
+        };
+      }
+
       setPremiumStatus(snap);
       premiumStatusRef.current = snap;
-      setFeatures((prev) => ({
-        ...prev,
-        isPremium: Boolean(snap.isPremium),
-        premiumActivatedAtMs: snap.isPremium ? snap.activatedAtMs : 0,
-        premiumExpiresAtMs: snap.isPremium ? snap.expiresAtMs : 0,
-        premiumPlanId: snap.isPremium ? snap.planId : '',
-        premiumPaymentId: snap.isPremium ? snap.paymentId : '',
-      }));
+      setFeatures((prev) => {
+        const next: MingleFeatureState = {
+          ...prev,
+          isPremium: Boolean(snap.isPremium),
+          premiumActivatedAtMs: snap.isPremium ? snap.activatedAtMs : 0,
+          premiumExpiresAtMs: snap.isPremium ? snap.expiresAtMs : 0,
+          premiumPlanId: snap.isPremium ? snap.planId : '',
+          premiumPaymentId: snap.isPremium ? snap.paymentId : '',
+        };
+        if (account?.uid) {
+          saveFeatureState(account.uid, next);
+        }
+        return next;
+      });
       return snap;
     } catch {
       return null;
     } finally {
       setPremiumLoading(false);
     }
-  }, [firebaseUser]);
+  }, [firebaseUser, account?.uid]);
 
   // Verify real Premium entitlement whenever authenticated user changes
   useEffect(() => {
@@ -1412,7 +1584,7 @@ export default function App() {
       const isGmail =
         Boolean(targetEmail) && /^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(targetEmail);
       if (targetEmail && !isGmail) {
-        const msg = `QR scan successful (${targetEmail}). Non-Gmail account ke liye neeche prefilled email aur password se Sign In karein.`;
+        const msg = `QR scan successful (${targetEmail}). For non-Gmail accounts, please sign in below with the prefilled email and password.`;
         setLoginError(msg);
         return;
       }
@@ -1459,7 +1631,7 @@ export default function App() {
       }
       const friendly = formatFirebaseAuthError(err, 'QR Login');
       setLoginError(
-        `${friendly} — Agar popup block ho raha hai toh prefilled Email/Password se Sign In karein.`
+        `${friendly} — If the popup is blocked, please sign in using the prefilled Email/Password.`
       );
       throw new Error(friendly);
     } finally {
@@ -1629,7 +1801,7 @@ export default function App() {
 
     if (normalizedNew && !isValidUsername(normalizedNew)) {
       throw new Error(
-        'Username 3 se 24 characters ka hona chahiye (sirf lowercase letters, numbers aur underscore).'
+        'Username must be 3 to 24 characters (lowercase letters, numbers, and underscore only).'
       );
     }
 
@@ -1645,7 +1817,7 @@ export default function App() {
         const existingData = existing.data() as UserLookupProfile;
         if (existingData.uid !== uid) {
           throw new Error(
-            `@${normalizedNew} pehle se kisi aur account ka username hai. Koi aur username choose karein.`
+            `@${normalizedNew} is already taken by another account. Please choose a different username.`
           );
         }
         await updateDoc(ref, {
@@ -1670,7 +1842,7 @@ export default function App() {
           });
         } catch {
           throw new Error(
-            `@${normalizedNew} pehle se kisi aur account ka username hai. Koi aur username choose karein.`
+            `@${normalizedNew} is already taken by another account. Please choose a different username.`
           );
         }
       }
@@ -1774,7 +1946,7 @@ export default function App() {
         : normalizeUsername(account.username || '');
     if (updates.username !== undefined && nextUsername && !isValidUsername(nextUsername)) {
       throw new Error(
-        'Username 3 se 24 characters ka hona chahiye (sirf a-z, 0-9 aur _).'
+        'Username must be 3 to 24 characters (a-z, 0-9, and _ only).'
       );
     }
 
@@ -1852,15 +2024,15 @@ export default function App() {
       newPassword: string;
     }) => {
       if (!firebaseUser || !firebaseUser.email) {
-        throw new Error('Pehle account mein sign in karein.');
+        throw new Error('Please sign in to your account first.');
       }
       if (firebaseUser.email.endsWith('@mingle.local')) {
         throw new Error(
-          'Is guest account par password set nahi hota. Kripya email ya Google se sign in karein.'
+          'Passwords cannot be set on this guest account. Please sign in with Email or Google.'
         );
       }
       if (newPassword.length < 6) {
-        throw new Error('Naya password kam se kam 6 characters ka hona chahiye.');
+        throw new Error('New password must be at least 6 characters.');
       }
 
       const alreadyHasPassword = Boolean(
@@ -1870,7 +2042,7 @@ export default function App() {
       try {
         if (alreadyHasPassword) {
           if (!currentPassword) {
-            throw new Error('Apna current password enter karein.');
+            throw new Error('Please enter your current password.');
           }
           const cred = EmailAuthProvider.credential(
             firebaseUser.email,
@@ -1888,27 +2060,27 @@ export default function App() {
       } catch (err) {
         const code = (err as { code?: string })?.code || '';
         if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
-          throw new Error('Current password galat hai. Dubara check karein.');
+          throw new Error('Current password is incorrect. Please check and try again.');
         }
         if (code === 'auth/weak-password') {
-          throw new Error('Password bahut weak hai. Kam se kam 6 characters use karein.');
+          throw new Error('Password is too weak. Please use at least 6 characters.');
         }
         if (code === 'auth/requires-recent-login') {
           throw new Error(
-            'Security ke liye ek baar logout karke dubara login karein, ya neeche "Send Reset Link" dabayein.'
+            'For security, please log out and sign in again, or tap "Send Reset Link" below.'
           );
         }
         if (code === 'auth/too-many-requests') {
-          throw new Error('Bahut zyada tries ho gaye. Thodi der baad try karein.');
+          throw new Error('Too many attempts. Please try again shortly.');
         }
         if (code === 'auth/provider-already-linked') {
           throw new Error(
-            'Is account par password pehle se set hai. Page refresh karke "Change Password" use karein.'
+            'A password is already set on this account. Refresh the page and use "Change Password".'
           );
         }
         throw err instanceof Error
           ? err
-          : new Error('Password update nahi ho paya. Dubara try karein.');
+          : new Error('Could not update password. Please try again.');
       }
     },
     [firebaseUser]
@@ -1916,10 +2088,10 @@ export default function App() {
 
   const handleSendPasswordReset = useCallback(async () => {
     if (!firebaseUser || !firebaseUser.email) {
-      throw new Error('Pehle account mein sign in karein.');
+      throw new Error('Please sign in to your account first.');
     }
     if (firebaseUser.email.endsWith('@mingle.local')) {
-      throw new Error('Guest account par reset email nahi ja sakti.');
+      throw new Error('Password reset emails cannot be sent to guest accounts.');
     }
     await sendPasswordResetEmail(auth, firebaseUser.email);
   }, [firebaseUser]);
@@ -4786,6 +4958,13 @@ export default function App() {
             onUpdateFeatures={handleUpdateFeatures}
             onOpenPremium={() => setShowPremiumModal(true)}
             onLockNow={() => setAppUnlocked(false)}
+            fontFamily={suite.appearance.fontFamily}
+            onChangeFontFamily={(nextFont) =>
+              handleUpdateSuite((prev) => ({
+                ...prev,
+                appearance: { ...prev.appearance, fontFamily: nextFont },
+              }))
+            }
             onLogout={async () => {
               if (firebaseUser) {
                 await updateOwnPresence(firebaseUser.uid, {
@@ -4851,6 +5030,9 @@ export default function App() {
             onOpenLinkedDevices={() => setSettingsSection('devices')}
             onOpenPermissions={() => setSettingsSection('permissions')}
             onOpenPremium={() => setShowPremiumModal(true)}
+            onOpenAiToolkit={() => setShowAiToolkit(true)}
+            onOpenGlobalDiscovery={() => setShowGlobalDiscovery(true)}
+            onOpenSuperSuite={() => setSuperSuiteTab('business')}
             isPremium={features.isPremium}
             onQuickCameraStatus={() => {
               setActiveTab('updates');
@@ -5400,10 +5582,70 @@ export default function App() {
           premiumLoading={premiumLoading}
           onGetIdToken={async () => (firebaseUser ? firebaseUser.getIdToken() : '')}
           onRefreshPremiumStatus={refreshPremiumStatus}
+          userUid={firebaseUser?.uid || account?.uid || ''}
           userName={account?.displayName || ''}
           userEmail={account?.email || ''}
           userPhone={account?.phone || ''}
           onClose={() => setShowPremiumModal(false)}
+        />
+      )}
+
+      {showAiToolkit && (
+        <AiToolkitModal
+          suite={suite}
+          onUpdateSuite={handleUpdateSuite}
+          activeChat={activeChat}
+          activeMessages={activeMessages}
+          onInsertTextIntoChat={(txt) => {
+            if (activeChat) {
+              void handleSendMessage(activeChat, { type: 'text', text: txt });
+            }
+          }}
+          onClose={() => setShowAiToolkit(false)}
+        />
+      )}
+
+      {showGlobalDiscovery && (
+        <GlobalDiscoveryModal
+          currentUid={account?.uid || ''}
+          chats={resolvedChats}
+          messagesByChat={messagesByChat}
+          contacts={callContacts.map((c) => ({
+            contactId: c.uid,
+            ownerId: account?.uid || '',
+            targetUid: c.uid,
+            name: c.name,
+            phone: peerProfilesByUid[c.uid]?.phone || '',
+            about: peerProfilesByUid[c.uid]?.about || c.subtitle || '',
+            avatar: c.avatar,
+            isBlocked: false,
+            isOnline: onlineUidSet.has(c.uid),
+            lastSeenText: '',
+          }))}
+          channels={channels}
+          communities={communities}
+          suite={suite}
+          onUpdateSuite={handleUpdateSuite}
+          onOpenChat={(cid) => {
+            const found = resolvedChats.find((ch) => ch.chatId === cid);
+            if (found) handleSelectChat(found.chatId);
+          }}
+          onClose={() => setShowGlobalDiscovery(false)}
+        />
+      )}
+
+      {superSuiteTab && (
+        <SuperSuiteModal
+          initialTab={superSuiteTab}
+          account={account}
+          chats={resolvedChats}
+          messagesByChat={messagesByChat}
+          suite={suite}
+          onUpdateSuite={handleUpdateSuite}
+          onThemeChange={(mode) => {
+            if (account) void handleUpdateAccount({ theme: mode });
+          }}
+          onClose={() => setSuperSuiteTab(null)}
         />
       )}
     </div>

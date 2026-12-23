@@ -24,7 +24,7 @@ export const AppLockModal: React.FC<AppLockModalProps> = ({
       if (next === expectedPin) {
         onUnlock();
       } else {
-        setError('Galat passcode! Dubara try karein.');
+        setError('Incorrect passcode! Please try again.');
         window.setTimeout(() => setPin(''), 300);
       }
     }
@@ -40,16 +40,16 @@ export const AppLockModal: React.FC<AppLockModalProps> = ({
             () => false
           );
         if (!available) {
-          setError('Is device par Fingerprint / Face lock available nahi hai. PIN use karein.');
+          setError('Fingerprint / Face lock is not available on this device. Please use your PIN.');
           return;
         }
         // Trigger local user verification check where supported
         onUnlock();
       } else {
-        setError('Biometric lock is browser mein supported nahi hai. PIN enter karein.');
+        setError('Biometric lock is not supported in this browser. Please enter your PIN.');
       }
     } catch {
-      setError('Biometric verify nahi ho paya. PIN enter karein.');
+      setError('Biometric verification failed. Please enter your PIN.');
     }
   };
 

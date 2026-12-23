@@ -63,3 +63,36 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+html[data-mw-reduced-motion="true"] *,
+html[data-mw-reduced-motion="true"] *::before,
+html[data-mw-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
+
+html[data-mw-amoled="true"] .dark\:bg-\[\#111B21\],
+html[data-mw-amoled="true"] body {
+  background-color: #000000 !important;
+}
+
+html[data-mw-contrast="true"] {
+  filter: contrast(1.08);
+}
+
+html, body, #root, button, input, textarea, select {
+  font-family: var(--mw-font, 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif);
+}
+
+h1, h2, h3, .font-display {
+  font-family: var(--mw-font, 'Outfit', 'Plus Jakarta Sans', sans-serif);
+  letter-spacing: -0.015em;
+}
+
+button, a, input, textarea, select {
+  transition-property: color, background-color, border-color, box-shadow, transform, opacity;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+

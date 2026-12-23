@@ -545,7 +545,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                     </div>
                   </div>
                   <p className="text-[11px] text-[#667781] dark:text-[#8696A0] leading-relaxed">
-                    Security ke liye button dabane par Google / account verify karke turant sign-in hoga.
+                    For security, tapping the button will verify your Google / account and sign you in immediately.
                   </p>
                   {scanError && (
                     <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-[11px] text-red-600 dark:text-red-400 leading-relaxed text-left">
@@ -650,7 +650,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                     onClick={() => setShowManualInput((v) => !v)}
                     className="text-xs text-[#008069] dark:text-[#00A884] font-semibold hover:underline cursor-pointer"
                   >
-                    {showManualInput ? 'Hide paste box' : 'Camera nahi chal raha? QR Link paste karein'}
+                    {showManualInput ? 'Hide paste box' : 'Camera not working? Paste QR Link'}
                   </button>
 
                   {showManualInput && (

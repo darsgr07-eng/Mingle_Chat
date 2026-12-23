@@ -20,25 +20,25 @@ export function formatFirebaseAuthError(err: unknown, providerLabel = 'Sign-in')
   const code = (err as { code?: string })?.code || '';
   const host = typeof window !== 'undefined' ? window.location.hostname : '';
   if (code === 'auth/unauthorized-domain') {
-    return `Domain "${host}" Firebase Authorized Domains mein add nahi hai. Firebase Console -> Authentication -> Settings -> Authorized domains mein "${host}" add karein (project: ${firebaseConfig.projectId}).`;
+    return `Domain "${host}" is not added to Firebase Authorized Domains. Add "${host}" in Firebase Console -> Authentication -> Settings -> Authorized domains (project: ${firebaseConfig.projectId}).`;
   }
   if (code === 'auth/internal-error') {
-    return `${providerLabel} fail hua (auth/internal-error). Kripya "Continue with Google" ya Email Login try karein — aur agar GitHub Pages par hain to "${host}" ko Firebase Authorized domains mein zaroor add karein.`;
+    return `${providerLabel} failed (auth/internal-error). Please try "Continue with Google" or Email Login — and if on GitHub Pages, make sure "${host}" is added to Firebase Authorized domains.`;
   }
   if (code === 'auth/popup-blocked') {
-    return 'Browser ne login popup block kar diya. Popups allow karein ya phir se try karein.';
+    return 'Your browser blocked the login popup. Please allow popups and try again.';
   }
   if (code === 'auth/network-request-failed') {
-    return 'Internet connection check karein aur dubara try karein.';
+    return 'Please check your internet connection and try again.';
   }
   if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
-    return `${providerLabel} Firebase Console mein enable nahi hai (project: ${firebaseConfig.projectId}).`;
+    return `${providerLabel} is not enabled in the Firebase Console (project: ${firebaseConfig.projectId}).`;
   }
   if (code === 'auth/account-exists-with-different-credential') {
-    return 'Is email se pehle se doosra login method (jaise Google ya Email) bana hua hai. Usi se login karein.';
+    return 'An account already exists with this email using a different sign-in method (such as Google or Email). Please sign in using that method.';
   }
   if (code === 'auth/too-many-requests') {
-    return 'Bahut zyada tries ho gaye. Thodi der ruk kar dubara try karein.';
+    return 'Too many attempts. Please wait a moment and try again.';
   }
   return err instanceof Error ? err.message : `Unable to complete ${providerLabel}.`;
 }

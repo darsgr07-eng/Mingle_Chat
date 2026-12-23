@@ -7,13 +7,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { PushSubscription as WebPushSubscription } from 'web-push';
-import {
-  GoogleGenAI,
-  ThinkingLevel,
-  Type,
-  type Content,
-  type Part,
-} from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 
 const require = createRequire(import.meta.url);
 const webpush = require('web-push') as typeof import('web-push');
@@ -36,6 +30,7 @@ type PremiumFeatureKey =
   | 'noAds'
   | 'premiumBadge'
   | 'whoViewedProfile'
+  | 'hidePhoneNumber'
   | 'ghostCall'
   | 'incognitoMode'
   | 'advancedSpamBlock'
@@ -66,6 +61,7 @@ const STARTER_FEATURES: PremiumFeatureKey[] = [
 ];
 const PRIVACY_FEATURES: PremiumFeatureKey[] = [
   ...STARTER_FEATURES,
+  'hidePhoneNumber',
   'ghostCall',
   'incognitoMode',
 ];
@@ -108,7 +104,12 @@ const PREMIUM_PLANS: Record<CanonicalPremiumPlanId, PremiumPlanSpec> = {
     badge: 'Popular',
     tierRank: 2,
     features: PRIVACY_FEATURES,
-    highlights: ['All Basic Shield perks', 'Ghost Call (Anonymous)', 'Incognito Mode'],
+    highlights: [
+      'All Basic Shield perks',
+      'Hide Phone Number',
+      'Ghost Call (Anonymous)',
+      'Incognito Mode',
+    ],
   },
   guard: {
     id: 'guard',
@@ -234,10 +235,13 @@ interface RedeemCodeRecord {
   planId: PremiumPlanId;
   status: 'active' | 'redeemed' | 'revoked';
   createdAtMs: number;
+  expiresAtMs?: number;
   redeemedByUid?: string;
   redeemedByEmail?: string;
   redeemedAtMs?: number;
 }
+
+const REDEEM_CODE_TTL_MS = 15 * 60 * 1000;
 
 interface PremiumStoreData {
   entitlements: Record<string, PremiumEntitlement>;
@@ -466,23 +470,29 @@ function buildPremiumStatusPayload(verified: {
       ? Object.values(premiumStore.redeemCodes)
           .sort((a, b) => b.createdAtMs - a.createdAtMs)
           .slice(0, 30)
-          .map((c) => ({
-            id: c.id,
-            maskedCode: c.maskedCode,
-            planId: c.planId,
-            status: c.status,
-            createdAtMs: c.createdAtMs,
-            redeemedByEmail: c.redeemedByEmail,
-            redeemedAtMs: c.redeemedAtMs,
-          }))
+          .map((c) => {
+            const exp = c.expiresAtMs || c.createdAtMs + REDEEM_CODE_TTL_MS;
+            const effStatus =
+              c.status === 'active' && exp > 0 && now > exp ? ('expired' as const) : c.status;
+            return {
+              id: c.id,
+              maskedCode: c.maskedCode,
+              planId: c.planId,
+              status: effStatus,
+              createdAtMs: c.createdAtMs,
+              expiresAtMs: exp,
+              redeemedByEmail: c.redeemedByEmail,
+              redeemedAtMs: c.redeemedAtMs,
+            };
+          })
       : undefined,
   };
 }
 
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
-const CHAT_MODELS = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
-const TTS_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'] as const;
+const CHAT_MODELS = ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const;
+const TTS_MODELS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'] as const;
 
 type AssistantVoiceId =
   | 'hindi_male'
@@ -737,6 +747,28 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 1): Promise<T> {
   throw lastError;
 }
 
+function extractJsonObject<T = Record<string, unknown>>(rawText: string): T | null {
+  const cleaned = String(rawText || '')
+    .replace(/```(?:json)?/gi, '')
+    .replace(/```/g, '')
+    .trim();
+  if (!cleaned) return null;
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      try {
+        return JSON.parse(cleaned.slice(start, end + 1)) as T;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
 async function synthesizeSpeechWithQuotaGuard(
   ttsAi: GoogleGenAI,
   text: string,
@@ -759,60 +791,63 @@ async function synthesizeSpeechWithQuotaGuard(
     }
 
     try {
-      const response = await withRetry(
+      const interaction = await withRetry(
         () =>
-          ttsAi.models.generateContent({
+          ttsAi.interactions.create({
             model: ttsModel,
-            contents: [
+            input: [
               {
-                role: 'user',
-                parts: [
+                type: 'text',
+                text,
+                annotations: [
                   {
-                    text,
-                    speechMetadata: { style },
+                    type: 'speech_metadata',
+                    style,
                   },
                 ],
               },
             ],
-            config: {
-              responseModalities: ['AUDIO'],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName },
+            response_format: { type: 'audio' },
+            generation_config: {
+              speech_config: [
+                {
+                  voice: voiceName,
                 },
-              },
+              ],
             },
+            store: false,
           }),
         1
       );
 
-      const inline = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-      if (inline?.data) {
-        const rawMime = (inline.mimeType || 'audio/wav').toLowerCase();
+      const audio = interaction.output_audio;
+      if (audio?.data) {
+        const rawMime = (audio.mime_type || 'audio/wav').toLowerCase();
         if (rawMime.includes('l16') || rawMime.includes('pcm')) {
           return {
-            audioBase64: wrapPcmAsWav(inline.data, 24000),
+            audioBase64: wrapPcmAsWav(audio.data, 24000),
             mimeType: 'audio/wav',
             quotaExhausted: false,
           };
         }
         return {
-          audioBase64: inline.data,
-          mimeType: inline.mimeType || 'audio/wav',
+          audioBase64: audio.data,
+          mimeType: audio.mime_type || 'audio/wav',
           quotaExhausted: false,
         };
       }
     } catch (err) {
-      const { status } = extractErrorDetails(err);
+      const { status, message } = extractErrorDetails(err);
+      console.warn(`TTS model ${ttsModel} error (${status}): ${message}`);
       if (status === 429) {
         sawQuota = true;
         recordTtsCooldown(ttsModel, err);
         continue;
       }
-      if (status === 503 || status >= 500 || status === 404) {
+      if (status === 503 || status >= 500 || status === 404 || status === 400) {
         continue;
       }
-      throw err;
+      continue;
     }
   }
 
@@ -839,11 +874,16 @@ async function generateWithModelFallback<T>(
       const { status, message } = extractErrorDetails(err);
       const shouldFallback =
         i < CHAT_MODELS.length - 1 &&
-        (status === 429 || status === 503 || status >= 500 || message.toLowerCase().includes('high demand'));
+        (status === 429 ||
+          status === 503 ||
+          status === 404 ||
+          status >= 500 ||
+          message.toLowerCase().includes('high demand') ||
+          message.toLowerCase().includes('not found'));
       if (!shouldFallback) {
         throw err;
       }
-      console.warn(`Primary model ${model} busy (${status}), falling back to ${CHAT_MODELS[i + 1]}`);
+      console.warn(`Model ${model} unavailable (${status}), falling back to ${CHAT_MODELS[i + 1]}`);
     }
   }
   throw lastError;
@@ -883,39 +923,18 @@ ${langRule}
 - Format responses cleanly for mobile & desktop chat bubbles with readable spacing and bullet points when helpful.`;
 }
 
-function buildConversationContents(
-  history: Array<{ role: 'user' | 'assistant'; text: string }> | undefined,
-  currentParts: Part[]
-): Content[] {
-  const contents: Content[] = [];
+function buildHistoryTranscript(
+  history: Array<{ role: 'user' | 'assistant'; text: string }> | undefined
+): string {
   const cleaned = (history || [])
-    .slice(-10)
+    .slice(-8)
     .map((h) => ({
-      role: (h.role === 'assistant' ? 'model' : 'user') as 'user' | 'model',
-      text: (h.text || '').trim().slice(0, 1500),
+      role: h.role === 'assistant' ? 'Assistant' : 'User',
+      text: (h.text || '').trim().slice(0, 1000),
     }))
     .filter((h) => h.text.length > 0);
-
-  for (const item of cleaned) {
-    if (contents.length === 0 && item.role !== 'user') {
-      continue;
-    }
-    const last = contents[contents.length - 1];
-    if (last && last.role === item.role) {
-      last.parts = [...(last.parts || []), { text: item.text }];
-    } else {
-      contents.push({ role: item.role, parts: [{ text: item.text }] });
-    }
-  }
-
-  const last = contents[contents.length - 1];
-  if (last && last.role === 'user') {
-    last.parts = [...(last.parts || []), ...currentParts];
-  } else {
-    contents.push({ role: 'user', parts: currentParts });
-  }
-
-  return contents;
+  if (cleaned.length === 0) return '';
+  return cleaned.map((h) => `${h.role}: ${h.text}`).join('\n');
 }
 
 function stripMarkdownForSpeech(input: string): string {
@@ -1484,7 +1503,7 @@ async function startServer() {
       return res.status(503).json({
         needsSetup: true,
         error:
-          'GPay / PhonePe UPI abhi setup nahi hua hai. Owner ko Settings -> Secrets mein MERCHANT_UPI_ID add karna hoga.',
+          'GPay / PhonePe UPI is not set up yet. The owner needs to add MERCHANT_UPI_ID in Settings -> Secrets.',
       });
     }
 
@@ -1502,7 +1521,7 @@ async function startServer() {
     const utr = String(body.utr || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (utr.length < 10 || utr.length > 22) {
       return res.status(400).json({
-        error: 'Valid 10–22 character UTR / Transaction Reference Number enter karein.',
+        error: 'Please enter a valid 10–22 character UTR / Transaction Reference Number.',
       });
     }
 
@@ -1511,7 +1530,7 @@ async function startServer() {
     );
     if (duplicate) {
       return res.status(409).json({
-        error: 'Ye UTR / Transaction ID pehle hi submit ki ja chuki hai.',
+        error: 'This UTR / Transaction ID has already been submitted.',
       });
     }
 
@@ -1546,7 +1565,7 @@ async function startServer() {
 
     if (isRedeemRateLimited(verified.uid)) {
       return res.status(429).json({
-        error: 'Bahut zyada invalid attempts. Kripya 10 minute baad dobara try karein.',
+        error: 'Too many invalid attempts. Please try again after 10 minutes.',
       });
     }
 
@@ -1555,7 +1574,7 @@ async function startServer() {
     const cleaned = rawCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (cleaned.length < 8) {
       recordFailedRedeemAttempt(verified.uid);
-      return res.status(400).json({ error: 'Valid Redeem Code enter karein (e.g. MWC-XXXX-XXXX-XXXX).' });
+      return res.status(400).json({ error: 'Please enter a valid Redeem Code (e.g. MWC-XXXX-XXXX-XXXX).' });
     }
 
     const candidateHash = hashRedeemCode(rawCode);
@@ -1565,13 +1584,17 @@ async function startServer() {
 
     if (!matched) {
       recordFailedRedeemAttempt(verified.uid);
-      return res.status(404).json({ error: 'Invalid Redeem Code. Code check karke dobara enter karein.' });
+      return res.status(404).json({ error: 'Invalid Redeem Code. Please check the code and try again.' });
     }
     if (matched.status === 'redeemed') {
-      return res.status(409).json({ error: 'Ye Redeem Code pehle hi use ho chuka hai.' });
+      return res.status(409).json({ error: 'This Redeem Code has already been used.' });
     }
     if (matched.status === 'revoked') {
-      return res.status(410).json({ error: 'Ye Redeem Code cancel / expire ho chuka hai.' });
+      return res.status(410).json({ error: 'This Redeem Code has been cancelled or expired.' });
+    }
+    const codeExpiresAtMs = matched.expiresAtMs || matched.createdAtMs + REDEEM_CODE_TTL_MS;
+    if (codeExpiresAtMs > 0 && Date.now() > codeExpiresAtMs) {
+      return res.status(410).json({ error: 'This Redeem Code has expired (valid for 15 minutes after creation).' });
     }
 
     matched.status = 'redeemed';
@@ -1611,7 +1634,7 @@ async function startServer() {
       return res.status(503).json({
         needsSetup: true,
         error:
-          'Credit/Debit Card gateway abhi setup nahi hua hai. Owner ko AI Studio Settings -> Secrets mein STRIPE_SECRET_KEY add karni hogi (tab tak GPay / PhonePe ya Redeem Code use karein).',
+          'Credit/Debit Card gateway is not set up yet. The owner needs to add STRIPE_SECRET_KEY in AI Studio Settings -> Secrets (until then, use GPay / PhonePe or Redeem Code).',
       });
     }
 
@@ -1902,13 +1925,16 @@ async function startServer() {
       const code = generateReadableRedeemCode();
       const id = `rc_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
       const maskedCode = `MWC-••••-••••-${code.slice(-4)}`;
+      const createdAtMs = Date.now();
+      const expiresAtMs = createdAtMs + REDEEM_CODE_TTL_MS;
       premiumStore.redeemCodes[id] = {
         id,
         codeHash: hashRedeemCode(code),
         maskedCode,
         planId,
         status: 'active',
-        createdAtMs: Date.now(),
+        createdAtMs,
+        expiresAtMs,
       };
       generated.push({ id, code, planId });
     }
@@ -2330,15 +2356,10 @@ async function startServer() {
       const cleanPrompt = (prompt || 'Cinematic golden hour over Dal Lake Kashmir with shikara boat and snow-capped mountains').trim().slice(0, 800);
       const { ai } = getAiClients();
 
-      const resp = await generateWithModelFallback((model) =>
-        ai.models.generateContent({
+      const interaction = await generateWithModelFallback((model) =>
+        ai.interactions.create({
           model,
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: `You are an elite digital matte painter, illustrator, and SVG shader artist.
+          input: `You are an elite digital matte painter, illustrator, and SVG shader artist.
 Create a BREATHTAKING, ULTRA-HIGH-DETAIL 1024x1024 digital artwork (viewBox="0 0 1024 1024") of: "${cleanPrompt}".
 
 OUTPUT FORMAT (follow EXACTLY — do NOT wrap in JSON or markdown fences):
@@ -2349,36 +2370,32 @@ CAPTION: <1 vivid sentence describing the scene>
 </svg>
 
 ARTISTIC & TECHNICAL QUALITY MANDATES:
-1. NO simple flat clip-art, stick figures, plain boxes, or sparse polygons. Render complex organic forms, layered anatomy/architecture, realistic perspective, dramatic chiaroscuro lighting, and atmospheric depth.
-2. Build rich <defs>:
-   - Multi-stop cinematic <linearGradient> & <radialGradient> palettes (sky scattering, rim light, bounce light, subsurface glow).
-   - Organic surface textures via <filter> (<feTurbulence type="fractalNoise" .../> + <feDisplacementMap> or <feColorMatrix> for realistic clouds, water ripples, rock/wood/fabric/foliage grain, and starlight).
-   - Volumetric light rays, sun/moon corona blooms, and soft reflections via <feGaussianBlur> filters.
-3. Build at least 6 distinct depth layers (atmospheric sky/nebula, volumetric light shafts, distant misty horizon/mountains/skyline, intricately shaded hero subject/architecture with shadows & rim highlights, textured ground/water mirror reflections, and foreground framing silhouette + floating embers/bokeh/petals).
-4. Include 80+ expressive sculpted <path>, <ellipse>, and layered <g> elements with fine highlights and shadows. Never put ugly text boxes inside the artwork.`,
-                },
-              ],
-            },
-          ],
-          config: {
-            ...(model === 'gemini-4-hydrogen'
-              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } }
-              : {}),
-          },
+1. NO simple flat clip-art, stick figures, plain boxes, or sparse polygons. Render complex organic forms, layered architecture/nature, realistic perspective, dramatic lighting, and atmospheric depth.
+2. Build rich <defs> with multi-stop <linearGradient> & <radialGradient> palettes and subtle <feGaussianBlur> lighting glows.
+3. Build at least 6 distinct depth layers (sky, light shafts, distant horizon, shaded hero subject, reflections/ground, foreground silhouette & embers/bokeh).
+4. Include expressive sculpted <path>, <ellipse>, and layered <g> elements. Keep total SVG compact (under 18 KB) and ALWAYS close with </svg>. Never put ugly text boxes inside the artwork.`,
+          store: false,
         })
       );
 
-      const rawText = (resp.text || '')
+      const rawText = (interaction.output_text || '')
         .replace(/```(?:svg|xml|html)?/gi, '')
         .replace(/```/g, '')
         .trim();
 
       const titleMatch = rawText.match(/^TITLE:\s*(.+)$/im);
       const captionMatch = rawText.match(/^CAPTION:\s*(.+)$/im);
-      const svgMatch = rawText.match(/<svg[\s\S]*<\/svg>/i);
+      let svgMatch = rawText.match(/<svg[\s\S]*?<\/svg>/i);
+      if (!svgMatch) {
+        const startIdx = rawText.search(/<svg\b/i);
+        if (startIdx !== -1) {
+          const partial = rawText.slice(startIdx).trim();
+          svgMatch = [`${partial}\n</svg>`];
+        }
+      }
 
       if (!svgMatch) {
-        throw new Error('Could not render high-detail artwork.');
+        throw new Error('Could not render high-detail artwork. Please try again with a clearer prompt.');
       }
 
       let svgRaw = svgMatch[0].trim();
@@ -2473,41 +2490,41 @@ Return JSON with:
 - "keyScale": one of "yaman", "bhairavi", "hijaz", "major_pop", "minor_trap", "cinematic"
 - "tempoBpm": integer BPM between 70 and 124.`;
 
-      const resp = await generateWithModelFallback((model) =>
-        ai.models.generateContent({
+      const interaction = await generateWithModelFallback((model) =>
+        ai.interactions.create({
           model,
-          contents: [{ role: 'user', parts: [{ text: composePrompt }] }],
-          config: {
-            ...(model === 'gemini-4-hydrogen'
-              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM } }
-              : {}),
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
+          input: composePrompt,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
               properties: {
-                title: { type: Type.STRING },
-                stanzas: { type: Type.ARRAY, items: { type: Type.STRING } },
-                vocalStyle: { type: Type.STRING },
-                arrangement: { type: Type.STRING },
-                beatStyle: { type: Type.STRING },
-                keyScale: { type: Type.STRING },
-                tempoBpm: { type: Type.INTEGER },
+                title: { type: 'string' },
+                stanzas: { type: 'array', items: { type: 'string' } },
+                vocalStyle: { type: 'string' },
+                arrangement: { type: 'string' },
+                beatStyle: { type: 'string' },
+                keyScale: { type: 'string' },
+                tempoBpm: { type: 'integer' },
               },
               required: ['title', 'stanzas', 'vocalStyle', 'arrangement', 'beatStyle', 'keyScale', 'tempoBpm'],
             },
           },
+          store: false,
         })
       );
 
-      const composed = JSON.parse((resp.text || '{}').trim()) as {
-        title?: string;
-        stanzas?: string[];
-        vocalStyle?: string;
-        arrangement?: string;
-        beatStyle?: string;
-        keyScale?: string;
-        tempoBpm?: number;
-      };
+      const composed =
+        extractJsonObject<{
+          title?: string;
+          stanzas?: string[];
+          vocalStyle?: string;
+          arrangement?: string;
+          beatStyle?: string;
+          keyScale?: string;
+          tempoBpm?: number;
+        }>(interaction.output_text || '') || {};
 
       const stanzas = (composed.stanzas || [])
         .map((s) => s.trim())
@@ -2610,44 +2627,51 @@ Technical & Design Standards:
 - Write clean vanilla JavaScript inside <script> so EVERY tab, filter, accordion, mobile menu, and form genuinely works inside the live preview!
 - Return JSON strictly with "title", "description", and "htmlCode".`;
 
-      const contents = buildConversationContents(history, [{ text: cleanPrompt }]);
+      const historyText = buildHistoryTranscript(history);
+      const userInput = historyText
+        ? `Previous conversation context:\n${historyText}\n\nLatest request:\n${cleanPrompt}`
+        : cleanPrompt;
 
-      const resp = await generateWithModelFallback((model) =>
-        ai.models.generateContent({
+      const interaction = await generateWithModelFallback((model) =>
+        ai.interactions.create({
           model,
-          contents,
-          config: {
-            systemInstruction,
-            ...(model === 'gemini-4-hydrogen'
-              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } }
-              : {}),
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
+          input: userInput,
+          system_instruction: systemInstruction,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
               properties: {
-                title: { type: Type.STRING },
-                description: { type: Type.STRING },
-                htmlCode: { type: Type.STRING },
+                title: { type: 'string' },
+                description: { type: 'string' },
+                htmlCode: { type: 'string' },
               },
               required: ['title', 'description', 'htmlCode'],
             },
           },
+          store: false,
         })
       );
-      const rawJson = (resp.text || '{}')
-        .replace(/^```json\s*/i, '')
-        .replace(/```$/i, '')
-        .trim();
-      const data = JSON.parse(rawJson) as {
+      const rawOut = (interaction.output_text || '').trim();
+      const parsed = extractJsonObject<{
         title?: string;
         description?: string;
         htmlCode?: string;
-      };
+      }>(rawOut);
+      let htmlCode = parsed?.htmlCode || '';
+      if (!htmlCode && /<!doctype html|<html/i.test(rawOut)) {
+        const htmlMatch = rawOut.match(/<!doctype html[\s\S]*<\/html>|<html[\s\S]*<\/html>/i);
+        htmlCode = htmlMatch?.[0] || rawOut;
+      }
+      if (!htmlCode) {
+        throw new Error('Could not generate website HTML. Please try again.');
+      }
       return res.json({
         ok: true,
-        title: data.title || 'Custom AI Website',
-        description: data.description || 'Production-grade responsive HTML & Tailwind CSS site.',
-        htmlCode: data.htmlCode || '<!doctype html><html><body><h1>Website Ready</h1></body></html>',
+        title: parsed?.title || 'Custom AI Website',
+        description: parsed?.description || 'Production-grade responsive HTML & Tailwind CSS site.',
+        htmlCode,
       });
     } catch (err) {
       const { status, message } = extractErrorDetails(err);
@@ -2694,70 +2718,60 @@ Technical & Design Standards:
         body.voiceType
       );
 
+      const historyText = buildHistoryTranscript(body.history);
       if (parsedAudio) {
-        const audioParts: Part[] = [];
+        const audioInput: Array<
+          | { type: 'image'; mime_type: string; data: string }
+          | { type: 'audio'; mime_type: string; data: string }
+          | { type: 'text'; text: string }
+        > = [];
         if (parsedImg) {
-          audioParts.push({
-            inlineData: {
-              mimeType: parsedImg.mimeType,
-              data: parsedImg.data,
-            },
+          audioInput.push({
+            type: 'image',
+            mime_type: parsedImg.mimeType,
+            data: parsedImg.data,
           });
         }
-        audioParts.push({
-          inlineData: {
-            mimeType: parsedAudio.mimeType,
-            data: parsedAudio.data,
-          },
+        audioInput.push({
+          type: 'audio',
+          mime_type: parsedAudio.mimeType,
+          data: parsedAudio.data,
         });
 
-        const audioPrompt = `Listen carefully to the user's voice audio (which may be in Urdu, Hindi, Hinglish, Roman Urdu, or English). First transcribe accurately what they said into "transcript", then answer their question clearly and helpfully in "reply" in their comfortable language.${userText && userText !== 'Voice question' ? ` Additional context: ${userText}` : ''}`;
-        audioParts.push({ text: audioPrompt });
+        const audioPrompt = `${historyText ? `Conversation context:\n${historyText}\n\n` : ''}Listen carefully to the user's voice audio (which may be in Urdu, Hindi, Hinglish, Roman Urdu, or English). First transcribe accurately what they said into "transcript", then answer their question clearly and helpfully in "reply" in their comfortable language.${userText && userText !== 'Voice question' ? ` Additional context: ${userText}` : ''}`;
+        audioInput.push({ type: 'text', text: audioPrompt });
 
-        const contents = buildConversationContents(body.history, audioParts);
-
-        const audioResponse = await generateWithModelFallback((model) =>
-          ai.models.generateContent({
+        const audioInteraction = await generateWithModelFallback((model) =>
+          ai.interactions.create({
             model,
-            contents,
-            config: {
-              systemInstruction,
-              ...(model === 'gemini-4-hydrogen'
-                ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-                : {}),
-              responseMimeType: 'application/json',
-              responseSchema: {
-                type: Type.OBJECT,
+            input: audioInput,
+            system_instruction: systemInstruction,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: {
+                type: 'object',
                 properties: {
                   transcript: {
-                    type: Type.STRING,
+                    type: 'string',
                     description: 'Accurate verbatim transcript of the user audio.',
                   },
                   reply: {
-                    type: Type.STRING,
+                    type: 'string',
                     description: 'Warm, helpful assistant answer matching the user language.',
                   },
                 },
                 required: ['transcript', 'reply'],
               },
             },
+            store: false,
           })
         );
 
-        const rawJson = (audioResponse.text || '')
-          .replace(/^```json\s*/i, '')
-          .replace(/```$/i, '')
-          .trim();
-
-        let transcript = '';
-        let reply = '';
-        try {
-          const parsed = JSON.parse(rawJson) as { transcript?: string; reply?: string };
-          transcript = (parsed.transcript || '').trim();
-          reply = (parsed.reply || '').trim();
-        } catch {
-          reply = rawJson;
-        }
+        const rawJson = (audioInteraction.output_text || '').trim();
+        const parsed = extractJsonObject<{ transcript?: string; reply?: string }>(rawJson);
+        const transcript = (parsed?.transcript || '').trim();
+        const reply = (parsed?.reply || rawJson || '').trim();
 
         return res.json({
           reply:
@@ -2767,36 +2781,34 @@ Technical & Design Standards:
         });
       }
 
-      const currentParts: Part[] = [];
+      const currentInput: Array<
+        | { type: 'image'; mime_type: string; data: string }
+        | { type: 'text'; text: string }
+      > = [];
       if (parsedImg) {
-        currentParts.push({
-          inlineData: {
-            mimeType: parsedImg.mimeType,
-            data: parsedImg.data,
-          },
+        currentInput.push({
+          type: 'image',
+          mime_type: parsedImg.mimeType,
+          data: parsedImg.data,
         });
       }
-      currentParts.push({
-        text: userText || 'Please examine this photo and answer helpfully.',
+      const promptText = userText || 'Please examine this photo and answer helpfully.';
+      currentInput.push({
+        type: 'text',
+        text: historyText ? `Conversation context:\n${historyText}\n\nUser: ${promptText}` : promptText,
       });
 
-      const contents = buildConversationContents(body.history, currentParts);
-
-      const response = await generateWithModelFallback((model) =>
-        ai.models.generateContent({
+      const interaction = await generateWithModelFallback((model) =>
+        ai.interactions.create({
           model,
-          contents,
-          config: {
-            systemInstruction,
-            ...(model === 'gemini-4-hydrogen'
-              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM } }
-              : {}),
-          },
+          input: currentInput,
+          system_instruction: systemInstruction,
+          store: false,
         })
       );
 
       const reply =
-        (response.text || '').trim() ||
+        (interaction.output_text || '').trim() ||
         'I am ready to help! Could you share a little more detail about your question?';
       return res.json({ reply, transcript: '' });
     } catch (err) {
@@ -2894,22 +2906,19 @@ Technical & Design Standards:
             : rawMime || 'audio/webm';
       const { ai } = getAiClients();
       const resp = await generateWithModelFallback((model) =>
-        ai.models.generateContent({
+        ai.interactions.create({
           model,
-          contents: [
+          input: [
+            { type: 'audio', mime_type: mimeType, data: base64Data },
             {
-              role: 'user',
-              parts: [
-                { inlineData: { mimeType, data: base64Data } },
-                {
-                  text: 'Transcribe this audio accurately in its original spoken language (Hindi, Hinglish, Urdu, Kashmiri, or English). Return only the clean transcript text without commentary.',
-                },
-              ],
+              type: 'text',
+              text: 'Transcribe this audio accurately in its original spoken language (Hindi, Hinglish, Urdu, Kashmiri, or English). Return only the clean transcript text without commentary.',
             },
           ],
+          store: false,
         })
       );
-      const transcript = (resp.text || '').trim() || 'Could not detect clear speech.';
+      const transcript = (resp.output_text || '').trim() || 'Could not detect clear speech.';
       return res.json({ transcript });
     } catch (err) {
       const { status, message } = extractErrorDetails(err);
@@ -2930,12 +2939,13 @@ Technical & Design Standards:
       }
       const { ai } = getAiClients();
       const resp = await generateWithModelFallback((model) =>
-        ai.models.generateContent({
+        ai.interactions.create({
           model,
-          contents: `Translate the following message naturally into ${targetLanguage}. Return ONLY the translated text.\n\n"${text}"`,
+          input: `Translate the following message naturally into ${targetLanguage}. Return ONLY the translated text.\n\n"${text}"`,
+          store: false,
         })
       );
-      const translation = (resp.text || '').trim();
+      const translation = (resp.output_text || '').trim();
       return res.json({ translation, translated: translation, targetLanguage });
     } catch (err) {
       const { status, message } = extractErrorDetails(err);
@@ -2955,12 +2965,148 @@ Technical & Design Standards:
       }
       const { ai } = getAiClients();
       const resp = await generateWithModelFallback((model) =>
-        ai.models.generateContent({
+        ai.interactions.create({
           model,
-          contents: `Create a crisp, helpful summary of this call with ${body.peerName || 'caller'} (${body.durationSec || 0}s). Include:\n1. Summary (2 sentences)\n2. Key Points (bullets)\n3. Next Steps / Action Items.\n\nTranscript:\n${transcript}`,
+          input: `Create a crisp, helpful summary of this call with ${body.peerName || 'caller'} (${body.durationSec || 0}s). Include:\n1. Summary (2 sentences)\n2. Key Points (bullets)\n3. Next Steps / Action Items.\n\nTranscript:\n${transcript}`,
+          store: false,
         })
       );
-      return res.json({ summary: (resp.text || '').trim() });
+      return res.json({ summary: (resp.output_text || '').trim() });
+    } catch (err) {
+      const { status, message } = extractErrorDetails(err);
+      return res.status(status).json({ error: message });
+    }
+  });
+
+  // Unified AI Toolkit for missing writing, grammar, replies, summarization, safety, OCR & builder tasks
+  app.post('/api/ai/toolkit', async (req, res) => {
+    try {
+      const body = req.body as {
+        mode?: string;
+        text?: string;
+        context?: string;
+        tone?: string;
+        targetLanguage?: string;
+      };
+      const mode = String(body.mode || 'write').trim().toLowerCase();
+      const text = String(body.text || '').trim().slice(0, 8000);
+      const context = String(body.context || '').trim().slice(0, 4000);
+      const tone = String(body.tone || 'friendly').trim().slice(0, 40);
+      const targetLanguage = String(body.targetLanguage || 'English').trim().slice(0, 40);
+
+      if (!text && !context) {
+        return res.status(400).json({ error: 'Please provide input text or context.' });
+      }
+
+      if (!process.env.GEMINI_API_KEY) {
+        // Helpful deterministic local fallback when server lacks GEMINI_API_KEY
+        const lower = (text || context).toLowerCase();
+        const isSpam = /(otp|lottery|winner|click here|kyc|suspended|bank blocked|urgent prize|loan approved|upi pin)/i.test(lower);
+        const fallbackMap: Record<string, string> = {
+          write: `Hey! ${text || context} — please let me know what works best for you.`,
+          replies: '1. Sounds good, thanks!\n2. I will check and get back to you shortly.\n3. Can you share a bit more detail?',
+          grammar: text.replace(/\s+/g, ' ').trim(),
+          summarize_chat: `Key takeaway: ${(text || context).slice(0, 220)}${(text || context).length > 220 ? '...' : ''}`,
+          spam_scam: isSpam
+            ? 'Risk Level: HIGH (Suspicious/Scam)\nReasons: Matches common scam/phishing keywords (OTP/KYC/prize/urgency).\nAdvice: Do NOT share OTP, PIN, or click unknown links.'
+            : 'Risk Level: LOW (Looks Safe)\nNo obvious phishing/spam keywords detected. Still verify sender identity before sending money.',
+          sentiment: 'Language: Auto-detected\nSentiment: Neutral\nTone: Conversational',
+          document: `Document Summary: ${(text || context).slice(0, 260)}`,
+          moderation: isSpam
+            ? 'Status: FLAGGED — Potential spam/scam language detected.'
+            : 'Status: APPROVED — No abusive or spam patterns detected.',
+          auto_reply: `Thanks for reaching out! Regarding "${(text || context).slice(0, 60)}", I will reply as soon as possible.`,
+          recommendations: '1. Create a channel for daily updates\n2. Pin important rules & announcements\n3. Try Voice Transcription & Smart Replies',
+          knowledge: `Saved note reference: ${(text || context).slice(0, 200)}`,
+          support: 'Thank you for contacting support! Please share your issue details and we will assist you right away.',
+          storyboard: `Scene 1 (0-3s): Opening visual of ${text || context}\nScene 2 (3-7s): Close-up detail with smooth motion\nScene 3 (7-10s): Dramatic wide shot with title overlay`,
+          voice_translate: text || context,
+          reminders: `Reminder detected from message: "${(text || context).slice(0, 120)}"`,
+        };
+        return res.json({
+          ok: true,
+          mode,
+          result: fallbackMap[mode] || text || context,
+          fallback: true,
+        });
+      }
+
+      const prompts: Record<string, string> = {
+        write: `Write a clear, natural ${tone} chat message based on this instruction. Return ONLY the message text ready to send.\n\nInstruction: ${text}\nContext: ${context}`,
+        replies: `Suggest exactly 3 short, natural, varied reply options to the following message (tone: ${tone}). Format strictly as:\n1. ...\n2. ...\n3. ...\n\nMessage:\n${text}`,
+        grammar: `Correct all grammar, spelling, punctuation, and clarity issues in the text below. Keep the original language and tone. Return ONLY the corrected text.\n\nText:\n${text}`,
+        summarize_chat: `Summarize this chat or group conversation concisely with:\n- Overview (1-2 lines)\n- Key Points (bullets)\n- Action Items / Decisions\n\nConversation:\n${text || context}`,
+        spam_scam: `Analyze the following message, phone number, or caller text for spam, phishing, OTP theft, or scam risk. Respond cleanly with:\n- Risk Level: LOW / MEDIUM / HIGH\n- Category: Safe / Telemarketer / Spam / Scam\n- Why: brief bullet points\n- Recommended Action: 1 sentence\n\nInput:\n${text || context}`,
+        sentiment: `Analyze the language and sentiment of this text. Respond cleanly with:\n- Detected Language:\n- Sentiment: Positive / Neutral / Negative / Urgent\n- Emotional Tone:\n- Suggested Response Tone:\n\nText:\n${text}`,
+        document: `Summarize and explain the key facts, figures, deadlines, and takeaways from this document or file content:\n\n${text || context}`,
+        moderation: `Moderate this chat/group message for harassment, hate speech, scams, NSFW, or spam. Return:\n- Status: APPROVED / REVIEW / FLAGGED\n- Reason (1 line)\n- Safer Rewrite (only if flagged)\n\nMessage:\n${text}`,
+        auto_reply: `Draft a crisp, polite automatic reply (greeting/away/FAQ style) in ${tone} tone for this incoming customer/friend message:\n\n${text}`,
+        recommendations: `Suggest 5 relevant channels, group topics, or content ideas tailored to this user interest:\n\n${text || context}`,
+        knowledge: `You are a Personal Knowledge Assistant. Answer the question accurately using the provided notes/context. If the notes don't cover it, say so clearly and give a helpful tip.\n\nNotes:\n${context}\n\nQuestion:\n${text}`,
+        support: `You are a helpful, concise customer support assistant for MingleWaveChat. Help resolve this user issue politely in 2-4 sentences:\n\n${text}`,
+        storyboard: `Create a 4-scene short AI video storyboard (prompt-ready visual descriptions, camera angles, lighting, and captions) for this idea:\n\n${text}`,
+        voice_translate: `Translate this spoken voice message naturally into ${targetLanguage} while preserving meaning and conversational tone. Return ONLY the translated text.\n\n${text}`,
+        reminders: `Extract any actionable reminders, dates, times, or tasks from this message as clean bullet points (or say "No clear reminder found" with a suggestion).\n\nMessage:\n${text}`,
+      };
+
+      const prompt = prompts[mode] || prompts.write;
+      const { ai } = getAiClients();
+      const resp = await generateWithModelFallback((model) =>
+        ai.interactions.create({
+          model,
+          input: prompt,
+          store: false,
+        })
+      );
+      const result = (resp.output_text || '').trim();
+      const suggestions =
+        mode === 'replies'
+          ? result
+              .split('\n')
+              .map((line) => line.replace(/^\s*\d+[.)]\s*/, '').trim())
+              .filter(Boolean)
+              .slice(0, 4)
+          : undefined;
+      return res.json({ ok: true, mode, result, suggestions });
+    } catch (err) {
+      const { status, message } = extractErrorDetails(err);
+      return res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/ai/ocr', async (req, res) => {
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(500).json({ error: 'GEMINI_API_KEY is not configured for OCR.' });
+      }
+      const body = req.body as { imageBase64?: string; mimeType?: string; prompt?: string };
+      const raw = String(body.imageBase64 || '').trim();
+      if (!raw) {
+        return res.status(400).json({ error: 'Image is required for OCR.' });
+      }
+      const cleanBase64 = raw.includes(',') ? raw.split(',')[1] : raw;
+      const mimeType = String(body.mimeType || 'image/png').trim();
+      const { ai } = getAiClients();
+      const resp = await generateWithModelFallback((model) =>
+        ai.interactions.create({
+          model,
+          input: [
+            {
+              type: 'text',
+              text:
+                body.prompt?.trim() ||
+                'Extract ALL readable text from this image accurately (OCR). Then briefly describe what the image shows in 1-2 lines.',
+            },
+            {
+              type: 'image',
+              mime_type: mimeType,
+              data: cleanBase64,
+            },
+          ],
+          store: false,
+        })
+      );
+      return res.json({ ok: true, text: (resp.output_text || '').trim() });
     } catch (err) {
       const { status, message } = extractErrorDetails(err);
       return res.status(status).json({ error: message });

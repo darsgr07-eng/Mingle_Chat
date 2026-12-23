@@ -687,7 +687,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         replyTo,
       });
       setReplyTo(null);
-      if (useViewOnce) showToast('View Once photo bheji gayi!');
+      if (useViewOnce) showToast('View Once photo sent!');
     } catch {
       // Ignore error
     }
@@ -707,7 +707,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
 
     if (file.size > MAX_INLINE_FILE_BYTES) {
       setMicWarning(
-        `"${file.name}" (${sizeLabel}) direct chat upload limit (140 KB) se bada hai. Ise Google Drive, GitHub Releases, ya MediaFire par upload karke link chat mein bhej dein — APK/file par tap karke direct download ho jayega.`
+        `"${file.name}" (${sizeLabel}) exceeds the direct chat upload limit (140 KB). Upload it to Google Drive, GitHub Releases, or MediaFire and share the link in chat — tapping it will download directly.`
       );
       return;
     }
@@ -721,7 +721,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
       });
       if (!dataUrl || dataUrl.length > 199000) {
         setMicWarning(
-          `"${file.name}" bahut bada hai. Ise Google Drive ya GitHub Releases par upload karke link chat mein share karein.`
+          `"${file.name}" is too large. Upload it to Google Drive or GitHub Releases and share the link in chat.`
         );
         return;
       }
@@ -733,7 +733,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
       });
       setReplyTo(null);
     } catch {
-      setMicWarning('File read nahi ho payi. Kripya dubara try karein ya link share karein.');
+      setMicWarning('Could not read the file. Please try again or share a link.');
     }
   };
 
@@ -751,7 +751,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
       await sendLoc('Location unavailable — allow GPS in browser settings');
       return;
     }
-    showToast('Live location fetch ho rahi hai...');
+    showToast('Fetching live location...');
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const lat = pos.coords.latitude.toFixed(5);
@@ -864,7 +864,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
       .filter(Boolean)
       .slice(0, 6);
     if (!pollQuestion.trim() || options.length < 2) {
-      showToast('Poll question aur kam se kam 2 options likhein.');
+      showToast('Enter a poll question and at least 2 options.');
       return;
     }
     const safeCorrect = Math.min(Math.max(0, pollCorrectIdx), options.length - 1);
@@ -889,7 +889,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
 
   const handleSendEvent = async () => {
     if (!eventTitle.trim()) {
-      showToast('Event ka title likhein.');
+      showToast('Enter an event title.');
       return;
     }
     await onSendMessage({
@@ -912,7 +912,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
 
   const handleSendContact = async () => {
     if (!contactName.trim() || !contactPhone.trim()) {
-      showToast('Naam aur phone number dono daalein.');
+      showToast('Enter both name and phone number.');
       return;
     }
     await onSendMessage({
@@ -934,7 +934,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   const handleConfirmSchedule = (offsetMs?: number) => {
     const body = (scheduleText || text).trim();
     if (!body) {
-      showToast('Message text likhein schedule karne ke liye.');
+      showToast('Enter message text to schedule.');
       return;
     }
     const targetMs = offsetMs
@@ -943,7 +943,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         ? new Date(scheduleWhen).getTime()
         : Date.now() + 60_000;
     if (!Number.isFinite(targetMs) || targetMs <= Date.now()) {
-      showToast('Future date/time select karein.');
+      showToast('Select a future date and time.');
       return;
     }
     onScheduleMessage?.(body, targetMs);

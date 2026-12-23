@@ -84,6 +84,10 @@ import {
   type MingleFeatureState,
   type VisibilityOption,
 } from '../lib/features';
+import {
+  FONT_STYLE_OPTIONS,
+  type AppearanceSettings,
+} from '../lib/suiteStore';
 import type {
   BugReport,
   ChatMessage,
@@ -146,6 +150,8 @@ interface SettingsViewProps {
   onUpdateFeatures?: (updater: (prev: MingleFeatureState) => MingleFeatureState) => void;
   onOpenPremium?: () => void;
   onLockNow?: () => void;
+  fontFamily?: AppearanceSettings['fontFamily'];
+  onChangeFontFamily?: (next: AppearanceSettings['fontFamily']) => void;
 }
 
 const BUG_CATEGORIES = [
@@ -189,6 +195,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onUpdateFeatures,
   onOpenPremium,
   onLockNow,
+  fontFamily = 'default',
+  onChangeFontFamily,
 }) => {
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [testingRing, setTestingRing] = useState(false);
@@ -283,7 +291,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const cleanUsername = normalizeUsername(usernameInput);
     if (cleanUsername && !isValidUsername(cleanUsername)) {
       setProfileError(
-        'Username 3 se 24 characters ka hona chahiye (sirf lowercase letters, numbers aur _).'
+        'Username must be 3 to 24 characters (lowercase letters, numbers, and _ only).'
       );
       return;
     }
@@ -315,15 +323,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setPwSuccess('');
 
     if (hasPasswordProvider && !currentPassword) {
-      setPwError('Apna current password enter karein.');
+      setPwError('Please enter your current password.');
       return;
     }
     if (newPassword.length < 6) {
-      setPwError('Naya password kam se kam 6 characters ka hona chahiye.');
+      setPwError('New password must be at least 6 characters.');
       return;
     }
     if (newPassword !== confirmPassword) {
-      setPwError('New password aur confirm password match nahi kar rahe.');
+      setPwError('New password and confirm password do not match.');
       return;
     }
 
@@ -335,15 +343,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setConfirmPassword('');
       setPwSuccess(
         hasPasswordProvider
-          ? 'Password successfully change ho gaya!'
-          : 'Password set ho gaya! Ab aap email + password se bhi login kar sakte hain.'
+          ? 'Password changed successfully!'
+          : 'Password set! You can now sign in with Email + Password too.'
       );
       flashSaved('Password updated');
     } catch (err) {
       setPwError(
         err instanceof Error
           ? err.message
-          : 'Password update nahi ho paya. Dubara try karein.'
+          : 'Could not update password. Please try again.'
       );
     } finally {
       setPwBusy(false);
@@ -358,12 +366,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       await onSendPasswordReset();
       setPwSuccess(
-        `Password reset link ${account.email} par bhej diya gaya hai (Spam folder bhi check karein).`
+        `Password reset link sent to ${account.email} (please check your Spam folder too).`
       );
       flashSaved('Reset email sent');
     } catch (err) {
       setPwError(
-        err instanceof Error ? err.message : 'Reset email nahi bhej sake.'
+        err instanceof Error ? err.message : 'Could not send reset email.'
       );
     } finally {
       setResetBusy(false);
@@ -608,7 +616,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   {account.username && (
                     <div className="text-[11.5px] font-medium text-[#008069] dark:text-[#00A884] truncate">
                       @{account.username}
-                      {features?.hidePhoneNumber && account.phone
+                      {hasPremiumFeature(features, 'hidePhoneNumber') && features?.hidePhoneNumber && account.phone
                         ? ` · ${maskPhoneNumber(account.phone, true)}`
                         : ''}
                     </div>
@@ -875,7 +883,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   />
                 </div>
                 <p className="text-[11px] text-[#667781] dark:text-[#8696A0] mt-1">
-                  Log aapko phone/email ke bina bhi @username se dhoond sakte hain.
+                  People can find you by @username without needing your phone number or email.
                 </p>
               </div>
 
@@ -991,7 +999,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                 {!hasPasswordProvider && (
                   <p className="text-[11.5px] text-[#667781] dark:text-[#8696A0]">
-                    Aap Google/GitHub se logged in hain. Yahan password set karke aap Email + Password se bhi login kar sakte hain.
+                    You are signed in with Google/GitHub. Set a password here to sign in with Email + Password as well.
                   </p>
                 )}
 
@@ -1156,7 +1164,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               ) : (
                 <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/30 space-y-3">
                   <p className="text-xs font-medium text-red-700 dark:text-red-300">
-                    Kya aap apna MingleWaveChat account permanently delete karna chahte hain? Ye wapas nahi hoga.
+                    Are you sure you want to permanently delete your MingleWaveChat account? This action cannot be undone.
                   </p>
                   <div className="flex items-center gap-2">
                     <button
@@ -1184,7 +1192,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="p-4 space-y-5 max-w-lg mx-auto">
             {features && (() => {
               const checks = [
-                features.hidePhoneNumber,
+                hasPremiumFeature(features, 'hidePhoneNumber') && features.hidePhoneNumber,
                 Boolean(features.twoStepPin),
                 Boolean(features.appPasscode),
                 features.silenceUnknownCallers,
@@ -1369,37 +1377,70 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       },
                     ] as const
                   ).map((row) => {
-                    const active = features[row.key];
+                    const isPremiumOnly = row.key === 'hidePhoneNumber';
+                    const isUnlocked = !isPremiumOnly || hasPremiumFeature(features, 'hidePhoneNumber');
+                    const active = isUnlocked && Boolean(features[row.key]);
                     return (
                       <div
                         key={row.key}
-                        className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]"
+                        className={`flex items-center justify-between p-3.5 rounded-2xl border transition-colors ${
+                          isPremiumOnly && !isUnlocked
+                            ? 'bg-gradient-to-r from-[#F0F2F5] to-amber-500/5 dark:from-[#202C33] dark:to-amber-500/10 border-amber-500/25'
+                            : 'bg-[#F0F2F5] dark:bg-[#202C33] border-transparent'
+                        }`}
                       >
-                        <div>
-                          <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
-                            {row.title}
+                        <div className="pr-3">
+                          <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF] flex items-center gap-1.5 flex-wrap">
+                            <span>{row.title}</span>
+                            {isPremiumOnly && (
+                              <span
+                                className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold uppercase ${
+                                  isUnlocked
+                                    ? 'bg-[#00A884]/15 text-[#008069] dark:text-[#25D366]'
+                                    : 'bg-amber-400/25 text-amber-700 dark:text-amber-300'
+                                }`}
+                              >
+                                <Crown className="w-2.5 h-2.5" />
+                                <span>{isUnlocked ? 'PRO' : 'Premium'}</span>
+                              </span>
+                            )}
                           </div>
                           <div className="text-xs text-[#667781] dark:text-[#8696A0]">
-                            {row.sub}
+                            {isPremiumOnly && !isUnlocked
+                              ? 'Privacy Pro & above · Upgrade to mask your phone number'
+                              : row.sub}
                           </div>
                         </div>
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            if (isPremiumOnly && !isUnlocked) {
+                              onOpenPremium?.();
+                              return;
+                            }
                             onUpdateFeatures((prev) => ({
                               ...prev,
                               [row.key]: !prev[row.key],
-                            }))
-                          }
-                          className={`w-12 h-7 rounded-full transition-colors p-1 cursor-pointer shrink-0 ${
-                            active ? 'bg-[#00A884]' : 'bg-[#8696A0]/40'
+                            }));
+                          }}
+                          className={`w-12 h-7 rounded-full transition-colors p-1 cursor-pointer shrink-0 flex items-center ${
+                            isPremiumOnly && !isUnlocked
+                              ? 'bg-amber-500/25 justify-center'
+                              : active
+                                ? 'bg-[#00A884]'
+                                : 'bg-[#8696A0]/40'
                           }`}
+                          aria-label={isPremiumOnly && !isUnlocked ? 'Upgrade to unlock Hide Phone Number' : `Toggle ${row.title}`}
                         >
-                          <div
-                            className={`w-5 h-5 rounded-full bg-white transition-transform ${
-                              active ? 'translate-x-5' : 'translate-x-0'
-                            }`}
-                          />
+                          {isPremiumOnly && !isUnlocked ? (
+                            <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300" />
+                          ) : (
+                            <div
+                              className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                                active ? 'translate-x-5' : 'translate-x-0'
+                              }`}
+                            />
+                          )}
                         </button>
                       </div>
                     );
@@ -1663,21 +1704,68 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
               </div>
 
-              <div className="flex items-center justify-between pt-3 border-t border-black/5 dark:border-white/10">
-                <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
-                  Font size
-                </span>
-                <select
-                  value={account.fontSize}
-                  onChange={(e) =>
-                    onUpdateAccount({ fontSize: e.target.value as FontSizeOption })
-                  }
-                  className="text-xs font-medium bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
-                >
-                  <option value="small">Small</option>
-                  <option value="medium">Medium</option>
-                  <option value="large">Large</option>
-                </select>
+              <div className="pt-3 border-t border-black/5 dark:border-white/10 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                      App Font Style
+                    </div>
+                    <div className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+                      Choose a font family for chats & the whole app
+                    </div>
+                  </div>
+                  <select
+                    value={account.fontSize}
+                    onChange={(e) =>
+                      onUpdateAccount({ fontSize: e.target.value as FontSizeOption })
+                    }
+                    className="text-[11px] font-medium bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] rounded-lg px-2 py-1 border border-black/10 dark:border-white/10"
+                    aria-label="Text scale"
+                  >
+                    <option value="small">Compact</option>
+                    <option value="medium">Normal</option>
+                    <option value="large">Roomy</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {FONT_STYLE_OPTIONS.map((opt) => {
+                    const selected = fontFamily === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          onChangeFontFamily?.(opt.id);
+                          flashSaved(`Font changed to ${opt.name}`);
+                        }}
+                        className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
+                          selected
+                            ? 'border-[#00A884] bg-[#00A884]/12 shadow-sm'
+                            : 'border-black/10 dark:border-white/10 bg-white dark:bg-[#2A3942] hover:border-[#00A884]/50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span
+                            className="text-base font-bold text-[#111B21] dark:text-[#E9EDEF] leading-none"
+                            style={{ fontFamily: opt.css }}
+                          >
+                            Aa
+                          </span>
+                          {selected && <Check className="w-3.5 h-3.5 text-[#00A884] shrink-0" />}
+                        </div>
+                        <div
+                          className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate mt-1"
+                          style={{ fontFamily: opt.css }}
+                        >
+                          {opt.name}
+                        </div>
+                        <div className="text-[10px] text-[#667781] dark:text-[#8696A0] truncate">
+                          {opt.vibe}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {onExportAllChats && (

@@ -1024,5 +1024,166 @@ service cloud.firestore {
 
       allow delete: if false;
     }
+
+    // --- Premium Redeem Codes & Entitlements Validators ---
+    function isValidRedeemCode(data) {
+      return data.keys().hasAll([
+        'codeHash', 'maskedCode', 'planId', 'durationDays', 'status',
+        'createdByUid', 'createdAtMs', 'redeemedByUid', 'redeemedByEmail',
+        'redeemedAtMs', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'codeHash', 'maskedCode', 'planId', 'durationDays', 'status',
+        'createdByUid', 'createdAtMs', 'expiresAtMs', 'redeemedByUid', 'redeemedByEmail',
+        'redeemedAtMs', 'createdAt', 'updatedAt'
+      ])
+      && data.codeHash is string && data.codeHash.matches('^[a-f0-9]{64}$')
+      && isStringBounded(data.maskedCode, 4, 30)
+      && data.planId in ['starter', 'privacy', 'guard', 'max', 'monthly', 'quarterly', 'yearly']
+      && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 3650
+      && data.status in ['active', 'redeemed', 'revoked']
+      && isValidId(data.createdByUid)
+      && data.createdAtMs is number && data.createdAtMs >= 0
+      && (!('expiresAtMs' in data) || (data.expiresAtMs is number && data.expiresAtMs >= 0))
+      && data.redeemedByUid is string && (data.redeemedByUid == '' || isValidId(data.redeemedByUid))
+      && isStringBounded(data.redeemedByEmail, 0, 200)
+      && data.redeemedAtMs is number && data.redeemedAtMs >= 0
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPremiumEntitlement(data) {
+      return data.keys().hasAll([
+        'uid', 'email', 'planId', 'provider', 'paymentId', 'redeemCodeHash',
+        'amountInr', 'activatedAtMs', 'expiresAtMs', 'revoked', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'uid', 'email', 'planId', 'provider', 'paymentId', 'redeemCodeHash',
+        'amountInr', 'activatedAtMs', 'expiresAtMs', 'revoked', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && isStringBounded(data.email, 0, 200)
+      && data.planId in ['starter', 'privacy', 'guard', 'max', 'monthly', 'quarterly', 'yearly']
+      && data.provider in ['redeem', 'admin', 'gpay', 'phonepe', 'card']
+      && isStringBounded(data.paymentId, 1, 128)
+      && data.redeemCodeHash is string && (data.redeemCodeHash == '' || data.redeemCodeHash.matches('^[a-f0-9]{64}$'))
+      && data.amountInr is number && data.amountInr >= 0 && data.amountInr <= 100000
+      && data.activatedAtMs is number && data.activatedAtMs >= 0
+      && data.expiresAtMs is number && data.expiresAtMs >= 0
+      && data.revoked is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isAtomicRedeemEntitlement(data) {
+      return data.provider == 'redeem'
+        && data.revoked == false
+        && data.amountInr == 0
+        && data.redeemCodeHash.matches('^[a-f0-9]{64}$')
+        && exists(/databases/$(database)/documents/redeemCodes/$(data.redeemCodeHash))
+        && get(/databases/$(database)/documents/redeemCodes/$(data.redeemCodeHash)).data.status == 'active'
+        && getAfter(/databases/$(database)/documents/redeemCodes/$(data.redeemCodeHash)).data.status == 'redeemed'
+        && getAfter(/databases/$(database)/documents/redeemCodes/$(data.redeemCodeHash)).data.redeemedByUid == request.auth.uid
+        && data.planId == getAfter(/databases/$(database)/documents/redeemCodes/$(data.redeemCodeHash)).data.planId;
+    }
+
+    // 11. Redeem Codes (SHA-256 hash doc IDs; 15-minute expiry enforced via server request.time)
+    match /redeemCodes/{codeHash} {
+      allow get: if isValidId(codeHash) && isVerifiedUser();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(codeHash)
+        && isAdmin()
+        && isValidRedeemCode(incoming())
+        && incoming().codeHash == codeHash
+        && incoming().createdByUid == request.auth.uid
+        && incoming().status == 'active'
+        && ('expiresAtMs' in incoming())
+        && incoming().expiresAtMs > request.time.toMillis()
+        && incoming().expiresAtMs <= request.time.toMillis() + 960000
+        && incoming().redeemedByUid == ''
+        && incoming().redeemedByEmail == ''
+        && incoming().redeemedAtMs == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(codeHash)
+        && isVerifiedUser()
+        && isValidRedeemCode(incoming())
+        && incoming().codeHash == existing().codeHash
+        && incoming().maskedCode == existing().maskedCode
+        && incoming().planId == existing().planId
+        && incoming().durationDays == existing().durationDays
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAtMs == existing().createdAtMs
+        && (
+          (!('expiresAtMs' in existing()) && !('expiresAtMs' in incoming()))
+          || (('expiresAtMs' in existing()) && ('expiresAtMs' in incoming()) && incoming().expiresAtMs == existing().expiresAtMs)
+        )
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin()
+            && existing().status == 'active'
+            && incoming().status == 'revoked'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          ||
+          (existing().status == 'active'
+            && incoming().status == 'redeemed'
+            && incoming().redeemedByUid == request.auth.uid
+            && incoming().redeemedAtMs >= 1000000000000
+            && request.time.toMillis() <= existing().createdAt.toMillis() + 900000
+            && (!('expiresAtMs' in existing()) || request.time.toMillis() <= existing().expiresAtMs)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'redeemedByUid', 'redeemedByEmail', 'redeemedAtMs', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if false;
+    }
+
+    // 12. Premium Entitlements (Owner read, Admin manage, Atomic user redeem proof)
+    match /premiumEntitlements/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isValidPremiumEntitlement(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (isOwner(userId)
+              && isAtomicRedeemEntitlement(incoming())
+              && incoming().expiresAtMs > request.time.toMillis()
+              && incoming().expiresAtMs <= request.time.toMillis()
+                + (getAfter(/databases/$(database)/documents/redeemCodes/$(incoming().redeemCodeHash)).data.durationDays * 86400000)
+                + 600000)
+        );
+
+      allow update: if isValidId(userId)
+        && isValidPremiumEntitlement(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (isOwner(userId)
+              && isAtomicRedeemEntitlement(incoming())
+              && incoming().expiresAtMs > request.time.toMillis()
+              && (
+                (existing().revoked == false && existing().expiresAtMs > request.time.toMillis()
+                  && incoming().expiresAtMs <= existing().expiresAtMs
+                    + (getAfter(/databases/$(database)/documents/redeemCodes/$(incoming().redeemCodeHash)).data.durationDays * 86400000)
+                    + 600000)
+                ||
+                ((existing().revoked == true || existing().expiresAtMs <= request.time.toMillis())
+                  && incoming().expiresAtMs <= request.time.toMillis()
+                    + (getAfter(/databases/$(database)/documents/redeemCodes/$(incoming().redeemCodeHash)).data.durationDays * 86400000)
+                    + 600000)
+              ))
+        );
+
+      allow delete: if false;
+    }
   }
 }

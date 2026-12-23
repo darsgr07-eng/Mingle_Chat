@@ -18,6 +18,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Sparkles,
   Star,
   Timer,
   Trash2,
@@ -52,6 +53,9 @@ interface ChatListPaneProps {
   onOpenLinkedDevices: () => void;
   onOpenPermissions?: () => void;
   onOpenPremium?: () => void;
+  onOpenAiToolkit?: () => void;
+  onOpenGlobalDiscovery?: () => void;
+  onOpenSuperSuite?: () => void;
   isPremium?: boolean;
   onQuickCameraStatus: () => void;
   onTogglePin: (chat: ChatThread) => void;
@@ -81,6 +85,9 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
   onOpenLinkedDevices,
   onOpenPermissions,
   onOpenPremium,
+  onOpenAiToolkit,
+  onOpenGlobalDiscovery,
+  onOpenSuperSuite,
   isPremium = false,
   onQuickCameraStatus,
   onTogglePin,
@@ -479,9 +486,14 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
             <h1 className="text-lg font-semibold">Archived</h1>
           </div>
         ) : (
-          <h1 className="text-xl font-bold tracking-tight text-white md:text-[#008069] md:dark:text-[#E9EDEF] truncate">
-            MingleWaveChat
-          </h1>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-7 h-7 rounded-xl bg-gradient-to-tr from-[#008069] via-[#00A884] to-[#25D366] text-white hidden md:flex items-center justify-center shadow-sm shrink-0">
+              <Sparkles className="w-3.5 h-3.5" />
+            </span>
+            <h1 className="text-xl font-bold tracking-tight text-white md:text-[#0B141A] md:dark:text-[#F2F5F7] truncate">
+              MingleWaveChat
+            </h1>
+          </div>
         )}
 
         {!hasSelection && (
@@ -607,6 +619,45 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                     <ShieldCheck className="w-4 h-4 text-[#00A884]" />
                     <span>Permissions & APK</span>
                   </button>
+                  {onOpenGlobalDiscovery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenGlobalDiscovery();
+                      }}
+                      className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer"
+                    >
+                      <Search className="w-4 h-4 text-[#00A884]" />
+                      <span>Global Search & Discover</span>
+                    </button>
+                  )}
+                  {onOpenAiToolkit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenAiToolkit();
+                      }}
+                      className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer"
+                    >
+                      <Sparkles className="w-4 h-4 text-[#00A884]" />
+                      <span>AI Smart Toolkit</span>
+                    </button>
+                  )}
+                  {onOpenSuperSuite && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenSuperSuite();
+                      }}
+                      className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer"
+                    >
+                      <Star className="w-4 h-4 text-amber-500" />
+                      <span>Business, Pay & Suite</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {

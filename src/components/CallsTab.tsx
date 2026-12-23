@@ -188,7 +188,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
 
   const handleTranscribeSavedRec = async (rec: CallRecordingItem) => {
     if (!rec.audioDataUrl) {
-      setRecNotice('Is recording ka audio browser cache se bada hai — download audio use karein.');
+      setRecNotice('This recording audio exceeds browser cache limit — please download the audio.');
       return;
     }
     setBusyRecId(rec.id);
@@ -223,7 +223,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
       return;
     }
     if (!rec.transcript) {
-      setRecNotice('Pehle "Transcribe" dabakar recording ko text mein badlein.');
+      setRecNotice('Please tap "Transcribe" first to convert the recording into text.');
       return;
     }
     setBusyRecId(rec.id);
@@ -331,7 +331,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                       {MINGLE_ASSISTANT_NAME}
                     </div>
                     <div className="text-xs text-[#667781] dark:text-[#8696A0]">
-                      AI call karega & live baat karega
+                      AI will call you & talk live
                     </div>
                   </div>
                 </div>

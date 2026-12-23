@@ -120,6 +120,7 @@ export type PremiumFeatureKey =
   | 'noAds'
   | 'premiumBadge'
   | 'whoViewedProfile'
+  | 'hidePhoneNumber'
   | 'ghostCall'
   | 'incognitoMode'
   | 'advancedSpamBlock'
@@ -173,8 +174,9 @@ export interface AdminRedeemCodeSummary {
   id: string;
   maskedCode: string;
   planId: PremiumPlanId;
-  status: 'active' | 'redeemed' | 'revoked';
+  status: 'active' | 'redeemed' | 'revoked' | 'expired';
   createdAtMs: number;
+  expiresAtMs?: number;
   redeemedByEmail?: string;
   redeemedAtMs?: number;
 }
@@ -224,6 +226,7 @@ export const STARTER_FEATURES: PremiumFeatureKey[] = [
 
 export const PRIVACY_FEATURES: PremiumFeatureKey[] = [
   ...STARTER_FEATURES,
+  'hidePhoneNumber',
   'ghostCall',
   'incognitoMode',
 ];
@@ -268,7 +271,12 @@ export const DEFAULT_PREMIUM_PLANS: PremiumPlanSpec[] = [
     badge: 'Popular',
     tierRank: 2,
     features: PRIVACY_FEATURES,
-    highlights: ['All Basic Shield perks', 'Ghost Call (Anonymous)', 'Incognito Mode'],
+    highlights: [
+      'All Basic Shield perks',
+      'Hide Phone Number',
+      'Ghost Call (Anonymous)',
+      'Incognito Mode',
+    ],
   },
   {
     id: 'guard',
@@ -727,8 +735,8 @@ export const BUILTIN_STICKERS: { id: string; emoji: string; label: string; bg: s
   { id: 'st_lol', emoji: '😂', label: 'HAHA!', bg: '#F59E0B' },
   { id: 'st_fire', emoji: '🔥', label: 'Super!', bg: '#EA580C' },
   { id: 'st_ok', emoji: '👌', label: 'Done!', bg: '#0284C7' },
-  { id: 'st_thx', emoji: '🙏', label: 'Shukriya', bg: '#7C3AED' },
-  { id: 'st_salam', emoji: '🌙', label: 'Salam', bg: '#0F766E' },
+  { id: 'st_thx', emoji: '🙏', label: 'Thanks', bg: '#7C3AED' },
+  { id: 'st_salam', emoji: '🌙', label: 'Hello!', bg: '#0F766E' },
   { id: 'st_cool', emoji: '😎', label: 'Boss!', bg: '#1E293B' },
 ];
 

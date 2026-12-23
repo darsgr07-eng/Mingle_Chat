@@ -354,7 +354,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
       greetedRef.current = true;
       setSpeaking(true);
       speakAssistantText(
-        `Hi ${userName.split(' ')[0] || 'there'}! Main MingleWaveChat AI Assistant hoon. Boliye, main aapki kya madad kar sakta hoon?`,
+        `Hi ${userName.split(' ')[0] || 'there'}! I am MingleWaveChat AI Assistant. How can I help you today?`,
         () => setSpeaking(false),
         preferredLanguage,
         assistantVoice
@@ -810,11 +810,11 @@ export const CallScreen: React.FC<CallScreenProps> = ({
         await attachVideoTrackToPeer(newVidTrack, streamRef.current);
       }
       sendDataChannelEvent({ kind: 'video-state', active: true });
-      showNotice('Video camera ON! Peer ko aapki video dikh rahi hai.');
+      showNotice('Video camera ON! The peer can now see your video.');
     } catch {
       setCameraOn(false);
       setCameraAvailable(false);
-      showNotice('Camera permission blocked ya camera unavailable hai.');
+      showNotice('Camera permission blocked or camera is unavailable.');
     }
   };
 
@@ -880,7 +880,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
 
     if (!navigator.mediaDevices?.getDisplayMedia) {
       showNotice(
-        'Screen sharing is browser/device mein supported nahi hai (app ko Chrome/Edge browser tab mein kholkar try karein).'
+        'Screen sharing is not supported in this browser/device (try opening the app in a Chrome/Edge tab).'
       );
       return;
     }
@@ -909,15 +909,15 @@ export const CallScreen: React.FC<CallScreenProps> = ({
         void stopScreenShareAndRestore();
         showNotice('Screen sharing stopped.');
       };
-      showNotice('Screen share LIVE! Dusre user ko aapki screen dikh rahi hai.');
+      showNotice('Screen share LIVE! The other user can now see your screen.');
     } catch (err) {
       const name = (err as { name?: string })?.name || '';
       if (name === 'NotAllowedError') {
         showNotice(
-          'Screen share permission deny hui ya iframe mein blocked hai. App ko new browser tab mein kholkar allow karein.'
+          'Screen share permission was denied or blocked in iframe. Open the app in a new browser tab and allow it.'
         );
       } else {
-        showNotice('Screen sharing start nahi ho saki. Dobara try karein.');
+        showNotice('Could not start screen sharing. Please try again.');
       }
     }
   };

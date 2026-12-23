@@ -349,6 +349,54 @@
         "title", "description", "deviceInfo", "screenshotUrl", "status",
         "createdAtMs", "createdAt", "updatedAt"
       ]
+    },
+    "RedeemCode": {
+      "title": "RedeemCode",
+      "description": "Single-use SHA-256 hashed Premium redeem code managed by the app owner and atomically redeemed by verified users.",
+      "type": "object",
+      "properties": {
+        "codeHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "maskedCode": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "planId": { "type": "string", "enum": ["starter", "privacy", "guard", "max", "monthly", "quarterly", "yearly"] },
+        "durationDays": { "type": "number", "minimum": 1, "maximum": 3650 },
+        "status": { "type": "string", "enum": ["active", "redeemed", "revoked"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAtMs": { "type": "number" },
+        "expiresAtMs": { "type": "number", "description": "Expiration epoch in ms (15 minutes after creation)." },
+        "redeemedByUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "redeemedByEmail": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "redeemedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "codeHash", "maskedCode", "planId", "durationDays", "status",
+        "createdByUid", "createdAtMs", "redeemedByUid", "redeemedByEmail",
+        "redeemedAtMs", "createdAt", "updatedAt"
+      ]
+    },
+    "PremiumEntitlement": {
+      "title": "PremiumEntitlement",
+      "description": "Persistent cross-device Premium entitlement synced for verified users via atomic redeem code proof or owner grant.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "planId": { "type": "string", "enum": ["starter", "privacy", "guard", "max", "monthly", "quarterly", "yearly"] },
+        "provider": { "type": "string", "enum": ["redeem", "admin", "gpay", "phonepe", "card"] },
+        "paymentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "redeemCodeHash": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "amountInr": { "type": "number", "minimum": 0, "maximum": 100000 },
+        "activatedAtMs": { "type": "number" },
+        "expiresAtMs": { "type": "number" },
+        "revoked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "email", "planId", "provider", "paymentId", "redeemCodeHash",
+        "amountInr", "activatedAtMs", "expiresAtMs", "revoked", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -407,6 +455,14 @@
     "/bugReports/{reportId}": {
       "schema": { "$ref": "#/entities/BugReport" },
       "description": "Bug reports submitted by users from Settings."
+    },
+    "/redeemCodes/{codeHash}": {
+      "schema": { "$ref": "#/entities/RedeemCode" },
+      "description": "SHA-256 hashed single-use redeem codes (exact-key get only for users, list for owner admin)."
+    },
+    "/premiumEntitlements/{userId}": {
+      "schema": { "$ref": "#/entities/PremiumEntitlement" },
+      "description": "User Premium entitlements protected by atomic redeem code burn or owner admin authorization."
     }
   }
 }

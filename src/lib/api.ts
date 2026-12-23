@@ -13,10 +13,10 @@ function isTransientNetworkError(err: unknown): boolean {
 
 export function formatApiHttpError(status: number, fallbackMessage?: string): string {
   if (status === 405) {
-    return 'AI backend is static build (GitHub Pages) par nahi chalta (HTTP 405). Is app ke server wale build mein full AI direct yahin chalta hai — chats, groups, communities, calls, status aur basic helper yahan bina kisi link ke kaam karte hain.';
+    return 'AI backend does not run on static builds like GitHub Pages (HTTP 405). Full AI runs on the server build — chats, groups, communities, calls, status, and basic helper work here without any extra link.';
   }
   if (status === 404 && fallbackMessage && /<!doctype|<html/i.test(fallbackMessage)) {
-    return 'AI backend endpoint is build par nahi mila (404). Full AI sirf server wale build mein yahin chalta hai.';
+    return 'AI backend endpoint was not found on this build (404). Full AI is available on the server build.';
   }
   const cleanFallback = (fallbackMessage || '').trim();
   if (cleanFallback && !/<!doctype|<html/i.test(cleanFallback)) {
@@ -151,32 +151,32 @@ export function getLocalAssistantReply(
   }
 
   if (/\b(time|samay|waqt|kitne baje)\b/.test(q)) {
-    return `Abhi ka time: ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+    return `Current time: ${new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
   }
   if (/\b(date|aaj|tareekh|today|day)\b/.test(q)) {
-    return `Aaj ki date: ${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`;
+    return `Today's date: ${new Date().toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`;
   }
 
   if (/^(hi|hii+|hello|hey|salaam|salam|assalam|namaste|bolo|kya hal|kaise ho)\b/.test(q)) {
     const namePart = userName ? ` ${userName}` : '';
-    return `Salam${namePart}! Built-in helper ready hai. Yahan aap date/time, math, percentage (18% of 1200), unit convert (10 km to miles), password banao, coin toss, dice roll aur app guide pooch sakte hain.`;
+    return `Hello${namePart}! Built-in helper is ready. You can ask for date/time, math, percentages (18% of 1200), unit conversion (10 km to miles), password generation, coin toss, dice roll, and app guides.`;
   }
 
   if (/\b(group|community|communities|admin|settings|lock|archive|delete|status|call|export|draft)\b/.test(q)) {
     if (q.includes('export')) {
-      return 'Chat kholkar upar 3-dot menu dabayein aur "Export chat (.txt)" select karein — puri chat file save ho jayegi.';
+      return 'Open the chat, tap the top 3-dot menu, and select "Export chat (.txt)" to save the full chat history.';
     }
     if (q.includes('lock') || q.includes('archive') || q.includes('delete')) {
-      return 'Chat list mein kisi bhi chat ko long-press karein, phir multiple chats select karke ek saath Cancel, Delete, Archive/Unarchive ya Lock/Unlock (4-digit PIN ke saath) kar sakte hain.';
+      return 'Long-press any chat in the chat list to select multiple chats, then Cancel, Delete, Archive/Unarchive, or Lock/Unlock (with a 4-digit PIN).';
     }
     if (q.includes('group') || q.includes('community') || q.includes('admin')) {
-      return 'Group/Community kholkar upar naam par click karein: wahan se admin profile photo, naam, "Who can send messages" (Everyone/Only admins), members long-press multi-select (Admin/Dismiss/Remove), aur Delete options milenge.';
+      return 'Open the Group/Community and tap its name at the top for profile photo, title, "Who can send messages" (Everyone/Only admins), member multi-select (Admin/Dismiss/Remove), and Delete options.';
     }
     if (q.includes('status')) {
-      return 'Updates tab mein jakar aap photo/video/text status laga sakte hain. Sirf aapke contacts hi status dekh sakte hain, aur status pe like/reply bhi kar sakte hain.';
+      return 'Go to the Updates tab to post a photo, video, or text status. Only your contacts can view it, and they can like or reply to it.';
     }
     if (q.includes('call')) {
-      return 'Kisi bhi chat ya group mein upar phone/video icon se direct voice ya video call shuru karein. Contact profile mein phone number par Call (tel:) aur Copy option bhi hai.';
+      return 'Start a voice or video call from the top phone/video icons in any chat or group. You can also Call (tel:) or Copy phone numbers from a contact profile.';
     }
   }
 

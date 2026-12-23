@@ -435,23 +435,56 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const displayError = localError || error;
 
   return (
-    <div className="min-h-[100dvh] bg-[#F0F2F5] dark:bg-[#111B21] flex flex-col items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-3xl shadow-sm border border-black/5 dark:border-white/10 overflow-hidden">
-        <div className="bg-[#008069] dark:bg-[#202C33] px-6 pt-6 pb-5 text-center border-b border-black/5 dark:border-white/10">
-          <div className="w-14 h-14 rounded-2xl bg-[#25D366] text-white flex items-center justify-center mx-auto mb-3 shadow-md">
-            <MessageCircle className="w-8 h-8 fill-white/20" />
+    <div className="min-h-[100dvh] relative overflow-y-auto bg-[#071117] dark:bg-[#060D12] flex flex-col items-center justify-center p-4 sm:p-6">
+      {/* Atmospheric ambient lighting */}
+      <div
+        className="pointer-events-none fixed inset-0 overflow-hidden"
+        aria-hidden="true"
+      >
+        <div className="absolute -top-28 -left-24 w-80 h-80 rounded-full bg-[#00A884]/25 blur-[110px]" />
+        <div className="absolute -bottom-32 -right-20 w-96 h-96 rounded-full bg-teal-500/20 blur-[130px]" />
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[540px] h-[540px] rounded-full bg-emerald-900/15 blur-[140px]" />
+      </div>
+
+      <div className="relative z-10 w-full max-w-[440px] bg-white/95 dark:bg-[#111D24]/92 backdrop-blur-xl rounded-[28px] shadow-[0_24px_80px_rgba(0,0,0,0.45)] border border-white/20 dark:border-white/10 overflow-hidden">
+        {/* Top Accent Strip */}
+        <div className="h-1 w-full bg-gradient-to-r from-[#25D366] via-[#00A884] to-cyan-400" />
+
+        {/* Modern Brand Header */}
+        <div className="relative px-6 pt-7 pb-5 text-center bg-gradient-to-b from-[#00A884]/12 via-transparent to-transparent">
+          <div className="relative w-16 h-16 mx-auto mb-3.5">
+            <div className="absolute inset-0 rounded-2xl bg-gradient-to-tr from-[#00A884] to-[#25D366] blur-md opacity-55" />
+            <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-tr from-[#008069] via-[#00A884] to-[#25D366] text-white flex items-center justify-center shadow-lg border border-white/25">
+              <MessageCircle className="w-8 h-8 fill-white/20" />
+            </div>
           </div>
-          <h1 className="text-xl font-bold text-white tracking-tight">
-            Welcome to MingleWaveChat
+          <h1 className="text-[22px] font-bold text-[#111B21] dark:text-white tracking-tight">
+            MingleWaveChat
           </h1>
-          <p className="text-xs text-white/85 mt-1">
-            Voice, video calls & smart AI in Kashmiri, Urdu, Hindi & English.
+          <p className="text-xs text-[#54656F] dark:text-[#9FB0BA] mt-1 leading-relaxed">
+            Private messaging, HD voice & video calls, and smart AI in Kashmiri, Urdu, Hindi & English.
           </p>
+          <div className="mt-3 flex items-center justify-center gap-3 text-[10.5px] font-semibold text-[#008069] dark:text-[#25D366]">
+            <span className="inline-flex items-center gap-1">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              Encrypted
+            </span>
+            <span className="opacity-35">•</span>
+            <span className="inline-flex items-center gap-1">
+              <Sparkles className="w-3.5 h-3.5" />
+              AI Built-In
+            </span>
+            <span className="opacity-35">•</span>
+            <span className="inline-flex items-center gap-1">
+              <QrCode className="w-3.5 h-3.5" />
+              QR Sign-In
+            </span>
+          </div>
         </div>
 
-        <div className="p-5 sm:p-6 space-y-4">
+        <div className="px-5 sm:px-6 pb-6 space-y-4">
           {pendingQrLogin && (
-            <div className="p-3.5 rounded-2xl bg-[#00A884]/10 border border-[#00A884]/30 text-xs text-[#008069] dark:text-[#00A884] space-y-1">
+            <div className="p-3.5 rounded-2xl bg-[#00A884]/12 border border-[#00A884]/35 text-xs text-[#008069] dark:text-[#25D366] space-y-1">
               <div className="font-semibold">
                 QR Code scanned for {pendingQrLogin.displayName}
               </div>
@@ -461,36 +494,36 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
           )}
 
-          {/* Email Login / Create Email Mode Tabs */}
-          <div className="grid grid-cols-2 p-1 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] gap-1">
+          {/* Segmented Mode Tabs */}
+          <div className="grid grid-cols-2 p-1 rounded-2xl bg-[#E9EDF0] dark:bg-[#0B141A] border border-black/5 dark:border-white/5 gap-1">
             <button
               type="button"
               onClick={() => switchMode('signin')}
               disabled={isBusy}
-              className={`py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 authMode === 'signin'
-                  ? 'bg-white dark:bg-[#202C33] text-[#008069] dark:text-[#25D366] shadow-xs'
-                  : 'text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white'
+                  ? 'bg-white dark:bg-[#1E2B33] text-[#008069] dark:text-[#25D366] shadow-sm'
+                  : 'text-[#54656F] dark:text-[#8FA1AB] hover:text-[#111B21] dark:hover:text-white'
               }`}
             >
-              Login with Email
+              Sign In
             </button>
             <button
               type="button"
               onClick={() => switchMode('signup')}
               disabled={isBusy}
-              className={`py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 authMode === 'signup'
-                  ? 'bg-white dark:bg-[#202C33] text-[#008069] dark:text-[#25D366] shadow-xs'
-                  : 'text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white'
+                  ? 'bg-white dark:bg-[#1E2B33] text-[#008069] dark:text-[#25D366] shadow-sm'
+                  : 'text-[#54656F] dark:text-[#8FA1AB] hover:text-[#111B21] dark:hover:text-white'
               }`}
             >
-              Create Email
+              Create Account
             </button>
           </div>
 
           {displayError && (
-            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400 leading-relaxed">
+            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-xs text-red-600 dark:text-red-400 leading-relaxed">
               {displayError}
             </div>
           )}
@@ -511,11 +544,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             >
               {authMode === 'signup' && (
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#54656F] dark:text-[#AEBAC1] mb-1">
+                  <label className="block text-[11px] font-semibold text-[#54656F] dark:text-[#9FB0BA] mb-1.5">
                     Full Name
                   </label>
-                  <div className="flex items-center gap-2 bg-[#F0F2F5] dark:bg-[#2A3942] rounded-xl px-3 py-2.5 focus-within:ring-2 focus-within:ring-[#00A884]">
-                    <User className="w-4 h-4 text-[#667781] shrink-0" />
+                  <div className="flex items-center gap-2.5 bg-[#F2F4F6] dark:bg-[#1B2830] border border-black/5 dark:border-white/5 rounded-2xl px-3.5 py-2.5 focus-within:border-[#00A884] focus-within:ring-2 focus-within:ring-[#00A884]/25">
+                    <User className="w-4 h-4 text-[#00A884] shrink-0" />
                     <input
                       type="text"
                       maxLength={80}
@@ -525,18 +558,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         setFullName(e.target.value);
                       }}
                       placeholder="Enter your name"
-                      className="w-full bg-transparent text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none"
+                      className="w-full bg-transparent text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#7B8E99] focus:outline-none"
                     />
                   </div>
                 </div>
               )}
 
               <div>
-                <label className="block text-[11px] font-semibold text-[#54656F] dark:text-[#AEBAC1] mb-1">
+                <label className="block text-[11px] font-semibold text-[#54656F] dark:text-[#9FB0BA] mb-1.5">
                   Email Address
                 </label>
-                <div className="flex items-center gap-2 bg-[#F0F2F5] dark:bg-[#2A3942] rounded-xl px-3 py-2.5 focus-within:ring-2 focus-within:ring-[#00A884]">
-                  <Mail className="w-4 h-4 text-[#667781] shrink-0" />
+                <div className="flex items-center gap-2.5 bg-[#F2F4F6] dark:bg-[#1B2830] border border-black/5 dark:border-white/5 rounded-2xl px-3.5 py-2.5 focus-within:border-[#00A884] focus-within:ring-2 focus-within:ring-[#00A884]/25">
+                  <Mail className="w-4 h-4 text-[#00A884] shrink-0" />
                   <input
                     type="email"
                     autoComplete="email"
@@ -546,14 +579,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       setEmail(e.target.value);
                     }}
                     placeholder="you@example.com"
-                    className="w-full bg-transparent text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none"
+                    className="w-full bg-transparent text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#7B8E99] focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-[11px] font-semibold text-[#54656F] dark:text-[#AEBAC1]">
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-[11px] font-semibold text-[#54656F] dark:text-[#9FB0BA]">
                     Password
                   </label>
                   {authMode === 'signin' && (
@@ -561,14 +594,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       type="button"
                       onClick={handleResetPasswordClick}
                       disabled={isBusy}
-                      className="text-[11px] font-semibold text-[#008069] dark:text-[#00A884] hover:underline cursor-pointer"
+                      className="text-[11px] font-semibold text-[#008069] dark:text-[#25D366] hover:underline cursor-pointer"
                     >
                       Forgot password?
                     </button>
                   )}
                 </div>
-                <div className="flex items-center gap-2 bg-[#F0F2F5] dark:bg-[#2A3942] rounded-xl px-3 py-2.5 focus-within:ring-2 focus-within:ring-[#00A884]">
-                  <Lock className="w-4 h-4 text-[#667781] shrink-0" />
+                <div className="flex items-center gap-2.5 bg-[#F2F4F6] dark:bg-[#1B2830] border border-black/5 dark:border-white/5 rounded-2xl px-3.5 py-2.5 focus-within:border-[#00A884] focus-within:ring-2 focus-within:ring-[#00A884]/25">
+                  <Lock className="w-4 h-4 text-[#00A884] shrink-0" />
                   <input
                     type={showPassword ? 'text' : 'password'}
                     autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
@@ -578,7 +611,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       setPassword(e.target.value);
                     }}
                     placeholder="Minimum 6 characters"
-                    className="w-full bg-transparent text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none"
+                    className="w-full bg-transparent text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#7B8E99] focus:outline-none"
                   />
                   <button
                     type="button"
@@ -594,7 +627,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <button
                 type="submit"
                 disabled={isBusy}
-                className="w-full min-h-[46px] py-2.5 px-5 rounded-full bg-[#00A884] hover:bg-[#008F72] active:scale-[0.99] disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
+                className="w-full min-h-[48px] py-2.5 px-5 rounded-2xl bg-gradient-to-r from-[#00A884] via-[#009A7A] to-[#008069] hover:brightness-110 active:scale-[0.99] disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-[0_8px_24px_rgba(0,168,132,0.32)]"
               >
                 {otpBusy ? (
                   <>
@@ -619,7 +652,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   type="button"
                   onClick={handleDirectPasswordLogin}
                   disabled={isBusy}
-                  className="w-full py-1.5 text-center text-xs font-medium text-[#54656F] dark:text-[#AEBAC1] hover:text-[#008069] dark:hover:text-[#00A884] cursor-pointer"
+                  className="w-full py-1.5 text-center text-xs font-semibold text-[#54656F] dark:text-[#9FB0BA] hover:text-[#008069] dark:hover:text-[#25D366] cursor-pointer"
                 >
                   Or sign in directly with password
                 </button>
@@ -737,16 +770,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <div className="h-px flex-1 bg-black/10 dark:bg-white/10" />
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <button
               type="button"
               onClick={() =>
                 pendingQrLogin ? onQrLogin(pendingQrLogin) : onGoogleLogin()
               }
               disabled={isBusy}
-              className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-[#F0F2F5] dark:bg-[#2A3942] hover:bg-[#E4E7EA] dark:hover:bg-[#32434D] disabled:opacity-60 text-[#111B21] dark:text-[#E9EDEF] font-semibold text-sm flex items-center justify-center gap-2.5 transition-all cursor-pointer"
+              className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl bg-[#F2F4F6] dark:bg-[#1B2830] hover:bg-[#E7EBEF] dark:hover:bg-[#23333D] border border-black/5 dark:border-white/8 disabled:opacity-60 text-[#111B21] dark:text-[#E9EDEF] font-semibold text-sm flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-xs"
             >
-              <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center shrink-0">
+              <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center shrink-0 shadow-xs">
                 <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" aria-hidden="true">
                   <path
                     fill="#4285F4"
@@ -773,12 +806,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </span>
             </button>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={onGithubLogin}
                 disabled={isBusy}
-                className="min-h-[42px] py-2 px-3 rounded-full bg-[#24292F] hover:bg-[#1B1F23] disabled:opacity-60 text-white font-semibold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+                className="min-h-[44px] py-2 px-3 rounded-2xl bg-[#1F242B] hover:bg-[#171B20] border border-white/10 disabled:opacity-60 text-white font-semibold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
                 <svg className="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
@@ -790,7 +823,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 type="button"
                 disabled={isBusy}
                 onClick={() => setShowQrScanner(true)}
-                className="min-h-[42px] py-2 px-3 rounded-full bg-[#F0F2F5] dark:bg-[#2A3942] hover:bg-[#E4E7EA] dark:hover:bg-[#32434D] disabled:opacity-60 text-[#111B21] dark:text-[#E9EDEF] font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="min-h-[44px] py-2 px-3 rounded-2xl bg-[#F2F4F6] dark:bg-[#1B2830] hover:bg-[#E7EBEF] dark:hover:bg-[#23333D] border border-black/5 dark:border-white/8 disabled:opacity-60 text-[#111B21] dark:text-[#E9EDEF] font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <QrCode className="w-4 h-4 text-[#00A884]" />
                 <span>QR Login</span>
@@ -798,9 +831,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
           </div>
 
-          <div className="pt-1 flex items-center justify-center gap-2 text-[11px] text-[#667781] dark:text-[#8696A0]">
-            <Sparkles className="w-3.5 h-3.5 text-[#00A884]" />
-            <span>Private & synced across phone and desktop</span>
+          <div className="pt-1 flex items-center justify-center gap-1.5 text-[11px] text-[#667781] dark:text-[#8696A0]">
+            <ShieldCheck className="w-3.5 h-3.5 text-[#00A884]" />
+            <span>Synced securely across phone, web & desktop</span>
           </div>
         </div>
       </div>

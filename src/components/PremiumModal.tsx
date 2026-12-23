@@ -41,6 +41,12 @@ import {
   type PremiumProvider,
   type PremiumStatusSnapshot,
 } from '../lib/features';
+import {
+  adminGrantOrRevokeInFirestore,
+  createRedeemCodesInFirestore,
+  redeemCodeAtomicallyInFirestore,
+  revokeRedeemCodeInFirestore,
+} from '../lib/redeemFirestore';
 
 interface PremiumModalProps {
   features: MingleFeatureState;
@@ -51,6 +57,7 @@ interface PremiumModalProps {
   premiumLoading: boolean;
   onGetIdToken: () => Promise<string>;
   onRefreshPremiumStatus: () => Promise<PremiumStatusSnapshot | null>;
+  userUid: string;
   userName: string;
   userEmail: string;
   userPhone: string;
@@ -68,6 +75,7 @@ const PREMIUM_PERKS: {
   { key: 'noAds', icon: Sparkles, title: 'No Advertisements', desc: '100% ad-free calling, chatting & updates experience' },
   { key: 'premiumBadge', icon: Crown, title: 'Premium Crown Badge', desc: 'Verified crown badge displayed beside your name' },
   { key: 'whoViewedProfile', icon: Eye, title: 'Who Viewed Your Profile', desc: 'See recent viewers from Profile, Chat, Status & Channels' },
+  { key: 'hidePhoneNumber', icon: Lock, title: 'Hide Phone Number', desc: 'Mask your mobile number across profile, chats & calls' },
   { key: 'ghostCall', icon: Ghost, title: 'Ghost Call (Anonymous Calling)', desc: 'Hide your caller ID when placing voice or video calls' },
   { key: 'incognitoMode', icon: EyeOff, title: 'Incognito Mode', desc: 'Hide online status & blue read ticks invisibly' },
   { key: 'advancedSpamBlock', icon: ShieldAlert, title: 'Advanced Spam Blocking', desc: 'Truecaller-style auto-block for spam & scam numbers' },
@@ -116,6 +124,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
   premiumLoading,
   onGetIdToken,
   onRefreshPremiumStatus,
+  userUid,
   userEmail,
   onClose,
 }) => {
@@ -142,10 +151,34 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
   const [adminGenPlan, setAdminGenPlan] = useState<CanonicalPremiumPlanId>('privacy');
   const [adminGenCount, setAdminGenCount] = useState(1);
   const [adminGeneratedCodes, setAdminGeneratedCodes] = useState<
-    { id: string; code: string; planId: PremiumPlanId }[]
+    { id: string; code: string; planId: PremiumPlanId; expiresAtMs?: number }[]
   >([]);
   const [adminGrantTarget, setAdminGrantTarget] = useState('');
   const [adminBusy, setAdminBusy] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    const hasLiveCodes =
+      adminGeneratedCodes.some((c) => c.expiresAtMs && c.expiresAtMs > Date.now()) ||
+      Boolean(
+        premiumStatus?.adminRedeemCodes?.some(
+          (c) => c.status === 'active' && c.expiresAtMs && c.expiresAtMs > Date.now()
+        )
+      );
+    if (!hasLiveCodes) return;
+    const id = window.setInterval(() => setNowTick(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [adminGeneratedCodes, premiumStatus?.adminRedeemCodes]);
+
+  const formatCountdown = (expiresAtMs?: number): string => {
+    if (!expiresAtMs) return '';
+    const diff = expiresAtMs - nowTick;
+    if (diff <= 0) return 'Expired';
+    const totalSec = Math.ceil(diff / 1000);
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} left`;
+  };
 
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -228,14 +261,14 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
     e.preventDefault();
     if (submittingUpi) return;
     if (!utrInput.trim()) {
-      flash('Payment ke baad 12-digit UTR / Reference Number enter karein.', 'err');
+      flash('Enter the 12-digit UTR / Reference Number after payment.', 'err');
       return;
     }
     setSubmittingUpi(true);
     try {
       const token = await onGetIdToken();
       if (!token) {
-        flash('Pehle apna account sign in karein.', 'err');
+        flash('Please sign in to your account first.', 'err');
         return;
       }
       const resp = await apiFetch('/api/premium/submit-upi-proof', {
@@ -258,7 +291,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
       setUtrInput('');
       await onRefreshPremiumStatus();
       flash(
-        'UTR submit ho gaya! Owner bank statement check karke approve karega, tab Premium active ho jayega.',
+        'UTR submitted! Once the owner verifies the bank statement and approves it, Premium will be activated.',
         'ok'
       );
     } catch {
@@ -274,7 +307,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
     try {
       const token = await onGetIdToken();
       if (!token) {
-        flash('Pehle apna account sign in karein.', 'err');
+        flash('Please sign in to your account first.', 'err');
         return;
       }
       const resp = await apiFetch('/api/premium/create-card-checkout', {
@@ -304,37 +337,63 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
   const handleRedeemCode = async (e: React.FormEvent) => {
     e.preventDefault();
     if (redeeming) return;
-    if (!redeemInput.trim()) {
-      flash('Redeem code enter karein (e.g. MWC-XXXX-XXXX-XXXX).', 'err');
+    const rawCode = redeemInput.trim();
+    if (!rawCode) {
+      flash('Enter a redeem code (e.g. MWC-XXXX-XXXX-XXXX).', 'err');
+      return;
+    }
+    if (!userUid) {
+      flash('Please sign in to your account first.', 'err');
       return;
     }
     setRedeeming(true);
     try {
-      const token = await onGetIdToken();
-      if (!token) {
-        flash('Pehle apna account sign in karein.', 'err');
+      // 1) Primary: shared Firestore transaction (works across ALL URLs, devices, Render & GitHub Pages!)
+      const fsResult = await redeemCodeAtomicallyInFirestore(userUid, userEmail, rawCode);
+      if (fsResult.ok) {
+        setRedeemInput('');
+        await onRefreshPremiumStatus();
+        flash(
+          `Redeem Code verified! ${fsResult.planName} (${fsResult.durationDays}d) is now ACTIVE on your account!`,
+          'ok'
+        );
         return;
       }
-      const resp = await apiFetch('/api/premium/redeem-code', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ code: redeemInput.trim() }),
-      });
-      const data = (await resp.json().catch(() => ({}))) as {
-        redeemed?: boolean;
-        planName?: string;
-        error?: string;
-      };
-      if (!resp.ok || !data.redeemed) {
-        flash(data.error || 'Invalid Redeem Code.', 'err');
-        return;
+
+      // 2) Legacy fallback: check server /tmp store ONLY if code wasn't in Firestore
+      if (fsResult.reason === 'not_found') {
+        try {
+          const token = await onGetIdToken();
+          if (token) {
+            const resp = await apiFetch('/api/premium/redeem-code', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({ code: rawCode }),
+            });
+            const data = (await resp.json().catch(() => ({}))) as {
+              redeemed?: boolean;
+              planName?: string;
+              error?: string;
+            };
+            if (resp.ok && data.redeemed) {
+              setRedeemInput('');
+              await onRefreshPremiumStatus();
+              flash(
+                `Redeem Code verified! ${data.planName || 'Premium'} is now ACTIVE on your account!`,
+                'ok'
+              );
+              return;
+            }
+          }
+        } catch {
+          // Ignore server fallback failure on static hosts
+        }
       }
-      setRedeemInput('');
-      await onRefreshPremiumStatus();
-      flash(`Redeem Code verified! ${data.planName || 'Premium'} ab aapke account par ACTIVE hai!`, 'ok');
+
+      flash(fsResult.message || 'Invalid Redeem Code.', 'err');
     } catch {
       flash('Network error while redeeming code.', 'err');
     } finally {
@@ -343,30 +402,26 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
   };
 
   const handleAdminGenerateCodes = async () => {
+    if (!userUid) {
+      flash('Please sign in with the owner account first.', 'err');
+      return;
+    }
     setAdminBusy(true);
     try {
-      const token = await onGetIdToken();
-      const resp = await apiFetch('/api/premium/admin-generate-code', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ planId: adminGenPlan, count: adminGenCount }),
-      });
-      const data = (await resp.json().catch(() => ({}))) as {
-        generated?: { id: string; code: string; planId: PremiumPlanId }[];
-        error?: string;
-      };
-      if (!resp.ok || !data.generated) {
-        flash(data.error || 'Could not generate redeem code.', 'err');
-        return;
-      }
-      setAdminGeneratedCodes(data.generated);
+      const generated = await createRedeemCodesInFirestore(userUid, adminGenPlan, adminGenCount);
+      setAdminGeneratedCodes(generated);
       await onRefreshPremiumStatus();
-      flash(`${data.generated.length} single-use Redeem Code generate ho gaya! Copy karke share karein.`, 'ok');
-    } catch {
-      flash('Failed to generate redeem codes.', 'err');
+      flash(
+        `${generated.length} single-use Redeem Code(s) generated! Valid for 15 minutes across all devices & URLs.`,
+        'ok'
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.toLowerCase().includes('permission')) {
+        flash('Only verified owner (support.nexxora.msd@gmail.com) can generate redeem codes.', 'err');
+      } else {
+        flash(msg || 'Failed to generate redeem codes.', 'err');
+      }
     } finally {
       setAdminBusy(false);
     }
@@ -404,6 +459,13 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
   const handleAdminRevokeCode = async (codeId: string) => {
     setAdminBusy(true);
     try {
+      const isHexHash = /^[a-f0-9]{64}$/.test(codeId);
+      if (isHexHash) {
+        await revokeRedeemCodeInFirestore(codeId);
+        await onRefreshPremiumStatus();
+        flash('Redeem code cancelled.');
+        return;
+      }
       const token = await onGetIdToken();
       const resp = await apiFetch('/api/premium/admin-revoke-code', {
         method: 'POST',
@@ -416,7 +478,11 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
       if (resp.ok) {
         await onRefreshPremiumStatus();
         flash('Redeem code cancelled.');
+      } else {
+        flash('Could not cancel redeem code.', 'err');
       }
+    } catch {
+      flash('Could not cancel redeem code.', 'err');
     } finally {
       setAdminBusy(false);
     }
@@ -425,30 +491,48 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
   const handleAdminGrant = async (action: 'grant' | 'revoke', overrideUid?: string) => {
     setAdminBusy(true);
     try {
-      const token = await onGetIdToken();
       const target = (overrideUid || adminGrantTarget || userEmail).trim();
       const isEmail = target.includes('@');
-      const resp = await apiFetch('/api/premium/admin-grant', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          action,
-          planId: adminGenPlan,
-          targetEmail: isEmail ? target : undefined,
-          targetUid: isEmail ? undefined : target,
-        }),
+      const fsRes = await adminGrantOrRevokeInFirestore({
+        action,
+        planId: adminGenPlan,
+        targetEmail: isEmail ? target : undefined,
+        targetUid: isEmail ? undefined : target,
+        fallbackUid: !adminGrantTarget && !overrideUid ? userUid : undefined,
+        fallbackEmail: !adminGrantTarget && !overrideUid ? userEmail : undefined,
       });
-      const data = (await resp.json().catch(() => ({}))) as { error?: string };
-      if (!resp.ok) {
-        flash(data.error || 'Admin action failed.', 'err');
-        return;
+      if (!fsRes.ok) {
+        // Fallback to server API (e.g. if user is only in Auth and not userLookup)
+        const token = await onGetIdToken();
+        if (token) {
+          const resp = await apiFetch('/api/premium/admin-grant', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              action,
+              planId: adminGenPlan,
+              targetEmail: isEmail ? target : undefined,
+              targetUid: isEmail ? undefined : target,
+            }),
+          });
+          const data = (await resp.json().catch(() => ({}))) as { error?: string };
+          if (!resp.ok) {
+            flash(data.error || fsRes.error || 'Admin action failed.', 'err');
+            return;
+          }
+        } else {
+          flash(fsRes.error || 'Admin action failed.', 'err');
+          return;
+        }
       }
       await onRefreshPremiumStatus();
       setAdminGrantTarget('');
-      flash(action === 'grant' ? 'Premium granted by owner.' : 'Premium revoked.');
+      flash(action === 'grant' ? 'Premium granted by owner (synced across all devices).' : 'Premium revoked.');
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Admin action failed.', 'err');
     } finally {
       setAdminBusy(false);
     }
@@ -704,13 +788,12 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                       <span>UPI ID Setup Pending</span>
                     </div>
                     <p>
-                      Direct GPay / PhonePe chalu karne ke liye owner ko{' '}
-                      <strong>Settings → Secrets</strong> mein{' '}
+                      To enable direct GPay / PhonePe payments, the owner needs to add{' '}
                       <span className="font-mono text-[#111B21] dark:text-[#E9EDEF]">
                         MERCHANT_UPI_ID
                       </span>{' '}
-                      (e.g. yourname@okicici) add karna hoga. Tab tak aap{' '}
-                      <strong>Redeem Code</strong> use kar sakte hain!
+                      (e.g. yourname@okicici) in <strong>Settings → Secrets</strong>. Until then, you can use a{' '}
+                      <strong>Redeem Code</strong>!
                     </p>
                   </div>
                 ) : (
@@ -725,8 +808,8 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                       )}
                       <div className="flex-1 w-full space-y-2 text-center sm:text-left">
                         <div className="text-[11px] text-[#54656F] dark:text-[#AEBAC1]">
-                          Scan QR ya neeche button dabakar{' '}
-                          <strong>₹{selectedPlan.amountInr}</strong> pay karein:
+                          Scan the QR or tap the button below to pay{' '}
+                          <strong>₹{selectedPlan.amountInr}</strong>:
                         </div>
                         <div className="flex items-center justify-center sm:justify-start gap-1.5">
                           <code className="px-2 py-1 rounded-lg bg-[#F0F2F5] dark:bg-[#202C33] text-[11px] font-bold text-[#111B21] dark:text-[#E9EDEF] break-all">
@@ -761,7 +844,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
 
                     <form onSubmit={handleSubmitUpiProof} className="space-y-2">
                       <label className="block text-[11px] font-semibold text-[#111B21] dark:text-[#E9EDEF]">
-                        Payment ke baad 12-digit UTR / Ref Number enter karein:
+                        Enter your 12-digit UTR / Ref Number after payment:
                       </label>
                       <div className="flex gap-2">
                         <input
@@ -842,8 +925,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                       <span>Card Gateway Setup Pending</span>
                     </div>
                     <p>
-                      Secure Visa / Mastercard / RuPay card checkout chalu karne ke liye owner ko{' '}
-                      <strong>Settings → Secrets</strong> mein{' '}
+                      To enable secure Visa / Mastercard / RuPay card checkout, the owner needs to add{' '}
                       <span className="font-mono text-[#111B21] dark:text-[#E9EDEF]">
                         STRIPE_SECRET_KEY
                       </span>{' '}
@@ -851,14 +933,12 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                       <span className="font-mono text-[#111B21] dark:text-[#E9EDEF]">
                         STRIPE_WEBHOOK_SECRET
                       </span>
-                      ) add karni hogi. Security ke liye app direct card number/CVV collect nahi
-                      karta.
+                      ) in <strong>Settings → Secrets</strong>. For your security, the app never collects card numbers or CVV directly.
                     </p>
                   </div>
                 ) : (
                   <p className="text-[11.5px] text-[#54656F] dark:text-[#AEBAC1]">
-                    Encrypted checkout page par safely apna Visa, Mastercard ya Debit/Credit card
-                    use karein. Payment verify hote hi Premium auto-activate ho jayega.
+                    Safely use your Visa, Mastercard, or Debit/Credit card on the encrypted checkout page. Premium activates automatically once payment is verified.
                   </p>
                 )}
 
@@ -899,9 +979,9 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                   </span>
                 </div>
                 <p className="text-[11px] text-[#54656F] dark:text-[#AEBAC1]">
-                  Apna single-use MingleWaveChat Redeem Code enter karein (e.g.{' '}
-                  <span className="font-mono">MWC-ABCD-EFGH-2345</span>). Server verify hote hi
-                  Premium turant unlock ho jayega!
+                  Enter your single-use MingleWaveChat Redeem Code (e.g.{' '}
+                  <span className="font-mono">MWC-ABCD-EFGH-2345</span>). Each code expires{' '}
+                  <strong>15 minutes</strong> after it is created.
                 </p>
                 <div className="flex gap-2">
                   <input
@@ -909,7 +989,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                     value={redeemInput}
                     onChange={(e) => setRedeemInput(e.target.value.toUpperCase())}
                     placeholder="MWC-XXXX-XXXX-XXXX"
-                    maxLength={24}
+                    maxLength={40}
                     className="flex-1 px-3 py-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-xs font-mono tracking-wider text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
                   />
                   <button
@@ -933,7 +1013,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-bold uppercase tracking-wide text-[#008069] dark:text-[#00A884]">
-                Features in {selectedPlan.name} ({selectedPlan.features.length}/10)
+                Features in {selectedPlan.name} ({selectedPlan.features.length}/{PREMIUM_PERKS.length})
               </div>
               {activePlanSpec && (
                 <span className="text-[10px] font-semibold text-[#667781] dark:text-[#8696A0]">
@@ -1265,48 +1345,85 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                 {adminGeneratedCodes.length > 0 && (
                   <div className="p-2.5 rounded-xl bg-slate-800 space-y-1.5">
                     <div className="text-[10px] text-amber-300 font-semibold">
-                      New Codes (Copy now — server stores only SHA-256 hash!):
+                      New Codes (Share quickly — each code expires in 15 minutes):
                     </div>
-                    {adminGeneratedCodes.map((gc) => (
-                      <div
-                        key={gc.id}
-                        className="flex items-center justify-between gap-2 text-xs font-mono bg-slate-900 px-2.5 py-1.5 rounded-lg"
-                      >
-                        <span className="text-emerald-300">{gc.code}</span>
-                        <button
-                          type="button"
-                          onClick={() => void copyText(gc.code, 'Redeem Code')}
-                          className="text-amber-300 hover:text-amber-200 cursor-pointer"
-                          aria-label="Copy code"
+                    {adminGeneratedCodes.map((gc) => {
+                      const countdown = formatCountdown(gc.expiresAtMs);
+                      const isExp = countdown === 'Expired';
+                      return (
+                        <div
+                          key={gc.id}
+                          className="flex items-center justify-between gap-2 text-xs font-mono bg-slate-900 px-2.5 py-1.5 rounded-lg"
                         >
-                          <Copy className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
+                          <span className={isExp ? 'text-red-400 line-through' : 'text-emerald-300'}>
+                            {gc.code}
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {countdown && (
+                              <span
+                                className={`text-[10px] font-sans font-semibold px-1.5 py-0.5 rounded ${
+                                  isExp
+                                    ? 'bg-red-500/20 text-red-300'
+                                    : 'bg-amber-400/20 text-amber-300'
+                                }`}
+                              >
+                                {countdown}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void copyText(gc.code, 'Redeem Code')}
+                              className="text-amber-300 hover:text-amber-200 cursor-pointer"
+                              aria-label="Copy code"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
 
                 {premiumStatus.adminRedeemCodes && premiumStatus.adminRedeemCodes.length > 0 && (
-                  <div className="space-y-1 max-h-32 overflow-y-auto">
-                    {premiumStatus.adminRedeemCodes.map((rc) => (
-                      <div
-                        key={rc.id}
-                        className="flex items-center justify-between gap-2 text-[10.5px] bg-slate-800/70 px-2.5 py-1.5 rounded-lg"
-                      >
-                        <span className="font-mono truncate">
-                          {rc.maskedCode} · {rc.planId} ({rc.status})
-                        </span>
-                        {rc.status === 'active' && (
-                          <button
-                            type="button"
-                            onClick={() => void handleAdminRevokeCode(rc.id)}
-                            className="text-red-400 font-semibold cursor-pointer shrink-0"
-                          >
-                            Cancel
-                          </button>
-                        )}
-                      </div>
-                    ))}
+                  <div className="space-y-1 max-h-36 overflow-y-auto">
+                    {premiumStatus.adminRedeemCodes.map((rc) => {
+                      const isExpired =
+                        rc.status === 'expired' ||
+                        (rc.status === 'active' && Boolean(rc.expiresAtMs && rc.expiresAtMs <= nowTick));
+                      const displayStatus = isExpired ? 'expired' : rc.status;
+                      const countdown = rc.status === 'active' && !isExpired ? formatCountdown(rc.expiresAtMs) : '';
+                      return (
+                        <div
+                          key={rc.id}
+                          className="flex items-center justify-between gap-2 text-[10.5px] bg-slate-800/70 px-2.5 py-1.5 rounded-lg"
+                        >
+                          <span className="font-mono truncate">
+                            {rc.maskedCode} · {rc.planId}{' '}
+                            <span
+                              className={
+                                displayStatus === 'expired'
+                                  ? 'text-red-400'
+                                  : displayStatus === 'active'
+                                    ? 'text-emerald-300'
+                                    : 'text-slate-400'
+                              }
+                            >
+                              ({displayStatus}{countdown ? ` · ${countdown}` : ''})
+                            </span>
+                          </span>
+                          {rc.status === 'active' && !isExpired && (
+                            <button
+                              type="button"
+                              onClick={() => void handleAdminRevokeCode(rc.id)}
+                              className="text-red-400 font-semibold cursor-pointer shrink-0"
+                            >
+                              Cancel
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

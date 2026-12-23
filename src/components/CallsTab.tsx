@@ -257,8 +257,8 @@ export const CallsTab: React.FC<CallsTabProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-[#111B21]">
-      <header className="min-h-[56px] pt-safe px-4 flex items-center justify-between bg-[#008069] md:bg-white dark:bg-[#202C33] md:dark:bg-[#111B21] text-white md:text-[#111B21] md:dark:text-[#E9EDEF] border-b border-black/5 dark:border-white/10 shrink-0">
+    <div className="flex flex-col h-full bg-white dark:bg-[#0B1220]">
+      <header className="min-h-[56px] pt-safe px-4 flex items-center justify-between bg-[#1668C7] md:bg-white dark:bg-[#17212B] md:dark:bg-[#0B1220] text-white md:text-[#0B1220] md:dark:text-[#EEF4FC] border-b border-black/5 dark:border-white/10 shrink-0">
         <div className="flex items-center gap-2">
           <h1 className="text-xl font-bold tracking-tight">Calls</h1>
           {features.isPremium && (
@@ -309,8 +309,8 @@ export const CallsTab: React.FC<CallsTabProps> = ({
             onClick={() => setSubView(tab.id)}
             className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer transition-colors ${
               subView === tab.id
-                ? 'bg-[#00A884] text-white'
-                : 'bg-[#F0F2F5] dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1]'
+                ? 'bg-[#1682FB] text-white'
+                : 'bg-[#EFF3F8] dark:bg-[#17212B] text-[#4D627B] dark:text-[#9DB2CB]'
             }`}
           >
             {tab.label}
@@ -322,15 +322,15 @@ export const CallsTab: React.FC<CallsTabProps> = ({
         {subView === 'recent' && (
           <>
             {/* AI Call Me & Assistant Card */}
-            <div className="px-4 py-3.5 bg-[#F0F2F5]/75 dark:bg-[#202C33]/65 border-b border-black/5 dark:border-white/5 space-y-2.5">
+            <div className="px-4 py-3.5 bg-[#EFF3F8]/75 dark:bg-[#17212B]/65 border-b border-black/5 dark:border-white/5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-3 min-w-0">
                   <Avatar name={MINGLE_ASSISTANT_NAME} size="md" isOnline />
                   <div className="min-w-0">
-                    <div className="text-[14.5px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                    <div className="text-[14.5px] font-semibold text-[#0B1220] dark:text-[#EEF4FC] truncate">
                       {MINGLE_ASSISTANT_NAME}
                     </div>
-                    <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                    <div className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                       AI will call you & talk live
                     </div>
                   </div>
@@ -339,7 +339,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                   <button
                     type="button"
                     onClick={() => onStartCall('audio')}
-                    className="w-9 h-9 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white flex items-center justify-center cursor-pointer"
+                    className="w-9 h-9 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white flex items-center justify-center cursor-pointer"
                     aria-label="Voice call AI Assistant"
                   >
                     <Phone className="w-4 h-4" />
@@ -347,7 +347,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                   <button
                     type="button"
                     onClick={() => onStartCall('video')}
-                    className="w-9 h-9 rounded-full bg-[#008069] hover:bg-[#006B58] text-white flex items-center justify-center cursor-pointer"
+                    className="w-9 h-9 rounded-full bg-[#1668C7] hover:bg-[#006B58] text-white flex items-center justify-center cursor-pointer"
                     aria-label="Video call AI Assistant"
                   >
                     <Video className="w-4 h-4" />
@@ -357,7 +357,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
               <button
                 type="button"
                 onClick={onTriggerAiCallMe}
-                className="w-full py-2 rounded-xl bg-[#00A884]/15 hover:bg-[#00A884]/25 text-[#008069] dark:text-[#25D366] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full py-2 rounded-xl bg-[#1682FB]/15 hover:bg-[#1682FB]/25 text-[#1668C7] dark:text-[#2AABEE] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Have AI Call Me Now (Ring & Talk)</span>
@@ -368,7 +368,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
             <div className="px-4 py-2.5 flex items-center justify-between border-b border-black/5 dark:border-white/5 bg-amber-500/5">
               <div className="flex items-center gap-2.5 text-xs">
                 <Ghost className="w-4 h-4 text-amber-500" />
-                <span className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                <span className="font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                   Ghost Call (Anonymous)
                 </span>
                 {!hasPremiumFeature(features, 'ghostCall') && (
@@ -392,7 +392,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                 className={`px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer ${
                   hasPremiumFeature(features, 'ghostCall') && features.ghostCallEnabled
                     ? 'bg-amber-500 text-white'
-                    : 'bg-[#F0F2F5] dark:bg-[#2A3942] text-[#54656F] dark:text-[#AEBAC1]'
+                    : 'bg-[#EFF3F8] dark:bg-[#233245] text-[#4D627B] dark:text-[#9DB2CB]'
                 }`}
               >
                 {hasPremiumFeature(features, 'ghostCall')
@@ -407,46 +407,46 @@ export const CallsTab: React.FC<CallsTabProps> = ({
             <button
               type="button"
               onClick={() => handleCopyCallLink()}
-              className="w-full px-4 py-3 flex items-center justify-between hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] border-b border-black/5 dark:border-white/5 text-left cursor-pointer"
+              className="w-full px-4 py-3 flex items-center justify-between hover:bg-[#EDF2F8] dark:hover:bg-[#17212B] border-b border-black/5 dark:border-white/5 text-left cursor-pointer"
             >
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#00A884] flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-full bg-[#1682FB]/15 text-[#1668C7] dark:text-[#1682FB] flex items-center justify-center shrink-0">
                   <Link2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                  <div className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                     Create Call Link
                   </div>
-                  <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                  <div className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                     {copiedLink ? 'Call link copied!' : 'Share a link to join voice or video call'}
                   </div>
                 </div>
               </div>
               {copiedLink ? (
-                <Check className="w-5 h-5 text-[#00A884]" />
+                <Check className="w-5 h-5 text-[#1682FB]" />
               ) : (
-                <Copy className="w-4 h-4 text-[#8696A0]" />
+                <Copy className="w-4 h-4 text-[#7C92AD]" />
               )}
             </button>
 
             {/* Contacts */}
             {contacts.length > 0 && (
               <div>
-                <div className="px-4 pt-3 pb-1 text-xs font-semibold text-[#667781] dark:text-[#8696A0]">
+                <div className="px-4 pt-3 pb-1 text-xs font-semibold text-[#657A94] dark:text-[#7C92AD]">
                   Contacts · Voice & Video Calls
                 </div>
                 {contacts.map((contact) => (
                   <div
                     key={contact.uid}
-                    className="px-4 py-2.5 flex items-center justify-between hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] border-b border-black/5 dark:border-white/5"
+                    className="px-4 py-2.5 flex items-center justify-between hover:bg-[#EDF2F8] dark:hover:bg-[#17212B] border-b border-black/5 dark:border-white/5"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <Avatar src={contact.avatar} name={contact.name} size="md" />
                       <div className="min-w-0">
-                        <div className="text-[14.5px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                        <div className="text-[14.5px] font-semibold text-[#0B1220] dark:text-[#EEF4FC] truncate">
                           {contact.name}
                         </div>
-                        <div className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
+                        <div className="text-xs text-[#657A94] dark:text-[#7C92AD] truncate">
                           {contact.subtitle || 'MingleWaveChat user'}
                         </div>
                       </div>
@@ -461,7 +461,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                             { ghost: hasPremiumFeature(features, 'ghostCall') && features.ghostCallEnabled }
                           )
                         }
-                        className="w-10 h-10 flex items-center justify-center rounded-full text-[#008069] dark:text-[#00A884] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                        className="w-10 h-10 flex items-center justify-center rounded-full text-[#1668C7] dark:text-[#1682FB] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                         aria-label={`Voice call ${contact.name}`}
                       >
                         <Phone className="w-4 h-4" />
@@ -475,7 +475,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                             { ghost: hasPremiumFeature(features, 'ghostCall') && features.ghostCallEnabled }
                           )
                         }
-                        className="w-10 h-10 flex items-center justify-center rounded-full text-[#008069] dark:text-[#00A884] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                        className="w-10 h-10 flex items-center justify-center rounded-full text-[#1668C7] dark:text-[#1682FB] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                         aria-label={`Video call ${contact.name}`}
                       >
                         <Video className="w-4 h-4" />
@@ -487,13 +487,13 @@ export const CallsTab: React.FC<CallsTabProps> = ({
             )}
 
             {/* Recent Calls */}
-            <div className="px-4 pt-3 pb-1 text-xs font-semibold text-[#667781] dark:text-[#8696A0]">
+            <div className="px-4 pt-3 pb-1 text-xs font-semibold text-[#657A94] dark:text-[#7C92AD]">
               Recent calls
             </div>
 
             {sortedCalls.length === 0 ? (
               <div className="py-10 px-6 text-center">
-                <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                <p className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                   No call history yet. Try Smart Dialer or call AI Assistant above!
                 </p>
               </div>
@@ -512,7 +512,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                 return (
                   <div
                     key={call.callId}
-                    className="px-4 py-3 flex items-center justify-between hover:bg-[#F5F6F6] dark:hover:bg-[#202C33]"
+                    className="px-4 py-3 flex items-center justify-between hover:bg-[#EDF2F8] dark:hover:bg-[#17212B]"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <Avatar src={peerAvatar} name={peerName} size="md" />
@@ -521,18 +521,18 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                           className={`text-[14.5px] font-semibold truncate ${
                             isMissed
                               ? 'text-red-600 dark:text-red-400'
-                              : 'text-[#111B21] dark:text-[#E9EDEF]'
+                              : 'text-[#0B1220] dark:text-[#EEF4FC]'
                           }`}
                         >
                           {peerName}
                         </div>
-                        <div className="flex items-center gap-1.5 text-xs text-[#667781] dark:text-[#8696A0] tabular-nums mt-0.5">
+                        <div className="flex items-center gap-1.5 text-xs text-[#657A94] dark:text-[#7C92AD] tabular-nums mt-0.5">
                           {isOutgoing ? (
-                            <ArrowUpRight className="w-3.5 h-3.5 text-[#25D366]" />
+                            <ArrowUpRight className="w-3.5 h-3.5 text-[#2AABEE]" />
                           ) : (
                             <ArrowDownLeft
                               className={`w-3.5 h-3.5 ${
-                                isMissed ? 'text-red-500' : 'text-[#25D366]'
+                                isMissed ? 'text-red-500' : 'text-[#2AABEE]'
                               }`}
                             />
                           )}
@@ -557,7 +557,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                             : { uid: peerUid, name: peerName, avatar: peerAvatar }
                         )
                       }
-                      className="w-10 h-10 flex items-center justify-center rounded-full text-[#008069] dark:text-[#00A884] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                      className="w-10 h-10 flex items-center justify-center rounded-full text-[#1668C7] dark:text-[#1682FB] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                       aria-label={`Call ${peerName}`}
                     >
                       {call.callType === 'video' ? (
@@ -576,8 +576,8 @@ export const CallsTab: React.FC<CallsTabProps> = ({
         {/* Smart Dialer (Truecaller-style, Free) */}
         {subView === 'dialer' && (
           <div className="p-4 space-y-4">
-            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] text-center space-y-2">
-              <div className="text-2xl font-bold tracking-wider text-[#111B21] dark:text-[#E9EDEF] tabular-nums min-h-[36px]">
+            <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] text-center space-y-2">
+              <div className="text-2xl font-bold tracking-wider text-[#0B1220] dark:text-[#EEF4FC] tabular-nums min-h-[36px]">
                 {dialDigits || '+91 ...'}
               </div>
               {dialDigits && (
@@ -587,7 +587,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                       ? 'bg-red-500/20 text-red-600 dark:text-red-400'
                       : dialRisk.risk === 'suspicious'
                         ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
-                        : 'bg-[#00A884]/15 text-[#008069] dark:text-[#25D366]'
+                        : 'bg-[#1682FB]/15 text-[#1668C7] dark:text-[#2AABEE]'
                   }`}
                 >
                   {dialRisk.risk === 'blocked' || dialRisk.risk === 'suspicious' ? (
@@ -611,12 +611,12 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                     onClick={() =>
                       onStartCall('audio', { uid: c.uid, name: c.name, avatar: c.avatar })
                     }
-                    className="w-full p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between cursor-pointer"
+                    className="w-full p-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between cursor-pointer"
                   >
-                    <span className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                    <span className="text-xs font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                       {c.name}
                     </span>
-                    <Phone className="w-4 h-4 text-[#00A884]" />
+                    <Phone className="w-4 h-4 text-[#1682FB]" />
                   </button>
                 ))}
               </div>
@@ -628,7 +628,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                   key={k}
                   type="button"
                   onClick={() => setDialDigits((d) => (d + k).slice(0, 15))}
-                  className="h-14 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-[#E4E7EA] dark:hover:bg-[#2A3942] text-xl font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer active:scale-95 transition-transform"
+                  className="h-14 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] hover:bg-[#E4E7EA] dark:hover:bg-[#233245] text-xl font-semibold text-[#0B1220] dark:text-[#EEF4FC] cursor-pointer active:scale-95 transition-transform"
                 >
                   {k}
                 </button>
@@ -666,7 +666,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                 onClick={(e) => {
                   if (!dialDigits) e.preventDefault();
                 }}
-                className="w-14 h-14 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white flex items-center justify-center shadow-lg"
+                className="w-14 h-14 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white flex items-center justify-center shadow-lg"
                 aria-label="Dial number"
               >
                 <Phone className="w-6 h-6" />
@@ -674,7 +674,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
               <button
                 type="button"
                 onClick={() => setDialDigits((d) => d.slice(0, -1))}
-                className="w-12 h-12 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] flex items-center justify-center cursor-pointer"
+                className="w-12 h-12 rounded-full bg-[#EFF3F8] dark:bg-[#17212B] text-[#0B1220] dark:text-[#EEF4FC] flex items-center justify-center cursor-pointer"
                 aria-label="Backspace"
               >
                 <Delete className="w-5 h-5" />
@@ -686,10 +686,10 @@ export const CallsTab: React.FC<CallsTabProps> = ({
         {/* Spam Protection & Block List */}
         {subView === 'spam' && (
           <div className="p-4 space-y-4">
-            <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2.5">
+            <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2.5">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
-                  <Shield className="w-4 h-4 text-[#00A884]" />
+                <div className="flex items-center gap-2 text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
+                  <Shield className="w-4 h-4 text-[#1682FB]" />
                   <span>Truecaller-Style Spam Shield</span>
                 </div>
                 <input
@@ -701,10 +701,10 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                       autoBlockSpam: e.target.checked,
                     }))
                   }
-                  className="w-4 h-4 accent-[#00A884]"
+                  className="w-4 h-4 accent-[#1682FB]"
                 />
               </div>
-              <label className="flex items-center justify-between text-xs text-[#54656F] dark:text-[#AEBAC1] cursor-pointer">
+              <label className="flex items-center justify-between text-xs text-[#4D627B] dark:text-[#9DB2CB] cursor-pointer">
                 <span>Silence unknown callers</span>
                 <input
                   type="checkbox"
@@ -715,10 +715,10 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                       silenceUnknownCallers: e.target.checked,
                     }))
                   }
-                  className="w-4 h-4 accent-[#00A884]"
+                  className="w-4 h-4 accent-[#1682FB]"
                 />
               </label>
-              <label className="flex items-center justify-between text-xs text-[#54656F] dark:text-[#AEBAC1] cursor-pointer">
+              <label className="flex items-center justify-between text-xs text-[#4D627B] dark:text-[#9DB2CB] cursor-pointer">
                 <span>Loud announce caller name</span>
                 <input
                   type="checkbox"
@@ -729,13 +729,13 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                       announceCallerName: e.target.checked,
                     }))
                   }
-                  className="w-4 h-4 accent-[#00A884]"
+                  className="w-4 h-4 accent-[#1682FB]"
                 />
               </label>
             </div>
 
-            <form onSubmit={handleAddBlockedNumber} className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2.5">
-              <div className="text-xs font-bold text-[#008069] dark:text-[#00A884]">
+            <form onSubmit={handleAddBlockedNumber} className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2.5">
+              <div className="text-xs font-bold text-[#1668C7] dark:text-[#1682FB]">
                 Block & Report Number
               </div>
               <input
@@ -743,7 +743,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                 value={blockPhone}
                 onChange={(e) => setBlockPhone(e.target.value)}
                 placeholder="+91 Phone number"
-                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs focus:outline-none"
+                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs focus:outline-none"
               />
               <div className="flex gap-2">
                 <input
@@ -751,12 +751,12 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                   value={blockLabel}
                   onChange={(e) => setBlockLabel(e.target.value)}
                   placeholder="Caller label (e.g. Loan Scam)"
-                  className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs focus:outline-none"
+                  className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs focus:outline-none"
                 />
                 <select
                   value={blockReason}
                   onChange={(e) => setBlockReason(e.target.value as typeof blockReason)}
-                  className="px-2 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs"
+                  className="px-2 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs"
                 >
                   <option value="spam">Spam</option>
                   <option value="scam">Scam</option>
@@ -774,20 +774,20 @@ export const CallsTab: React.FC<CallsTabProps> = ({
 
             <div className="space-y-2">
               {features.blockedNumbers.length === 0 ? (
-                <p className="text-xs text-center text-[#667781] dark:text-[#8696A0] py-4">
+                <p className="text-xs text-center text-[#657A94] dark:text-[#7C92AD] py-4">
                   No blocked numbers yet.
                 </p>
               ) : (
                 features.blockedNumbers.map((item) => (
                   <div
                     key={item.id}
-                    className="p-3 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between gap-2"
+                    className="p-3 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between gap-2"
                   >
                     <div>
-                      <div className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                      <div className="text-xs font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                         {item.phone} · <span className="text-red-500">{item.reason.toUpperCase()}</span>
                       </div>
-                      <div className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+                      <div className="text-[11px] text-[#657A94] dark:text-[#7C92AD]">
                         {item.label}
                       </div>
                     </div>
@@ -799,7 +799,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                           blockedNumbers: prev.blockedNumbers.filter((b) => b.id !== item.id),
                         }))
                       }
-                      className="p-1.5 text-[#667781] hover:text-red-500 cursor-pointer"
+                      className="p-1.5 text-[#657A94] hover:text-red-500 cursor-pointer"
                       aria-label="Unblock"
                     >
                       <X className="w-4 h-4" />
@@ -821,8 +821,8 @@ export const CallsTab: React.FC<CallsTabProps> = ({
             )}
             {features.callRecordings.length === 0 ? (
               <div className="py-10 text-center space-y-2">
-                <Mic className="w-8 h-8 mx-auto text-[#00A884]/70" />
-                <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                <Mic className="w-8 h-8 mx-auto text-[#1682FB]/70" />
+                <p className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                   No call recordings yet. During any call, tap the <strong>Rec</strong> button to record, transcribe, and summarize!
                 </p>
               </div>
@@ -830,14 +830,14 @@ export const CallsTab: React.FC<CallsTabProps> = ({
               features.callRecordings.map((rec) => (
                 <div
                   key={rec.id}
-                  className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2"
+                  className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                      <div className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                         {rec.peerName}
                       </div>
-                      <div className="text-[11px] text-[#667781] dark:text-[#8696A0] tabular-nums">
+                      <div className="text-[11px] text-[#657A94] dark:text-[#7C92AD] tabular-nums">
                         {rec.callType} · {formatDuration(rec.durationSec)} · {formatShortTime(rec.createdAtMs)}
                       </div>
                     </div>
@@ -862,7 +862,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                       <a
                         href={rec.audioDataUrl}
                         download={`mingle-rec-${rec.id}.webm`}
-                        className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#2A3942] text-[11px] font-semibold inline-flex items-center gap-1"
+                        className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#233245] text-[11px] font-semibold inline-flex items-center gap-1"
                       >
                         <Download className="w-3.5 h-3.5" />
                         <span>Save</span>
@@ -872,7 +872,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                       type="button"
                       disabled={busyRecId === rec.id}
                       onClick={() => void handleTranscribeSavedRec(rec)}
-                      className="px-2.5 py-1.5 rounded-lg bg-[#00A884] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      className="px-2.5 py-1.5 rounded-lg bg-[#1682FB] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                     >
                       {busyRecId === rec.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
                       <span>Transcribe</span>
@@ -888,12 +888,12 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                     </button>
                   </div>
                   {rec.transcript && (
-                    <p className="text-[11.5px] p-2 rounded-lg bg-white/80 dark:bg-black/25 text-[#111B21] dark:text-[#E9EDEF]">
+                    <p className="text-[11.5px] p-2 rounded-lg bg-white/80 dark:bg-black/25 text-[#0B1220] dark:text-[#EEF4FC]">
                       <strong>Transcript:</strong> {rec.transcript}
                     </p>
                   )}
                   {rec.summary && (
-                    <p className="text-[11.5px] p-2 rounded-lg bg-amber-500/10 border border-amber-400/25 text-[#111B21] dark:text-amber-100 whitespace-pre-wrap">
+                    <p className="text-[11.5px] p-2 rounded-lg bg-amber-500/10 border border-amber-400/25 text-[#0B1220] dark:text-amber-100 whitespace-pre-wrap">
                       <strong>AI Summary:</strong> {rec.summary}
                     </p>
                   )}
@@ -906,8 +906,8 @@ export const CallsTab: React.FC<CallsTabProps> = ({
         {/* Schedule Calls & Saved Call Links */}
         {subView === 'schedule' && (
           <div className="p-4 space-y-4">
-            <form onSubmit={handleScheduleCall} className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2.5">
-              <div className="text-xs font-bold text-[#008069] dark:text-[#00A884] flex items-center gap-1.5">
+            <form onSubmit={handleScheduleCall} className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2.5">
+              <div className="text-xs font-bold text-[#1668C7] dark:text-[#1682FB] flex items-center gap-1.5">
                 <CalendarClock className="w-4 h-4" />
                 <span>Schedule a Call</span>
               </div>
@@ -917,14 +917,14 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                 value={schedTitle}
                 onChange={(e) => setSchedTitle(e.target.value)}
                 placeholder="Call title (e.g. Family Sync)"
-                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs focus:outline-none"
+                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs focus:outline-none"
               />
               <input
                 type="text"
                 value={schedPeer}
                 onChange={(e) => setSchedPeer(e.target.value)}
                 placeholder="With whom? (optional)"
-                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs focus:outline-none"
+                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs focus:outline-none"
               />
               <div className="flex gap-2">
                 <input
@@ -932,12 +932,12 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                   required
                   value={schedTime}
                   onChange={(e) => setSchedTime(e.target.value)}
-                  className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs focus:outline-none"
+                  className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs focus:outline-none"
                 />
                 <select
                   value={schedType}
                   onChange={(e) => setSchedType(e.target.value as CallType)}
-                  className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs"
+                  className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs"
                 >
                   <option value="video">Video</option>
                   <option value="audio">Voice</option>
@@ -945,7 +945,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
               </div>
               <button
                 type="submit"
-                className="w-full py-2 rounded-full bg-[#00A884] text-white text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                className="w-full py-2 rounded-full bg-[#1682FB] text-white text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Schedule & Generate Link</span>
@@ -955,13 +955,13 @@ export const CallsTab: React.FC<CallsTabProps> = ({
             {features.scheduledCalls.map((sc) => (
               <div
                 key={sc.id}
-                className="p-3 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between gap-2"
+                className="p-3 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between gap-2"
               >
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                  <div className="text-xs font-semibold text-[#0B1220] dark:text-[#EEF4FC] truncate">
                     {sc.title} ({sc.callType})
                   </div>
-                  <div className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+                  <div className="text-[11px] text-[#657A94] dark:text-[#7C92AD]">
                     {new Date(sc.scheduledForMs).toLocaleString()} · {sc.peerName}
                   </div>
                 </div>
@@ -969,7 +969,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                   <button
                     type="button"
                     onClick={() => handleCopyCallLink(sc.link)}
-                    className="p-2 rounded-lg bg-white dark:bg-[#2A3942] text-[#00A884] cursor-pointer"
+                    className="p-2 rounded-lg bg-white dark:bg-[#233245] text-[#1682FB] cursor-pointer"
                     aria-label="Copy invite link"
                   >
                     <Copy className="w-3.5 h-3.5" />
@@ -992,19 +992,19 @@ export const CallsTab: React.FC<CallsTabProps> = ({
 
             {features.callLinks.length > 0 && (
               <div className="space-y-2 pt-2">
-                <div className="text-xs font-bold text-[#667781] dark:text-[#8696A0]">
+                <div className="text-xs font-bold text-[#657A94] dark:text-[#7C92AD]">
                   Saved Call Links
                 </div>
                 {features.callLinks.map((cl) => (
                   <div
                     key={cl.id}
-                    className="p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between gap-2 text-xs"
+                    className="p-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between gap-2 text-xs"
                   >
-                    <span className="truncate text-[#111B21] dark:text-[#E9EDEF]">{cl.label}</span>
+                    <span className="truncate text-[#0B1220] dark:text-[#EEF4FC]">{cl.label}</span>
                     <button
                       type="button"
                       onClick={() => handleCopyCallLink(cl.url)}
-                      className="px-2.5 py-1 rounded-lg bg-[#00A884] text-white text-[10.5px] font-semibold cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-[#1682FB] text-white text-[10.5px] font-semibold cursor-pointer"
                     >
                       Copy
                     </button>

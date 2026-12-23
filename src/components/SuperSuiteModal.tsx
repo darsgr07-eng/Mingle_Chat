@@ -225,8 +225,8 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
-      <div className="w-full max-w-3xl bg-white dark:bg-[#111B21] rounded-t-3xl sm:rounded-3xl max-h-[92dvh] flex flex-col overflow-hidden border border-white/10 shadow-2xl">
-        <header className="px-5 py-4 bg-gradient-to-r from-[#0F2A24] via-[#008069] to-[#005C4B] text-white flex items-center justify-between shrink-0">
+      <div className="w-full max-w-3xl bg-white dark:bg-[#0B1220] rounded-t-3xl sm:rounded-3xl max-h-[92dvh] flex flex-col overflow-hidden border border-white/10 shadow-2xl">
+        <header className="px-5 py-4 bg-gradient-to-r from-[#0F2A24] via-[#1668C7] to-[#2B5278] text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <Sparkles className="w-5 h-5 text-amber-300" />
             <div>
@@ -245,7 +245,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
           </button>
         </header>
 
-        <div className="flex gap-1 overflow-x-auto p-2 bg-[#F0F2F5] dark:bg-[#202C33] shrink-0">
+        <div className="flex gap-1 overflow-x-auto p-2 bg-[#EFF3F8] dark:bg-[#17212B] shrink-0">
           {SUITE_TABS.map((t) => {
             const Icon = t.icon;
             const active = tab === t.id;
@@ -255,7 +255,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                 type="button"
                 onClick={() => setTab(t.id)}
                 className={`px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                  active ? 'bg-[#00A884] text-white' : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/5'
+                  active ? 'bg-[#1682FB] text-white' : 'text-[#4D627B] dark:text-[#9DB2CB] hover:bg-black/5 dark:hover:bg-white/5'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -267,7 +267,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
 
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {toast && (
-            <div className="p-2.5 rounded-xl bg-[#00A884]/15 border border-[#00A884]/35 text-xs font-semibold text-[#008069] dark:text-[#25D366]">
+            <div className="p-2.5 rounded-xl bg-[#1682FB]/15 border border-[#1682FB]/35 text-xs font-semibold text-[#1668C7] dark:text-[#2AABEE]">
               {toast}
             </div>
           )}
@@ -293,24 +293,24 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                   value={suite.profile.bio}
                   onChange={(e) => onUpdateSuite((p) => ({ ...p, profile: { ...p.profile, bio: e.target.value } }))}
                   placeholder="Extended Bio"
-                  className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs"
+                  className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs"
                 />
                 <input
                   value={suite.profile.website}
                   onChange={(e) => onUpdateSuite((p) => ({ ...p, profile: { ...p.profile, website: e.target.value } }))}
                   placeholder="Personal Website (https://...)"
-                  className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs"
+                  className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs"
                 />
                 <input
                   type="date"
                   value={suite.profile.dob}
                   onChange={(e) => onUpdateSuite((p) => ({ ...p, profile: { ...p.profile, dob: e.target.value } }))}
-                  className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs"
+                  className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs"
                 />
                 <select
                   value={suite.profile.gender}
                   onChange={(e) => onUpdateSuite((p) => ({ ...p, profile: { ...p.profile, gender: e.target.value } }))}
-                  className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs"
+                  className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs"
                 >
                   <option value="">Gender (Optional)</option>
                   <option value="Male">Male</option>
@@ -322,7 +322,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                   value={suite.profile.region}
                   onChange={(e) => onUpdateSuite((p) => ({ ...p, profile: { ...p.profile, region: e.target.value } }))}
                   placeholder="Region (e.g. India)"
-                  className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs"
+                  className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs"
                 />
                 <select
                   value={suite.profile.profilePrivacy}
@@ -332,7 +332,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                       profile: { ...p.profile, profilePrivacy: e.target.value as 'public' | 'contacts' | 'private' },
                     }))
                   }
-                  className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs"
+                  className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs"
                 >
                   <option value="public">Profile Privacy: Public</option>
                   <option value="contacts">Profile Privacy: Contacts</option>
@@ -360,14 +360,14 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
               </div>
 
               {/* Multiple Usernames */}
-              <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2">
+              <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">
                 <div className="text-xs font-bold">Multiple Usernames</div>
                 <div className="flex gap-2">
                   <input
                     value={extraUsername}
                     onChange={(e) => setExtraUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
                     placeholder="Add alias username"
-                    className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs"
+                    className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs"
                   />
                   <button
                     type="button"
@@ -382,14 +382,14 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                       }));
                       setExtraUsername('');
                     }}
-                    className="px-3 rounded-xl bg-[#00A884] text-white cursor-pointer"
+                    className="px-3 rounded-xl bg-[#1682FB] text-white cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                   </button>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {suite.profile.extraUsernames.map((u) => (
-                    <span key={u} className="px-2.5 py-1 rounded-full bg-white dark:bg-[#2A3942] text-[11px] font-mono flex items-center gap-1">
+                    <span key={u} className="px-2.5 py-1 rounded-full bg-white dark:bg-[#233245] text-[11px] font-mono flex items-center gap-1">
                       @{u}
                       <button
                         type="button"
@@ -425,7 +425,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                 <button
                   type="button"
                   onClick={exportAccountData}
-                  className="px-4 py-2 rounded-full bg-[#00A884] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2 rounded-full bg-[#1682FB] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Download Account Data</span>
@@ -468,7 +468,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                     ['quietHoursEnabled', 'Quiet Hours'],
                   ] as const
                 ).map(([key, label]) => (
-                  <label key={key} className="p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between text-[11px] font-semibold">
+                  <label key={key} className="p-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between text-[11px] font-semibold">
                     <span>{label}</span>
                     <input
                       type="checkbox"
@@ -479,7 +479,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                           notifications: { ...p.notifications, [key]: e.target.checked },
                         }))
                       }
-                      className="accent-[#00A884]"
+                      className="accent-[#1682FB]"
                     />
                   </label>
                 ))}
@@ -493,7 +493,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                       notifications: { ...p.notifications, vibration: e.target.value as 'off' | 'short' | 'default' | 'long' },
                     }))
                   }
-                  className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs"
+                  className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs"
                 >
                   <option value="off">Vibration: Off</option>
                   <option value="short">Vibration: Short</option>
@@ -508,7 +508,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                       notifications: { ...p.notifications, previewMode: e.target.value as 'full' | 'name_only' | 'hidden' },
                     }))
                   }
-                  className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs"
+                  className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs"
                 >
                   <option value="full">Preview: Full Message</option>
                   <option value="name_only">Preview: Name Only</option>
@@ -522,14 +522,14 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                       notifications: { ...p.notifications, priority: e.target.value as 'low' | 'normal' | 'high' },
                     }))
                   }
-                  className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs"
+                  className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs"
                 >
                   <option value="low">Priority: Low</option>
                   <option value="normal">Priority: Normal</option>
                   <option value="high">Priority: High</option>
                 </select>
               </div>
-              <div className="p-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] flex flex-wrap items-center gap-2 text-xs">
+              <div className="p-3 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] flex flex-wrap items-center gap-2 text-xs">
                 <label className="flex items-center gap-1.5 font-bold">
                   <input
                     type="checkbox"
@@ -537,7 +537,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                     onChange={(e) =>
                       onUpdateSuite((p) => ({ ...p, notifications: { ...p.notifications, dndEnabled: e.target.checked } }))
                     }
-                    className="accent-[#00A884]"
+                    className="accent-[#1682FB]"
                   />
                   Scheduled DND
                 </label>
@@ -545,14 +545,14 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                   type="time"
                   value={suite.notifications.dndStart}
                   onChange={(e) => onUpdateSuite((p) => ({ ...p, notifications: { ...p.notifications, dndStart: e.target.value } }))}
-                  className="px-2 py-1 rounded-lg bg-white dark:bg-[#2A3942]"
+                  className="px-2 py-1 rounded-lg bg-white dark:bg-[#233245]"
                 />
                 <span>to</span>
                 <input
                   type="time"
                   value={suite.notifications.dndEnd}
                   onChange={(e) => onUpdateSuite((p) => ({ ...p, notifications: { ...p.notifications, dndEnd: e.target.value } }))}
-                  className="px-2 py-1 rounded-lg bg-white dark:bg-[#2A3942]"
+                  className="px-2 py-1 rounded-lg bg-white dark:bg-[#233245]"
                 />
               </div>
               <div className="flex gap-2">
@@ -560,7 +560,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                   value={newCatName}
                   onChange={(e) => setNewCatName(e.target.value)}
                   placeholder="Add custom notification category..."
-                  className="flex-1 px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs"
+                  className="flex-1 px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs"
                 />
                 <button
                   type="button"
@@ -575,7 +575,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                     }));
                     setNewCatName('');
                   }}
-                  className="px-4 rounded-xl bg-[#00A884] text-white text-xs font-bold cursor-pointer"
+                  className="px-4 rounded-xl bg-[#1682FB] text-white text-xs font-bold cursor-pointer"
                 >
                   Add
                 </button>
@@ -587,20 +587,20 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
           {tab === 'storage' && (
             <div className="space-y-3">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-                <div className="p-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
-                  <div className="text-[10px] text-[#667781]">Total</div>
+                <div className="p-3 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B]">
+                  <div className="text-[10px] text-[#657A94]">Total</div>
                   <div className="text-sm font-extrabold">{formatBytes(storageStats.total)}</div>
                 </div>
-                <div className="p-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
-                  <div className="text-[10px] text-[#667781]">Chats</div>
+                <div className="p-3 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B]">
+                  <div className="text-[10px] text-[#657A94]">Chats</div>
                   <div className="text-sm font-extrabold">{formatBytes(storageStats.chatBytes)}</div>
                 </div>
-                <div className="p-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
-                  <div className="text-[10px] text-[#667781]">Media</div>
+                <div className="p-3 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B]">
+                  <div className="text-[10px] text-[#657A94]">Media</div>
                   <div className="text-sm font-extrabold">{formatBytes(storageStats.mediaBytes)}</div>
                 </div>
-                <div className="p-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
-                  <div className="text-[10px] text-[#667781]">Docs</div>
+                <div className="p-3 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B]">
+                  <div className="text-[10px] text-[#657A94]">Docs</div>
                   <div className="text-sm font-extrabold">{formatBytes(storageStats.docBytes)}</div>
                 </div>
               </div>
@@ -612,7 +612,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                     onUpdateSuite((p) => ({ ...p, storage: { ...p.storage, cacheClearedAtMs: Date.now() } }));
                     flash('Temporary cache cleared!');
                   }}
-                  className="px-3 py-1.5 rounded-full bg-[#00A884] text-white text-[11px] font-bold cursor-pointer"
+                  className="px-3 py-1.5 rounded-full bg-[#1682FB] text-white text-[11px] font-bold cursor-pointer"
                 >
                   Clear Cache & Temp
                 </button>
@@ -627,13 +627,13 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                     ['backgroundDataAllowed', 'Background Data'],
                   ] as const
                 ).map(([k, lbl]) => (
-                  <label key={k} className="p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between text-xs">
+                  <label key={k} className="p-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between text-xs">
                     <span>{lbl}</span>
                     <input
                       type="checkbox"
                       checked={Boolean(suite.storage[k])}
                       onChange={(e) => onUpdateSuite((p) => ({ ...p, storage: { ...p.storage, [k]: e.target.checked } }))}
-                      className="accent-[#00A884]"
+                      className="accent-[#1682FB]"
                     />
                   </label>
                 ))}
@@ -645,7 +645,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                       storage: { ...p.storage, uploadQuality: e.target.value as 'auto' | 'data_saver' | 'hd' },
                     }))
                   }
-                  className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs"
+                  className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs"
                 >
                   <option value="auto">Upload: Auto</option>
                   <option value="data_saver">Upload: Data Saver</option>
@@ -653,11 +653,11 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                 </select>
               </div>
               <div className="space-y-1">
-                <div className="text-[11px] font-bold uppercase text-[#667781]">Usage Per Chat / Group</div>
+                <div className="text-[11px] font-bold uppercase text-[#657A94]">Usage Per Chat / Group</div>
                 {storageStats.perChat.map((pc) => (
-                  <div key={pc.chatId} className="p-2 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between text-xs">
+                  <div key={pc.chatId} className="p-2 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between text-xs">
                     <span className="truncate font-semibold">{pc.title}</span>
-                    <span className="text-[11px] text-[#00A884] font-mono shrink-0">{formatBytes(pc.bytes)}</span>
+                    <span className="text-[11px] text-[#1682FB] font-mono shrink-0">{formatBytes(pc.bytes)}</span>
                   </div>
                 ))}
               </div>
@@ -678,7 +678,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                       else if (onThemeChange && m === 'amoled') onThemeChange('dark');
                     }}
                     className={`py-2.5 rounded-xl text-xs font-bold uppercase cursor-pointer ${
-                      suite.appearance.themeMode === m ? 'bg-[#00A884] text-white' : 'bg-[#F0F2F5] dark:bg-[#202C33]'
+                      suite.appearance.themeMode === m ? 'bg-[#1682FB] text-white' : 'bg-[#EFF3F8] dark:bg-[#17212B]'
                     }`}
                   >
                     {m}
@@ -712,7 +712,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                       appearance: { ...p.appearance, fontFamily: e.target.value as MingleSuiteState['appearance']['fontFamily'] },
                     }))
                   }
-                  className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs"
+                  className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs"
                 >
                   {FONT_STYLE_OPTIONS.map((opt) => (
                     <option key={opt.id} value={opt.id}>
@@ -728,7 +728,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                       appearance: { ...p.appearance, layoutDensity: e.target.value as 'compact' | 'comfortable' | 'large' },
                     }))
                   }
-                  className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs"
+                  className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs"
                 >
                   <option value="compact">Layout: Compact</option>
                   <option value="comfortable">Layout: Comfortable</option>
@@ -742,14 +742,14 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                       appearance: { ...p.appearance, appIcon: e.target.value as MingleSuiteState['appearance']['appIcon'] },
                     }))
                   }
-                  className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs"
+                  className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs"
                 >
                   <option value="classic">App Icon: Classic</option>
                   <option value="midnight">App Icon: Midnight</option>
                   <option value="gold">App Icon: Gold</option>
                   <option value="neon">App Icon: Neon</option>
                 </select>
-                <label className="p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between text-xs font-semibold">
+                <label className="p-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between text-xs font-semibold">
                   <span>RTL Language Layout</span>
                   <input
                     type="checkbox"
@@ -757,7 +757,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                     onChange={(e) =>
                       onUpdateSuite((p) => ({ ...p, appearance: { ...p.appearance, rtlEnabled: e.target.checked } }))
                     }
-                    className="accent-[#00A884]"
+                    className="accent-[#1682FB]"
                   />
                 </label>
               </div>
@@ -781,17 +781,17 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                     ['experimentalFeatures', 'Experimental Labs'],
                   ] as const
                 ).map(([k, lbl]) => (
-                  <label key={k} className="p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between text-xs">
+                  <label key={k} className="p-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between text-xs">
                     <span>{lbl}</span>
                     <input
                       type="checkbox"
                       checked={Boolean(suite.advanced[k])}
                       onChange={(e) => onUpdateSuite((p) => ({ ...p, advanced: { ...p.advanced, [k]: e.target.checked } }))}
-                      className="accent-[#00A884]"
+                      className="accent-[#1682FB]"
                     />
                   </label>
                 ))}
-                <div className="p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between text-xs">
+                <div className="p-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between text-xs">
                   <span>Auto-Lock (min)</span>
                   <input
                     type="number"
@@ -801,7 +801,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                     onChange={(e) =>
                       onUpdateSuite((p) => ({ ...p, advanced: { ...p.advanced, autoLockMinutes: Number(e.target.value) || 0 } }))
                     }
-                    className="w-14 px-2 py-1 rounded bg-white dark:bg-[#2A3942] text-center"
+                    className="w-14 px-2 py-1 rounded bg-white dark:bg-[#233245] text-center"
                   />
                 </div>
               </div>
@@ -810,19 +810,19 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                   value={suite.advanced.proxyHost}
                   onChange={(e) => onUpdateSuite((p) => ({ ...p, advanced: { ...p.advanced, proxyHost: e.target.value } }))}
                   placeholder="Proxy Host (optional)"
-                  className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs"
+                  className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs"
                 />
                 <input
                   value={suite.advanced.proxyPort}
                   onChange={(e) => onUpdateSuite((p) => ({ ...p, advanced: { ...p.advanced, proxyPort: e.target.value } }))}
                   placeholder="Proxy Port"
-                  className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs"
+                  className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs"
                 />
               </div>
-              <div className="p-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between text-xs">
+              <div className="p-3 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between text-xs">
                 <div>
                   <div className="font-bold">Connection Diagnostics</div>
-                  <div className="text-[10.5px] text-[#667781]">
+                  <div className="text-[10.5px] text-[#657A94]">
                     {pingStatus || `Online: ${navigator.onLine ? 'Yes' : 'No'} · Version 2.5.0`}
                   </div>
                 </div>
@@ -835,7 +835,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                       setPingStatus(`Connected · ${navigator.onLine ? 'Healthy' : 'Offline'} (~${ms}ms UI)`);
                     }, 150);
                   }}
-                  className="px-3 py-1.5 rounded-full bg-[#00A884] text-white text-[11px] font-bold cursor-pointer"
+                  className="px-3 py-1.5 rounded-full bg-[#1682FB] text-white text-[11px] font-bold cursor-pointer"
                 >
                   Run Check
                 </button>
@@ -846,14 +846,14 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
           {/* BUSINESS & SHOPPING */}
           {tab === 'business' && (
             <div className="space-y-4">
-              <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2">
+              <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">
                 <label className="flex items-center justify-between text-xs font-bold">
                   <span>Enable Business Account Mode</span>
                   <input
                     type="checkbox"
                     checked={suite.business.enabled}
                     onChange={(e) => onUpdateSuite((p) => ({ ...p, business: { ...p.business, enabled: e.target.checked } }))}
-                    className="accent-[#00A884]"
+                    className="accent-[#1682FB]"
                   />
                 </label>
                 <div className="grid grid-cols-2 gap-2">
@@ -861,39 +861,39 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                     value={suite.business.name}
                     onChange={(e) => onUpdateSuite((p) => ({ ...p, business: { ...p.business, name: e.target.value } }))}
                     placeholder="Business Name"
-                    className="px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs"
+                    className="px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs"
                   />
                   <input
                     value={suite.business.category}
                     onChange={(e) => onUpdateSuite((p) => ({ ...p, business: { ...p.business, category: e.target.value } }))}
                     placeholder="Category"
-                    className="px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs"
+                    className="px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs"
                   />
                 </div>
                 <input
                   value={suite.business.greetingMessage}
                   onChange={(e) => onUpdateSuite((p) => ({ ...p, business: { ...p.business, greetingMessage: e.target.value } }))}
                   placeholder="Greeting Message"
-                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs"
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs"
                 />
                 <input
                   value={suite.business.awayMessage}
                   onChange={(e) => onUpdateSuite((p) => ({ ...p, business: { ...p.business, awayMessage: e.target.value } }))}
                   placeholder="Away Message"
-                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs"
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs"
                 />
               </div>
 
               {/* Catalog CRUD */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs font-bold text-[#008069] dark:text-[#00A884]">
+                <div className="flex items-center justify-between text-xs font-bold text-[#1668C7] dark:text-[#1682FB]">
                   <span>Catalog & Shopping Cart</span>
                   <span>Loyalty Points: {suite.business.loyaltyPoints}</span>
                 </div>
                 <div className="flex gap-2">
-                  <input value={prodTitle} onChange={(e) => setProdTitle(e.target.value)} placeholder="Product name" className="flex-1 px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs" />
-                  <input value={prodPrice} onChange={(e) => setProdPrice(e.target.value)} placeholder="₹ Price" type="number" className="w-24 px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs" />
-                  <input value={prodCategory} onChange={(e) => setProdCategory(e.target.value)} placeholder="Cat" className="w-24 px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs hidden sm:block" />
+                  <input value={prodTitle} onChange={(e) => setProdTitle(e.target.value)} placeholder="Product name" className="flex-1 px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs" />
+                  <input value={prodPrice} onChange={(e) => setProdPrice(e.target.value)} placeholder="₹ Price" type="number" className="w-24 px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs" />
+                  <input value={prodCategory} onChange={(e) => setProdCategory(e.target.value)} placeholder="Cat" className="w-24 px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs hidden sm:block" />
                   <button
                     type="button"
                     onClick={() => {
@@ -911,17 +911,17 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                       setProdTitle('');
                       setProdPrice('');
                     }}
-                    className="px-3 rounded-xl bg-[#00A884] text-white cursor-pointer"
+                    className="px-3 rounded-xl bg-[#1682FB] text-white cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                   </button>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {suite.business.catalog.map((pr) => (
-                    <div key={pr.id} className="p-3 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between gap-2 text-xs">
+                    <div key={pr.id} className="p-3 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between gap-2 text-xs">
                       <div className="min-w-0">
                         <div className="font-bold truncate">{pr.photoEmoji} {pr.title}</div>
-                        <div className="text-[10.5px] text-[#667781]">{pr.category} · ₹{pr.priceInr}</div>
+                        <div className="text-[10.5px] text-[#657A94]">{pr.category} · ₹{pr.priceInr}</div>
                       </div>
                       <button
                         type="button"
@@ -934,7 +934,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                             return { ...p, business: { ...p.business, cart: nextCart } };
                           })
                         }
-                        className="px-2.5 py-1 rounded-lg bg-[#00A884] text-white text-[10px] font-bold cursor-pointer shrink-0"
+                        className="px-2.5 py-1 rounded-lg bg-[#1682FB] text-white text-[10px] font-bold cursor-pointer shrink-0"
                       >
                         + Cart
                       </button>
@@ -943,25 +943,25 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                 </div>
 
                 {suite.business.cart.length > 0 && (
-                  <div className="p-3 rounded-2xl bg-[#00A884]/10 border border-[#00A884]/30 flex flex-wrap items-center gap-2 text-xs">
+                  <div className="p-3 rounded-2xl bg-[#1682FB]/10 border border-[#1682FB]/30 flex flex-wrap items-center gap-2 text-xs">
                     <span className="font-bold">Cart: ₹{cartTotal}</span>
-                    <input value={couponInput} onChange={(e) => setCouponInput(e.target.value)} placeholder="Coupon (WELCOME10)" className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#2A3942] text-[11px]" />
-                    <button type="button" onClick={placeOrder} className="px-3 py-1 rounded-full bg-[#00A884] text-white font-bold text-[11px] cursor-pointer">
+                    <input value={couponInput} onChange={(e) => setCouponInput(e.target.value)} placeholder="Coupon (WELCOME10)" className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#233245] text-[11px]" />
+                    <button type="button" onClick={placeOrder} className="px-3 py-1 rounded-full bg-[#1682FB] text-white font-bold text-[11px] cursor-pointer">
                       Place Order
                     </button>
                   </div>
                 )}
 
                 {suite.business.orders.map((ord) => (
-                  <div key={ord.id} className="p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between text-xs">
+                  <div key={ord.id} className="p-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between text-xs">
                     <div>
                       <div className="font-bold">{ord.invoiceNo} · ₹{ord.totalInr}</div>
-                      <div className="text-[10px] text-[#667781]">{ord.status.toUpperCase()} · {ord.items.length} item(s)</div>
+                      <div className="text-[10px] text-[#657A94]">{ord.status.toUpperCase()} · {ord.items.length} item(s)</div>
                     </div>
                     <button
                       type="button"
                       onClick={() => downloadJsonFile(`${ord.invoiceNo}.json`, ord)}
-                      className="text-[#00A884] font-bold text-[10.5px] cursor-pointer"
+                      className="text-[#1682FB] font-bold text-[10.5px] cursor-pointer"
                     >
                       Receipt
                     </button>
@@ -971,11 +971,11 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
 
               {/* CRM & Appointments */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="p-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2">
+                <div className="p-3 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">
                   <div className="text-xs font-bold">Customer CRM</div>
                   <div className="flex gap-1.5">
-                    <input value={crmName} onChange={(e) => setCrmName(e.target.value)} placeholder="Name" className="w-1/2 px-2 py-1.5 rounded-lg bg-white dark:bg-[#2A3942] text-[11px]" />
-                    <input value={crmPhone} onChange={(e) => setCrmPhone(e.target.value)} placeholder="Phone" className="flex-1 px-2 py-1.5 rounded-lg bg-white dark:bg-[#2A3942] text-[11px]" />
+                    <input value={crmName} onChange={(e) => setCrmName(e.target.value)} placeholder="Name" className="w-1/2 px-2 py-1.5 rounded-lg bg-white dark:bg-[#233245] text-[11px]" />
+                    <input value={crmPhone} onChange={(e) => setCrmPhone(e.target.value)} placeholder="Phone" className="flex-1 px-2 py-1.5 rounded-lg bg-white dark:bg-[#233245] text-[11px]" />
                     <button
                       type="button"
                       onClick={() => {
@@ -990,7 +990,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                         setCrmName('');
                         setCrmPhone('');
                       }}
-                      className="px-2 rounded-lg bg-[#00A884] text-white cursor-pointer"
+                      className="px-2 rounded-lg bg-[#1682FB] text-white cursor-pointer"
                     >
                       +
                     </button>
@@ -998,17 +998,17 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                   {suite.business.customers.slice(0, 4).map((c) => (
                     <div key={c.id} className="text-[11px] flex justify-between">
                       <span>{c.name} ({c.label})</span>
-                      <span className="text-[#667781]">{c.phone}</span>
+                      <span className="text-[#657A94]">{c.phone}</span>
                     </div>
                   ))}
                 </div>
 
-                <div className="p-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2">
+                <div className="p-3 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">
                   <div className="text-xs font-bold">Appointment Booking</div>
-                  <input value={apptName} onChange={(e) => setApptName(e.target.value)} placeholder="Customer" className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-[#2A3942] text-[11px]" />
+                  <input value={apptName} onChange={(e) => setApptName(e.target.value)} placeholder="Customer" className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-[#233245] text-[11px]" />
                   <div className="flex gap-1.5">
-                    <input value={apptService} onChange={(e) => setApptService(e.target.value)} placeholder="Service" className="flex-1 px-2 py-1.5 rounded-lg bg-white dark:bg-[#2A3942] text-[11px]" />
-                    <input value={apptTime} onChange={(e) => setApptTime(e.target.value)} type="datetime-local" className="px-2 py-1.5 rounded-lg bg-white dark:bg-[#2A3942] text-[10px]" />
+                    <input value={apptService} onChange={(e) => setApptService(e.target.value)} placeholder="Service" className="flex-1 px-2 py-1.5 rounded-lg bg-white dark:bg-[#233245] text-[11px]" />
+                    <input value={apptTime} onChange={(e) => setApptTime(e.target.value)} type="datetime-local" className="px-2 py-1.5 rounded-lg bg-white dark:bg-[#233245] text-[10px]" />
                     <button
                       type="button"
                       onClick={() => {
@@ -1023,7 +1023,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                         setApptName('');
                         setApptService('');
                       }}
-                      className="px-2 rounded-lg bg-[#00A884] text-white cursor-pointer"
+                      className="px-2 rounded-lg bg-[#1682FB] text-white cursor-pointer"
                     >
                       +
                     </button>
@@ -1036,25 +1036,25 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
           {/* PAYMENTS & BILLS */}
           {tab === 'payments' && (
             <div className="space-y-4">
-              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-[#54656F] dark:text-[#AEBAC1]">
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-[#4D627B] dark:text-[#9DB2CB]">
                 <strong>Compliance Note:</strong> Live bank-to-bank transfers & merchant payouts require regulated payment providers (UPI/bank licensing). Below you can use UPI deep links, payment requests, split bills, receipts & expense tracking safely.
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                <input value={suite.payments.upiId} onChange={(e) => onUpdateSuite((p) => ({ ...p, payments: { ...p.payments, upiId: e.target.value } }))} placeholder="Your UPI ID (name@bank)" className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs" />
-                <input value={suite.payments.paymentPin} onChange={(e) => onUpdateSuite((p) => ({ ...p, payments: { ...p.payments, paymentPin: e.target.value.slice(0, 6) } }))} type="password" placeholder="App Payment PIN" className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs" />
-                <select value={suite.payments.currency} onChange={(e) => onUpdateSuite((p) => ({ ...p, payments: { ...p.payments, currency: e.target.value as MingleSuiteState['payments']['currency'] } }))} className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs">
+                <input value={suite.payments.upiId} onChange={(e) => onUpdateSuite((p) => ({ ...p, payments: { ...p.payments, upiId: e.target.value } }))} placeholder="Your UPI ID (name@bank)" className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs" />
+                <input value={suite.payments.paymentPin} onChange={(e) => onUpdateSuite((p) => ({ ...p, payments: { ...p.payments, paymentPin: e.target.value.slice(0, 6) } }))} type="password" placeholder="App Payment PIN" className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs" />
+                <select value={suite.payments.currency} onChange={(e) => onUpdateSuite((p) => ({ ...p, payments: { ...p.payments, currency: e.target.value as MingleSuiteState['payments']['currency'] } }))} className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs">
                   <option value="INR">INR (₹)</option>
                   <option value="USD">USD ($)</option>
                   <option value="EUR">EUR (€)</option>
                   <option value="AED">AED</option>
                 </select>
               </div>
-              <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2">
+              <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">
                 <div className="text-xs font-bold">Record Payment / Send Request / Refund</div>
                 <div className="grid grid-cols-3 gap-2">
-                  <input value={payParty} onChange={(e) => setPayParty(e.target.value)} placeholder="Person / Merchant" className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs" />
-                  <input value={payAmt} onChange={(e) => setPayAmt(e.target.value)} type="number" placeholder="Amount" className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs" />
-                  <input value={payNote} onChange={(e) => setPayNote(e.target.value)} placeholder="Note" className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs" />
+                  <input value={payParty} onChange={(e) => setPayParty(e.target.value)} placeholder="Person / Merchant" className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs" />
+                  <input value={payAmt} onChange={(e) => setPayAmt(e.target.value)} type="number" placeholder="Amount" className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs" />
+                  <input value={payNote} onChange={(e) => setPayNote(e.target.value)} placeholder="Note" className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs" />
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {(['send', 'receive', 'request', 'refund'] as const).map((tp) => (
@@ -1088,7 +1088,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                         setPayNote('');
                         flash(`${tp.toUpperCase()} entry logged!`);
                       }}
-                      className="px-3 py-1.5 rounded-full bg-[#00A884] text-white text-[11px] font-bold uppercase cursor-pointer"
+                      className="px-3 py-1.5 rounded-full bg-[#1682FB] text-white text-[11px] font-bold uppercase cursor-pointer"
                     >
                       + {tp}
                     </button>
@@ -1096,7 +1096,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                   {suite.payments.upiId && Number(payAmt) > 0 && (
                     <a
                       href={`upi://pay?pa=${encodeURIComponent(suite.payments.upiId)}&am=${encodeURIComponent(payAmt)}&cu=INR&tn=${encodeURIComponent(payNote || 'MingleWaveChat')}`}
-                      className="px-3 py-1.5 rounded-full bg-amber-500 text-[#111B21] text-[11px] font-bold"
+                      className="px-3 py-1.5 rounded-full bg-amber-500 text-[#0B1220] text-[11px] font-bold"
                     >
                       Open UPI App
                     </a>
@@ -1105,12 +1105,12 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
               </div>
 
               {/* Split Bill Calculator */}
-              <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2">
+              <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">
                 <div className="text-xs font-bold">Split Bills & Group Expense Tracker</div>
                 <div className="grid grid-cols-3 gap-2">
-                  <input value={splitTitle} onChange={(e) => setSplitTitle(e.target.value)} placeholder="Trip / Dinner" className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs" />
-                  <input value={splitTotal} onChange={(e) => setSplitTotal(e.target.value)} type="number" placeholder="Total ₹" className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs" />
-                  <input value={splitMembers} onChange={(e) => setSplitMembers(e.target.value)} placeholder="A, B, C" className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs" />
+                  <input value={splitTitle} onChange={(e) => setSplitTitle(e.target.value)} placeholder="Trip / Dinner" className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs" />
+                  <input value={splitTotal} onChange={(e) => setSplitTotal(e.target.value)} type="number" placeholder="Total ₹" className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs" />
+                  <input value={splitMembers} onChange={(e) => setSplitMembers(e.target.value)} placeholder="A, B, C" className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs" />
                 </div>
                 <button
                   type="button"
@@ -1128,24 +1128,24 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                     setSplitTitle('');
                     setSplitTotal('');
                   }}
-                  className="px-4 py-1.5 rounded-full bg-[#00A884] text-white text-xs font-bold cursor-pointer"
+                  className="px-4 py-1.5 rounded-full bg-[#1682FB] text-white text-xs font-bold cursor-pointer"
                 >
                   Split Bill
                 </button>
                 {suite.payments.splitBills.map((sb) => (
-                  <div key={sb.id} className="text-xs p-2 rounded-xl bg-white dark:bg-[#2A3942] flex justify-between">
+                  <div key={sb.id} className="text-xs p-2 rounded-xl bg-white dark:bg-[#233245] flex justify-between">
                     <span>{sb.title} ({sb.members.length} ppl)</span>
-                    <strong className="text-[#00A884]">₹{sb.perPerson} each</strong>
+                    <strong className="text-[#1682FB]">₹{sb.perPerson} each</strong>
                   </div>
                 ))}
               </div>
               {suite.payments.transactions.map((tx) => (
-                <div key={tx.id} className="p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between text-xs">
+                <div key={tx.id} className="p-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between text-xs">
                   <div>
                     <div className="font-bold uppercase">{tx.type} · {tx.counterparty}</div>
-                    <div className="text-[10px] text-[#667781]">{tx.refId} · {tx.note || tx.status}</div>
+                    <div className="text-[10px] text-[#657A94]">{tx.refId} · {tx.note || tx.status}</div>
                   </div>
-                  <span className="font-bold text-[#00A884]">{tx.currency} {tx.amount}</span>
+                  <span className="font-bold text-[#1682FB]">{tx.currency} {tx.amount}</span>
                 </div>
               ))}
             </div>
@@ -1167,23 +1167,23 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                     ['creatorMode', 'Creator Mode'],
                   ] as const
                 ).map(([k, lbl]) => (
-                  <label key={k} className="p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between text-[11px] font-semibold">
+                  <label key={k} className="p-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between text-[11px] font-semibold">
                     <span>{lbl}</span>
                     <input
                       type="checkbox"
                       checked={Boolean(suite.nextLevel[k])}
                       onChange={(e) => onUpdateSuite((p) => ({ ...p, nextLevel: { ...p.nextLevel, [k]: e.target.checked } }))}
-                      className="accent-[#00A884]"
+                      className="accent-[#1682FB]"
                     />
                   </label>
                 ))}
               </div>
 
               {/* Audio Rooms */}
-              <div className="p-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2">
+              <div className="p-3 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">
                 <div className="text-xs font-bold">Live Audio Rooms & Shared Spaces</div>
                 <div className="flex gap-2">
-                  <input value={roomTitle} onChange={(e) => setRoomTitle(e.target.value)} placeholder="Start a live audio room..." className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs" />
+                  <input value={roomTitle} onChange={(e) => setRoomTitle(e.target.value)} placeholder="Start a live audio room..." className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs" />
                   <button
                     type="button"
                     onClick={() => {
@@ -1197,13 +1197,13 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                       }));
                       setRoomTitle('');
                     }}
-                    className="px-3 rounded-xl bg-[#00A884] text-white text-xs font-bold cursor-pointer"
+                    className="px-3 rounded-xl bg-[#1682FB] text-white text-xs font-bold cursor-pointer"
                   >
                     Host
                   </button>
                 </div>
                 {suite.nextLevel.audioRooms.map((rm) => (
-                  <div key={rm.id} className="p-2 rounded-xl bg-white dark:bg-[#2A3942] flex items-center justify-between text-xs">
+                  <div key={rm.id} className="p-2 rounded-xl bg-white dark:bg-[#233245] flex items-center justify-between text-xs">
                     <span><strong>{rm.title}</strong> · {rm.listeners} listening</span>
                     <button
                       type="button"
@@ -1218,7 +1218,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                           },
                         }))
                       }
-                      className="px-2.5 py-1 rounded-full bg-[#00A884] text-white text-[10px] font-bold cursor-pointer"
+                      className="px-2.5 py-1 rounded-full bg-[#1682FB] text-white text-[10px] font-bold cursor-pointer"
                     >
                       {rm.joined ? 'Leave' : 'Join'}
                     </button>
@@ -1228,10 +1228,10 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
 
               {/* Shared Tasks & Calendar Events */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="p-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2">
+                <div className="p-3 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">
                   <div className="text-xs font-bold">Shared Task Lists</div>
                   <div className="flex gap-1.5">
-                    <input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder="Add shared task" className="flex-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#2A3942] text-xs" />
+                    <input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder="Add shared task" className="flex-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#233245] text-xs" />
                     <button
                       type="button"
                       onClick={() => {
@@ -1239,24 +1239,24 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                         onUpdateSuite((p) => ({ ...p, nextLevel: { ...p.nextLevel, sharedTasks: [{ id: `t_${Date.now()}`, title: taskTitle.trim(), assignee: 'Team', done: false }, ...p.nextLevel.sharedTasks] } }));
                         setTaskTitle('');
                       }}
-                      className="px-2.5 rounded-lg bg-[#00A884] text-white cursor-pointer"
+                      className="px-2.5 rounded-lg bg-[#1682FB] text-white cursor-pointer"
                     >
                       +
                     </button>
                   </div>
                   {suite.nextLevel.sharedTasks.map((tk) => (
                     <label key={tk.id} className="flex items-center gap-2 text-xs">
-                      <input type="checkbox" checked={tk.done} onChange={() => onUpdateSuite((p) => ({ ...p, nextLevel: { ...p.nextLevel, sharedTasks: p.nextLevel.sharedTasks.map((x) => (x.id === tk.id ? { ...x, done: !x.done } : x)) } }))} className="accent-[#00A884]" />
+                      <input type="checkbox" checked={tk.done} onChange={() => onUpdateSuite((p) => ({ ...p, nextLevel: { ...p.nextLevel, sharedTasks: p.nextLevel.sharedTasks.map((x) => (x.id === tk.id ? { ...x, done: !x.done } : x)) } }))} className="accent-[#1682FB]" />
                       <span className={tk.done ? 'line-through opacity-55' : ''}>{tk.title}</span>
                     </label>
                   ))}
                 </div>
 
-                <div className="p-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2">
+                <div className="p-3 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">
                   <div className="text-xs font-bold">Shared Calendar & Events</div>
                   <div className="flex gap-1.5">
-                    <input value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} placeholder="Event title" className="flex-1 px-2 py-1.5 rounded-lg bg-white dark:bg-[#2A3942] text-xs" />
-                    <input type="date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} className="px-2 py-1.5 rounded-lg bg-white dark:bg-[#2A3942] text-[10px]" />
+                    <input value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} placeholder="Event title" className="flex-1 px-2 py-1.5 rounded-lg bg-white dark:bg-[#233245] text-xs" />
+                    <input type="date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} className="px-2 py-1.5 rounded-lg bg-white dark:bg-[#233245] text-[10px]" />
                     <button
                       type="button"
                       onClick={() => {
@@ -1264,13 +1264,13 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                         onUpdateSuite((p) => ({ ...p, nextLevel: { ...p.nextLevel, sharedEvents: [{ id: `ev_${Date.now()}`, title: eventTitle.trim(), dateTime: eventDate, location: 'Online' }, ...p.nextLevel.sharedEvents] } }));
                         setEventTitle('');
                       }}
-                      className="px-2.5 rounded-lg bg-[#00A884] text-white cursor-pointer"
+                      className="px-2.5 rounded-lg bg-[#1682FB] text-white cursor-pointer"
                     >
                       +
                     </button>
                   </div>
                   {suite.nextLevel.sharedEvents.map((ev) => (
-                    <div key={ev.id} className="text-xs">{ev.title} · <span className="text-[#667781]">{ev.dateTime}</span></div>
+                    <div key={ev.id} className="text-xs">{ev.title} · <span className="text-[#657A94]">{ev.dateTime}</span></div>
                   ))}
                 </div>
               </div>
@@ -1280,8 +1280,8 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                 <div className="p-3 rounded-2xl bg-red-500/10 border border-red-500/30 space-y-2">
                   <div className="text-xs font-bold text-red-500">Emergency SOS Contacts</div>
                   <div className="flex gap-1.5">
-                    <input value={sosName} onChange={(e) => setSosName(e.target.value)} placeholder="Name" className="w-1/2 px-2 py-1.5 rounded-lg bg-white dark:bg-[#2A3942] text-xs" />
-                    <input value={sosPhone} onChange={(e) => setSosPhone(e.target.value)} placeholder="Phone" className="flex-1 px-2 py-1.5 rounded-lg bg-white dark:bg-[#2A3942] text-xs" />
+                    <input value={sosName} onChange={(e) => setSosName(e.target.value)} placeholder="Name" className="w-1/2 px-2 py-1.5 rounded-lg bg-white dark:bg-[#233245] text-xs" />
+                    <input value={sosPhone} onChange={(e) => setSosPhone(e.target.value)} placeholder="Phone" className="flex-1 px-2 py-1.5 rounded-lg bg-white dark:bg-[#233245] text-xs" />
                     <button
                       type="button"
                       onClick={() => {
@@ -1303,9 +1303,9 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                   ))}
                 </div>
 
-                <div className="p-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2">
+                <div className="p-3 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">
                   <div className="text-xs font-bold">Send Digital Gift</div>
-                  <input value={giftTo} onChange={(e) => setGiftTo(e.target.value)} placeholder="Recipient name" className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#2A3942] text-xs" />
+                  <input value={giftTo} onChange={(e) => setGiftTo(e.target.value)} placeholder="Recipient name" className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#233245] text-xs" />
                   <div className="flex flex-wrap gap-1.5">
                     {['🌹 Rose', '👑 Crown', '🚀 Rocket', '💎 Gem'].map((gf) => (
                       <button
@@ -1316,7 +1316,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                           onUpdateSuite((p) => ({ ...p, nextLevel: { ...p.nextLevel, giftsSent: [{ id: `g_${Date.now()}`, gift: gf, to: giftTo.trim(), atMs: Date.now() }, ...p.nextLevel.giftsSent] } }));
                           flash(`Sent ${gf} to ${giftTo.trim()}!`);
                         }}
-                        className="px-2.5 py-1 rounded-full bg-white dark:bg-[#2A3942] text-xs font-semibold cursor-pointer"
+                        className="px-2.5 py-1 rounded-full bg-white dark:bg-[#233245] text-xs font-semibold cursor-pointer"
                       >
                         {gf}
                       </button>
@@ -1326,16 +1326,16 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
               </div>
 
               {/* Mini Chat Game: Tic-Tac-Toe */}
-              <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] flex flex-col sm:flex-row items-center gap-4">
+              <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] flex flex-col sm:flex-row items-center gap-4">
                 <div className="space-y-1 text-center sm:text-left">
                   <div className="text-xs font-bold flex items-center justify-center sm:justify-start gap-1.5">
-                    <Gamepad2 className="w-4 h-4 text-[#00A884]" />
+                    <Gamepad2 className="w-4 h-4 text-[#1682FB]" />
                     <span>Mini Game: Tic-Tac-Toe</span>
                   </div>
-                  <div className="text-[11px] text-[#667781]">
+                  <div className="text-[11px] text-[#657A94]">
                     {winner ? (winner === 'Draw' ? 'Match Draw!' : `Winner: ${winner}!`) : `Turn: ${xTurn ? 'X' : 'O'}`}
                   </div>
-                  <button type="button" onClick={() => { setBoard(Array(9).fill(null)); setXTurn(true); }} className="px-3 py-1 rounded-full bg-[#00A884] text-white text-[10.5px] font-bold cursor-pointer">
+                  <button type="button" onClick={() => { setBoard(Array(9).fill(null)); setXTurn(true); }} className="px-3 py-1 rounded-full bg-[#1682FB] text-white text-[10.5px] font-bold cursor-pointer">
                     Reset
                   </button>
                 </div>
@@ -1351,7 +1351,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                         setBoard(next);
                         setXTurn(!xTurn);
                       }}
-                      className="w-11 h-11 rounded-xl bg-white dark:bg-[#2A3942] font-extrabold text-sm text-[#00A884] cursor-pointer"
+                      className="w-11 h-11 rounded-xl bg-white dark:bg-[#233245] font-extrabold text-sm text-[#1682FB] cursor-pointer"
                     >
                       {cell}
                     </button>

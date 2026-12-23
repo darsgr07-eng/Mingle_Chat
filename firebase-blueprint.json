@@ -397,6 +397,25 @@
         "uid", "email", "planId", "provider", "paymentId", "redeemCodeHash",
         "amountInr", "activatedAtMs", "expiresAtMs", "revoked", "createdAt", "updatedAt"
       ]
+    },
+    "UserModeration": {
+      "title": "UserModeration",
+      "description": "Server-enforced account moderation status (active, restricted, suspended, banned) and blue verification flag controlled strictly by the app owner admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["active", "suspended", "restricted", "banned"] },
+        "verified": { "type": "boolean" },
+        "reason": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "restrictedUntilMs": { "type": "number", "minimum": 0 },
+        "updatedByEmail": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "status", "verified", "reason", "restrictedUntilMs",
+        "updatedByEmail", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -463,6 +482,10 @@
     "/premiumEntitlements/{userId}": {
       "schema": { "$ref": "#/entities/PremiumEntitlement" },
       "description": "User Premium entitlements protected by atomic redeem code burn or owner admin authorization."
+    },
+    "/userModeration/{userId}": {
+      "schema": { "$ref": "#/entities/UserModeration" },
+      "description": "Server-enforced account moderation records (ban, suspend, restrict, verify) managed strictly by the owner admin and readable by the target user."
     }
   }
 }

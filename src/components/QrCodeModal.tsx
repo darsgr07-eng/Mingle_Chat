@@ -163,7 +163,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
       margin: 2,
       errorCorrectionLevel: 'M',
       color: {
-        dark: '#111B21',
+        dark: '#0B1220',
         light: '#FFFFFF',
       },
     })
@@ -393,10 +393,10 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
-      <div className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl border border-black/10 dark:border-white/10 max-h-[92dvh] flex flex-col">
+      <div className="w-full max-w-md bg-white dark:bg-[#17212B] rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl border border-black/10 dark:border-white/10 max-h-[92dvh] flex flex-col">
         {/* Header */}
         <header className="px-4 py-3 flex items-center justify-between border-b border-black/10 dark:border-white/10 shrink-0">
-          <h2 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+          <h2 className="text-base font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
             {mode === 'login' ? 'Scan QR Code to Log In' : 'QR Code'}
           </h2>
           <button
@@ -405,7 +405,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
               stopCamera();
               onClose();
             }}
-            className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center rounded-full text-[#667781] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center rounded-full text-[#657A94] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
             aria-label="Close QR screen"
           >
             <X className="w-5 h-5" />
@@ -424,8 +424,8 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
               }}
               className={`py-3 text-sm font-semibold flex items-center justify-center gap-2 border-b-2 transition-colors cursor-pointer ${
                 tab === 'qr'
-                  ? 'border-[#00A884] text-[#008069] dark:text-[#00A884]'
-                  : 'border-transparent text-[#667781] dark:text-[#8696A0]'
+                  ? 'border-[#1682FB] text-[#1668C7] dark:text-[#1682FB]'
+                  : 'border-transparent text-[#657A94] dark:text-[#7C92AD]'
               }`}
             >
               <QrCode className="w-4 h-4" />
@@ -440,8 +440,8 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
               }}
               className={`py-3 text-sm font-semibold flex items-center justify-center gap-2 border-b-2 transition-colors cursor-pointer ${
                 tab === 'scan'
-                  ? 'border-[#00A884] text-[#008069] dark:text-[#00A884]'
-                  : 'border-transparent text-[#667781] dark:text-[#8696A0]'
+                  ? 'border-[#1682FB] text-[#1668C7] dark:text-[#1682FB]'
+                  : 'border-transparent text-[#657A94] dark:text-[#7C92AD]'
               }`}
             >
               <ScanLine className="w-4 h-4" />
@@ -456,10 +456,10 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
             <div className="flex flex-col items-center text-center space-y-4">
               <div className="flex flex-col items-center gap-1.5">
                 <Avatar src={account.photoURL} name={account.displayName} size="lg" />
-                <div className="text-base font-bold text-[#111B21] dark:text-[#E9EDEF]">
+                <div className="text-base font-bold text-[#0B1220] dark:text-[#EEF4FC]">
                   {account.displayName}
                 </div>
-                <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                <div className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                   MingleWaveChat Login QR Code
                 </div>
               </div>
@@ -472,14 +472,14 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                     className="w-56 h-56 sm:w-60 sm:h-60 object-contain"
                   />
                 ) : (
-                  <div className="w-56 h-56 flex items-center justify-center text-xs text-[#667781]">
+                  <div className="w-56 h-56 flex items-center justify-center text-xs text-[#657A94]">
                     Generating QR code...
                   </div>
                 )}
               </div>
 
-              <p className="text-xs text-[#667781] dark:text-[#8696A0] max-w-xs leading-relaxed">
-                Scan this QR code or share the QR link on another device to jump straight into login for <span className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">{account.email}</span>.
+              <p className="text-xs text-[#657A94] dark:text-[#7C92AD] max-w-xs leading-relaxed">
+                Scan this QR code or share the QR link on another device to jump straight into login for <span className="font-semibold text-[#0B1220] dark:text-[#EEF4FC]">{account.email}</span>.
               </p>
 
               <div className="flex items-center gap-2 w-full">
@@ -487,7 +487,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                   type="button"
                   onClick={handleDownloadQr}
                   disabled={!qrDataUrl}
-                  className="flex-1 min-h-[44px] py-2.5 px-3 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 min-h-[44px] py-2.5 px-3 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
                   <span>Save QR</span>
@@ -495,9 +495,9 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                 <button
                   type="button"
                   onClick={handleCopyQrLink}
-                  className="flex-1 min-h-[44px] py-2.5 px-3 rounded-full bg-[#F0F2F5] dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 min-h-[44px] py-2.5 px-3 rounded-full bg-[#EFF3F8] dark:bg-[#233245] text-[#0B1220] dark:text-[#EEF4FC] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  {copiedEmail ? <Check className="w-4 h-4 text-[#00A884]" /> : <Copy className="w-4 h-4" />}
+                  {copiedEmail ? <Check className="w-4 h-4 text-[#1682FB]" /> : <Copy className="w-4 h-4" />}
                   <span>{copiedEmail ? 'Link Copied' : 'Copy QR Link'}</span>
                 </button>
                 <button
@@ -505,7 +505,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                   onClick={() =>
                     setQrTokenSeed(Math.random().toString(36).slice(2, 10))
                   }
-                  className="min-w-[44px] min-h-[44px] rounded-full bg-[#F0F2F5] dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] flex items-center justify-center cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] rounded-full bg-[#EFF3F8] dark:bg-[#233245] text-[#0B1220] dark:text-[#EEF4FC] flex items-center justify-center cursor-pointer"
                   aria-label="Regenerate QR code"
                   title="Regenerate QR code"
                 >
@@ -518,13 +518,13 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
           {tab === 'scan' && (
             <div className="flex flex-col items-center space-y-4">
               {scannedResult ? (
-                <div className="w-full p-5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] text-center space-y-3">
-                  <CheckCircle2 className="w-10 h-10 text-[#00A884] mx-auto" />
+                <div className="w-full p-5 rounded-2xl bg-[#EFF3F8] dark:bg-[#233245] text-center space-y-3">
+                  <CheckCircle2 className="w-10 h-10 text-[#1682FB] mx-auto" />
                   <div>
-                    <div className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                    <div className="text-base font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                       {scannedResult.displayName}
                     </div>
-                    <div className="flex items-center justify-center gap-2 text-xs text-[#667781] dark:text-[#8696A0]">
+                    <div className="flex items-center justify-center gap-2 text-xs text-[#657A94] dark:text-[#7C92AD]">
                       <span className="truncate max-w-[210px]">{scannedResult.email}</span>
                       <button
                         type="button"
@@ -537,14 +537,14 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                             // Ignore clipboard error
                           }
                         }}
-                        className="p-1 rounded-md hover:bg-black/10 dark:hover:bg-white/10 text-[#008069] dark:text-[#00A884] cursor-pointer shrink-0"
+                        className="p-1 rounded-md hover:bg-black/10 dark:hover:bg-white/10 text-[#1668C7] dark:text-[#1682FB] cursor-pointer shrink-0"
                         aria-label="Copy email"
                       >
                         {copiedEmail ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                       </button>
                     </div>
                   </div>
-                  <p className="text-[11px] text-[#667781] dark:text-[#8696A0] leading-relaxed">
+                  <p className="text-[11px] text-[#657A94] dark:text-[#7C92AD] leading-relaxed">
                     For security, tapping the button will verify your Google / account and sign you in immediately.
                   </p>
                   {scanError && (
@@ -568,7 +568,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                         setLoggingIn(false);
                       }
                     }}
-                    className="w-full min-h-[46px] py-2.5 px-5 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-60 text-white font-semibold text-sm cursor-pointer"
+                    className="w-full min-h-[46px] py-2.5 px-5 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-60 text-white font-semibold text-sm cursor-pointer"
                   >
                     {loggingIn ? 'Signing in...' : 'Log in with this QR Code'}
                   </button>
@@ -578,14 +578,14 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                       setScanError(null);
                       setScannedResult(null);
                     }}
-                    className="text-xs text-[#008069] dark:text-[#00A884] font-medium hover:underline cursor-pointer"
+                    className="text-xs text-[#1668C7] dark:text-[#1682FB] font-medium hover:underline cursor-pointer"
                   >
                     Scan another QR code
                   </button>
                 </div>
               ) : (
                 <>
-                  <div className="relative w-full max-w-[280px] aspect-square rounded-3xl overflow-hidden bg-[#0B141A] flex items-center justify-center border border-black/10 dark:border-white/10">
+                  <div className="relative w-full max-w-[280px] aspect-square rounded-3xl overflow-hidden bg-[#0E1621] flex items-center justify-center border border-black/10 dark:border-white/10">
                     <video
                       ref={videoRef}
                       playsInline
@@ -595,7 +595,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                     <canvas ref={canvasRef} className="hidden" />
                     {cameraActive ? (
                       <>
-                        <div className="absolute inset-8 rounded-2xl border-2 border-[#25D366] pointer-events-none shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
+                        <div className="absolute inset-8 rounded-2xl border-2 border-[#2AABEE] pointer-events-none shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
                         <button
                           type="button"
                           onClick={() =>
@@ -624,7 +624,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                     </div>
                   )}
 
-                  <p className="text-xs text-[#667781] dark:text-[#8696A0] text-center">
+                  <p className="text-xs text-[#657A94] dark:text-[#7C92AD] text-center">
                     Point your camera at a MingleWaveChat QR code, pick a saved screenshot, or paste the QR link below.
                   </p>
 
@@ -639,16 +639,16 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="w-full min-h-[46px] py-2.5 px-4 rounded-full bg-[#F0F2F5] dark:bg-[#2A3942] hover:bg-[#E4E7EA] dark:hover:bg-[#32434D] text-[#111B21] dark:text-[#E9EDEF] text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full min-h-[46px] py-2.5 px-4 rounded-full bg-[#EFF3F8] dark:bg-[#233245] hover:bg-[#E4E7EA] dark:hover:bg-[#32434D] text-[#0B1220] dark:text-[#EEF4FC] text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <ImageUp className="w-4 h-4 text-[#00A884]" />
+                    <ImageUp className="w-4 h-4 text-[#1682FB]" />
                     <span>Scan QR Image from Device</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setShowManualInput((v) => !v)}
-                    className="text-xs text-[#008069] dark:text-[#00A884] font-semibold hover:underline cursor-pointer"
+                    className="text-xs text-[#1668C7] dark:text-[#1682FB] font-semibold hover:underline cursor-pointer"
                   >
                     {showManualInput ? 'Hide paste box' : 'Camera not working? Paste QR Link'}
                   </button>
@@ -660,13 +660,13 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                         value={manualQrText}
                         onChange={(e) => setManualQrText(e.target.value)}
                         placeholder="Paste ?mingleQr=... link or QR code text"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
                       />
                       <button
                         type="button"
                         onClick={() => void handleDecodedString(manualQrText)}
                         disabled={!manualQrText.trim()}
-                        className="w-full py-2.5 rounded-full bg-[#00A884] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                        className="w-full py-2.5 rounded-full bg-[#1682FB] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                       >
                         Verify QR Link
                       </button>

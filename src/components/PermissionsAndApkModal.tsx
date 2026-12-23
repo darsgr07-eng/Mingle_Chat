@@ -198,12 +198,12 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
       <div
         style={{ maxHeight: 'calc(var(--visual-viewport-height, 100dvh) - 20px)' }}
-        className="w-full max-w-lg bg-white dark:bg-[#111B21] rounded-t-3xl sm:rounded-2xl flex flex-col shadow-2xl border border-black/10 dark:border-white/10 overflow-hidden min-h-0"
+        className="w-full max-w-lg bg-white dark:bg-[#0B1220] rounded-t-3xl sm:rounded-2xl flex flex-col shadow-2xl border border-black/10 dark:border-white/10 overflow-hidden min-h-0"
       >
         {/* Header */}
-        <div className="px-4 py-3.5 bg-[#008069] dark:bg-[#202C33] text-white flex items-center justify-between shrink-0">
+        <div className="px-4 py-3.5 bg-[#1668C7] dark:bg-[#17212B] text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
-            <ShieldCheck className="w-6 h-6 text-[#25D366]" />
+            <ShieldCheck className="w-6 h-6 text-[#2AABEE]" />
             <div>
               <h2 className="text-base font-bold leading-tight">
                 Mobile Permissions & APK Setup
@@ -224,14 +224,14 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
         </div>
 
         {/* Tab Switcher */}
-        <div className="px-4 pt-3 pb-2 bg-[#F0F2F5] dark:bg-[#182229] border-b border-black/5 dark:border-white/10 flex gap-2 shrink-0">
+        <div className="px-4 pt-3 pb-2 bg-[#EFF3F8] dark:bg-[#111B2E] border-b border-black/5 dark:border-white/10 flex gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setTab('permissions')}
             className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
               tab === 'permissions'
-                ? 'bg-[#00A884] text-white shadow-xs'
-                : 'bg-white dark:bg-[#202C33] text-[#54656F] dark:text-[#8696A0] hover:text-[#111B21]'
+                ? 'bg-[#1682FB] text-white shadow-xs'
+                : 'bg-white dark:bg-[#17212B] text-[#4D627B] dark:text-[#7C92AD] hover:text-[#0B1220]'
             }`}
           >
             <ShieldCheck className="w-4 h-4" />
@@ -242,8 +242,8 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
             onClick={() => setTab('apk')}
             className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
               tab === 'apk'
-                ? 'bg-[#00A884] text-white shadow-xs'
-                : 'bg-white dark:bg-[#202C33] text-[#54656F] dark:text-[#8696A0] hover:text-[#111B21]'
+                ? 'bg-[#1682FB] text-white shadow-xs'
+                : 'bg-white dark:bg-[#17212B] text-[#4D627B] dark:text-[#7C92AD] hover:text-[#0B1220]'
             }`}
           >
             <ArrowDownToLine className="w-4 h-4" />
@@ -288,7 +288,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                     type="button"
                     onClick={handleGrantAll}
                     disabled={grantingAll}
-                    className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#00A884] hover:bg-[#008F72] text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs cursor-pointer shrink-0"
+                    className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#1682FB] hover:bg-[#008F72] text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs cursor-pointer shrink-0"
                   >
                     {grantingAll ? (
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -301,14 +301,14 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
               </div>
 
               {/* Permission Item: Microphone */}
-              <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] border border-black/5 dark:border-white/5 space-y-3">
+              <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] border border-black/5 dark:border-white/5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-[#00A884] flex items-center justify-center shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-[#1682FB] flex items-center justify-center shrink-0">
                       <Mic className="w-5 h-5" />
                     </div>
                     <div>
-                      <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] flex items-center gap-2">
+                      <div className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC] flex items-center gap-2">
                         <span>Microphone</span>
                         <span
                           className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
@@ -326,7 +326,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                               : 'NEEDS ACCESS'}
                         </span>
                       </div>
-                      <div className="text-xs text-[#54656F] dark:text-[#8696A0]">
+                      <div className="text-xs text-[#4D627B] dark:text-[#7C92AD]">
                         For voice notes, voice/video calls, and AI Assistant audio.
                       </div>
                     </div>
@@ -336,7 +336,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                     <button
                       type="button"
                       onClick={handleTestMic}
-                      className="px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-[#2A3942] hover:bg-black/5 text-[#111B21] dark:text-[#E9EDEF] border border-black/10 dark:border-white/10 cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-[#233245] hover:bg-black/5 text-[#0B1220] dark:text-[#EEF4FC] border border-black/10 dark:border-white/10 cursor-pointer"
                     >
                       {testingMic ? 'Stop Test' : 'Test Live'}
                     </button>
@@ -344,7 +344,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                       <button
                         type="button"
                         onClick={requestMicrophone}
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#00A884] text-white hover:bg-[#008F72] cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1682FB] text-white hover:bg-[#008F72] cursor-pointer"
                       >
                         Allow
                       </button>
@@ -353,9 +353,9 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                 </div>
 
                 {testingMic && (
-                  <div className="p-2.5 rounded-xl bg-white dark:bg-[#2A3942] flex items-center gap-3 text-xs">
+                  <div className="p-2.5 rounded-xl bg-white dark:bg-[#233245] flex items-center gap-3 text-xs">
                     <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
-                    <span className="font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                    <span className="font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                       Speak now:
                     </span>
                     <div className="flex-1 h-3 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
@@ -372,14 +372,14 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
               </div>
 
               {/* Permission Item: Camera */}
-              <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] border border-black/5 dark:border-white/5 space-y-3">
+              <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] border border-black/5 dark:border-white/5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-blue-500/15 text-blue-500 flex items-center justify-center shrink-0">
                       <Video className="w-5 h-5" />
                     </div>
                     <div>
-                      <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] flex items-center gap-2">
+                      <div className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC] flex items-center gap-2">
                         <span>Camera</span>
                         <span
                           className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
@@ -397,7 +397,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                               : 'NEEDS ACCESS'}
                         </span>
                       </div>
-                      <div className="text-xs text-[#54656F] dark:text-[#8696A0]">
+                      <div className="text-xs text-[#4D627B] dark:text-[#7C92AD]">
                         For HD video calling, taking status photos, and QR login.
                       </div>
                     </div>
@@ -407,7 +407,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                     <button
                       type="button"
                       onClick={handleTestCamera}
-                      className="px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-[#2A3942] hover:bg-black/5 text-[#111B21] dark:text-[#E9EDEF] border border-black/10 dark:border-white/10 cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-[#233245] hover:bg-black/5 text-[#0B1220] dark:text-[#EEF4FC] border border-black/10 dark:border-white/10 cursor-pointer"
                     >
                       {cameraStream ? 'Close Cam' : 'Preview'}
                     </button>
@@ -415,7 +415,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                       <button
                         type="button"
                         onClick={requestCamera}
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#00A884] text-white hover:bg-[#008F72] cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1682FB] text-white hover:bg-[#008F72] cursor-pointer"
                       >
                         Allow
                       </button>
@@ -444,13 +444,13 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
               </div>
 
               {/* Permission Item: Notifications */}
-              <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] border border-black/5 dark:border-white/5 flex items-center justify-between gap-2">
+              <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] border border-black/5 dark:border-white/5 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-xl bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0">
                     <Tv2 className="w-5 h-5" />
                   </div>
                   <div>
-                    <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] flex items-center gap-2">
+                    <div className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC] flex items-center gap-2">
                       <span>Notifications</span>
                       <span
                         className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
@@ -468,7 +468,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                             : 'NEEDS SETUP'}
                       </span>
                     </div>
-                    <div className="text-xs text-[#54656F] dark:text-[#8696A0]">
+                    <div className="text-xs text-[#4D627B] dark:text-[#7C92AD]">
                       Get instant alerts for incoming voice/video calls & messages.
                     </div>
                   </div>
@@ -478,7 +478,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                   <button
                     type="button"
                     onClick={requestNotifications}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#00A884] text-white hover:bg-[#008F72] cursor-pointer shrink-0"
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#1682FB] text-white hover:bg-[#008F72] cursor-pointer shrink-0"
                   >
                     Enable
                   </button>
@@ -486,13 +486,13 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
               </div>
 
               {/* Permission Item: Location */}
-              <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] border border-black/5 dark:border-white/5 flex items-center justify-between gap-2">
+              <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] border border-black/5 dark:border-white/5 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 flex items-center justify-center shrink-0">
                     <MapPin className="w-5 h-5" />
                   </div>
                   <div>
-                    <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] flex items-center gap-2">
+                    <div className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC] flex items-center gap-2">
                       <span>Location</span>
                       <span
                         className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
@@ -510,7 +510,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                             : 'OPTIONAL'}
                       </span>
                     </div>
-                    <div className="text-xs text-[#54656F] dark:text-[#8696A0]">
+                    <div className="text-xs text-[#4D627B] dark:text-[#7C92AD]">
                       Required only when you choose to share your location in chat.
                     </div>
                   </div>
@@ -520,7 +520,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                   <button
                     type="button"
                     onClick={requestGeolocation}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-[#2A3942] border border-black/10 dark:border-white/10 hover:bg-black/5 cursor-pointer shrink-0"
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-[#233245] border border-black/10 dark:border-white/10 hover:bg-black/5 cursor-pointer shrink-0"
                   >
                     Grant
                   </button>
@@ -528,16 +528,16 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
               </div>
 
               {/* Permission Item: Speaker / Ringtone Test */}
-              <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] border border-black/5 dark:border-white/5 flex items-center justify-between gap-2">
+              <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] border border-black/5 dark:border-white/5 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-xl bg-teal-500/15 text-teal-600 flex items-center justify-center shrink-0">
                     <Volume2 className="w-5 h-5" />
                   </div>
                   <div>
-                    <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                    <div className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                       Speaker & Ringtone
                     </div>
-                    <div className="text-xs text-[#54656F] dark:text-[#8696A0]">
+                    <div className="text-xs text-[#4D627B] dark:text-[#7C92AD]">
                       Test call ringtone audio output on your mobile speaker.
                     </div>
                   </div>
@@ -549,7 +549,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                   className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 ${
                     playingSound
                       ? 'bg-red-600 text-white'
-                      : 'bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] border border-black/10 dark:border-white/10'
+                      : 'bg-white dark:bg-[#233245] text-[#0B1220] dark:text-[#EEF4FC] border border-black/10 dark:border-white/10'
                   }`}
                 >
                   <Volume2 className="w-3.5 h-3.5" />
@@ -575,16 +575,16 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
             /* APK & Mobile App Installation Tab */
             <>
               {/* Method 1: Direct 1-Tap Mobile App (WebAPK) */}
-              <div className="p-4 rounded-2xl bg-gradient-to-br from-[#00A884]/15 to-[#00A884]/5 border border-[#00A884]/30 space-y-3">
+              <div className="p-4 rounded-2xl bg-gradient-to-br from-[#1682FB]/15 to-[#1682FB]/5 border border-[#1682FB]/30 space-y-3">
                 <div className="flex items-start gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-[#00A884] text-white flex items-center justify-center shrink-0 shadow-md">
+                  <div className="w-12 h-12 rounded-2xl bg-[#1682FB] text-white flex items-center justify-center shrink-0 shadow-md">
                     <Smartphone className="w-6 h-6" />
                   </div>
                   <div>
-                    <div className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF]">
+                    <div className="text-sm font-bold text-[#0B1220] dark:text-[#EEF4FC]">
                       Option 1: Direct Mobile App Install (Android WebAPK)
                     </div>
-                    <div className="text-xs text-[#54656F] dark:text-[#8696A0] mt-1 leading-relaxed">
+                    <div className="text-xs text-[#4D627B] dark:text-[#7C92AD] mt-1 leading-relaxed">
                       Android Chrome automatically packages MingleWaveChat into a native WebAPK and installs it on your phone with full-screen app mode and no browser bar.
                     </div>
                   </div>
@@ -599,22 +599,22 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                   <button
                     type="button"
                     onClick={install}
-                    className="w-full py-3 px-4 rounded-xl bg-[#00A884] hover:bg-[#008F72] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer transition-transform active:scale-98"
+                    className="w-full py-3 px-4 rounded-xl bg-[#1682FB] hover:bg-[#008F72] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer transition-transform active:scale-98"
                   >
                     <ArrowDownToLine className="w-5 h-5" />
                     <span>Install MingleWaveChat App on Phone</span>
                   </button>
                 ) : isIOS ? (
-                  <div className="p-3 rounded-xl bg-white dark:bg-[#202C33] text-xs text-[#111B21] dark:text-[#E9EDEF] space-y-1">
-                    <div className="font-semibold text-[#00A884]">
+                  <div className="p-3 rounded-xl bg-white dark:bg-[#17212B] text-xs text-[#0B1220] dark:text-[#EEF4FC] space-y-1">
+                    <div className="font-semibold text-[#1682FB]">
                       For iPhone / iPad (Safari):
                     </div>
                     <div>1. Tap the <strong>Share</strong> button at the bottom of Safari.</div>
                     <div>2. Scroll down and tap <strong>Add to Home Screen</strong>.</div>
                   </div>
                 ) : (
-                  <div className="p-3 rounded-xl bg-white dark:bg-[#202C33] text-xs text-[#54656F] dark:text-[#8696A0] space-y-1">
-                    <div className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                  <div className="p-3 rounded-xl bg-white dark:bg-[#17212B] text-xs text-[#4D627B] dark:text-[#7C92AD] space-y-1">
+                    <div className="font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                       How to install on Android Chrome:
                     </div>
                     <div>
@@ -625,22 +625,22 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
               </div>
 
               {/* Method 2: PWABuilder 1-Click APK Downloader */}
-              <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] border border-black/5 dark:border-white/5 space-y-3">
+              <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] border border-black/5 dark:border-white/5 space-y-3">
                 <div className="flex items-start gap-3">
                   <div className="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-md">
                     <ArrowDownToLine className="w-6 h-6" />
                   </div>
                   <div>
-                    <div className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF]">
+                    <div className="text-sm font-bold text-[#0B1220] dark:text-[#EEF4FC]">
                       Option 2: Download Signed .APK File via PWABuilder
                     </div>
-                    <div className="text-xs text-[#54656F] dark:text-[#8696A0] mt-1 leading-relaxed">
+                    <div className="text-xs text-[#4D627B] dark:text-[#7C92AD] mt-1 leading-relaxed">
                       Microsoft's official PWABuilder packages this app into a downloadable <strong>.apk</strong> installer file that you can share or install directly on Android devices.
                     </div>
                   </div>
                 </div>
 
-                <div className="p-3 rounded-xl bg-white dark:bg-[#2A3942] text-xs text-[#111B21] dark:text-[#E9EDEF] space-y-1.5">
+                <div className="p-3 rounded-xl bg-white dark:bg-[#233245] text-xs text-[#0B1220] dark:text-[#EEF4FC] space-y-1.5">
                   <div className="font-semibold text-indigo-600 dark:text-indigo-400">
                     3 Simple Steps to Download Your APK:
                   </div>
@@ -662,7 +662,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                   <button
                     type="button"
                     onClick={handleCopyAppUrl}
-                    className="py-2.5 px-3 rounded-xl bg-white dark:bg-[#2A3942] text-xs font-medium text-[#111B21] dark:text-[#E9EDEF] border border-black/10 dark:border-white/10 flex items-center justify-center gap-1 cursor-pointer"
+                    className="py-2.5 px-3 rounded-xl bg-white dark:bg-[#233245] text-xs font-medium text-[#0B1220] dark:text-[#EEF4FC] border border-black/10 dark:border-white/10 flex items-center justify-center gap-1 cursor-pointer"
                   >
                     {copiedUrl ? (
                       <Check className="w-3.5 h-3.5 text-emerald-500" />
@@ -675,22 +675,22 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
               </div>
 
               {/* Method 3: GitHub Actions Automated APK Builder */}
-              <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] border border-black/5 dark:border-white/5 space-y-2.5">
+              <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] border border-black/5 dark:border-white/5 space-y-2.5">
                 <div className="flex items-start gap-3">
                   <div className="w-10 h-10 rounded-xl bg-zinc-800 text-white flex items-center justify-center shrink-0">
                     <Smartphone className="w-5 h-5" />
                   </div>
                   <div>
-                    <div className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF]">
+                    <div className="text-sm font-bold text-[#0B1220] dark:text-[#EEF4FC]">
                       Option 3: Automated GitHub Actions APK Build
                     </div>
-                    <div className="text-xs text-[#54656F] dark:text-[#8696A0] mt-0.5">
+                    <div className="text-xs text-[#4D627B] dark:text-[#7C92AD] mt-0.5">
                       Workflow configured at <code>.github/workflows/build-apk.yml</code>.
                     </div>
                   </div>
                 </div>
 
-                <div className="p-3 rounded-xl bg-white dark:bg-[#2A3942] text-xs text-[#54656F] dark:text-[#AEBAC1] space-y-1">
+                <div className="p-3 rounded-xl bg-white dark:bg-[#233245] text-xs text-[#4D627B] dark:text-[#9DB2CB] space-y-1">
                   <div>
                     Whenever you push updates to your GitHub repo (<code>darsgr07-eng/Mingle_Chat</code>), GitHub Actions automatically compiles the Android APK artifact under the <strong>Actions</strong> tab.
                   </div>
@@ -701,14 +701,14 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-4 py-3 bg-[#F0F2F5] dark:bg-[#182229] border-t border-black/10 dark:border-white/10 flex items-center justify-between shrink-0">
-          <div className="text-xs text-[#54656F] dark:text-[#8696A0]">
+        <div className="px-4 py-3 bg-[#EFF3F8] dark:bg-[#111B2E] border-t border-black/10 dark:border-white/10 flex items-center justify-between shrink-0">
+          <div className="text-xs text-[#4D627B] dark:text-[#7C92AD]">
             MingleWaveChat v1.2 · WebAPK & Voice Ready
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white text-xs font-bold cursor-pointer"
+            className="px-5 py-2 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white text-xs font-bold cursor-pointer"
           >
             Done
           </button>

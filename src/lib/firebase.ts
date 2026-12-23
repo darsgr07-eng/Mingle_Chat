@@ -7,8 +7,10 @@ const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 export const githubProvider = new GithubAuthProvider();
 githubProvider.addScope('user:email');
+githubProvider.setCustomParameters({ allow_signup: 'true' });
 
 export const ADMIN_SUPPORT_EMAIL = 'support.nexxora.msd@gmail.com';
 

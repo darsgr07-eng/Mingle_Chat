@@ -71,7 +71,8 @@ html[data-mw-reduced-motion="true"] *::after {
   transition-duration: 0.01ms !important;
 }
 
-html[data-mw-amoled="true"] .dark\:bg-\[\#111B21\],
+html[data-mw-amoled="true"] .dark\:bg-\[\#0B1220\],
+html[data-mw-amoled="true"] .dark\:bg-\[\#0E1621\],
 html[data-mw-amoled="true"] body {
   background-color: #000000 !important;
 }

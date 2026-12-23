@@ -11,7 +11,6 @@ import {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
-  signInWithRedirect,
   signOut,
   updatePassword,
   updateProfile,
@@ -33,6 +32,7 @@ import {
 } from 'firebase/firestore';
 import {
   CircleDot,
+  Crown,
   Lock,
   MessageCircle,
   Moon,
@@ -137,6 +137,19 @@ import { AppLockModal } from './components/AppLockModal';
 import { AiToolkitModal } from './components/AiToolkitModal';
 import { GlobalDiscoveryModal } from './components/GlobalDiscoveryModal';
 import { SuperSuiteModal, type SuiteTab } from './components/SuperSuiteModal';
+import { PreCallModal } from './components/PreCallModal';
+import { AdvancedHubModal } from './components/AdvancedHubModal';
+import {
+  ADMIN_CONSOLE_UPDATED_EVENT,
+  AdminPanelModal,
+  loadAdminConsolePublicBanners,
+} from './components/AdminPanelModal';
+import {
+  getEffectiveModerationStatus,
+  isUserRestrictedOrBlocked,
+  subscribeMyModeration,
+  type UserModerationDoc,
+} from './lib/moderationFirestore';
 import {
   applyAppearanceToDocument,
   DEFAULT_SUITE_STATE,
@@ -171,9 +184,13 @@ type MingleTab = 'chats' | 'updates' | 'communities' | 'calls' | 'settings';
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [authEmailVerified, setAuthEmailVerified] = useState(false);
   const [account, setAccount] = useState<UserAccount | null>(null);
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginNotice, setLoginNotice] = useState<string | null>(null);
+  const isSigningOutRef = useRef(false);
+  const authEpochRef = useRef(0);
 
   const [activeTab, setActiveTab] = useState<MingleTab>('chats');
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
@@ -195,6 +212,19 @@ export default function App() {
   const [showAiToolkit, setShowAiToolkit] = useState(false);
   const [showGlobalDiscovery, setShowGlobalDiscovery] = useState(false);
   const [superSuiteTab, setSuperSuiteTab] = useState<SuiteTab | null>(null);
+  const [showPowerHub, setShowPowerHub] = useState(false);
+  const [showAdminPanel, setShowAdminPanel] = useState(false);
+  const [adminBanners, setAdminBanners] = useState<ReturnType<typeof loadAdminConsolePublicBanners>>({
+    maintenance: null,
+    announcement: null,
+    version: null,
+  });
+  const [dismissedAnnouncementAt, setDismissedAnnouncementAt] = useState<number>(0);
+  const [myModeration, setMyModeration] = useState<UserModerationDoc | null>(null);
+  const [pendingCallRequest, setPendingCallRequest] = useState<{
+    callType: CallType;
+    target: { uid: string; name: string; avatar?: string };
+  } | null>(null);
   const [suite, setSuite] = useState<MingleSuiteState>(DEFAULT_SUITE_STATE);
   const [appUnlocked, setAppUnlocked] = useState(false);
   const [activeCallIsGhost, setActiveCallIsGhost] = useState(false);
@@ -205,9 +235,24 @@ export default function App() {
   useEffect(() => {
     if (account?.uid) {
       setSuite(loadSuiteState(account.uid));
+      const syncBanners = () => setAdminBanners(loadAdminConsolePublicBanners(account.uid));
+      syncBanners();
+      window.addEventListener(ADMIN_CONSOLE_UPDATED_EVENT, syncBanners);
+      return () => window.removeEventListener(ADMIN_CONSOLE_UPDATED_EVENT, syncBanners);
     } else {
       setSuite(DEFAULT_SUITE_STATE);
+      setAdminBanners({ maintenance: null, announcement: null, version: null });
     }
+  }, [account?.uid]);
+
+  useEffect(() => {
+    if (!account?.uid) {
+      setMyModeration(null);
+      return;
+    }
+    return subscribeMyModeration(account.uid, (docData) => {
+      setMyModeration(docData);
+    });
   }, [account?.uid]);
 
   useEffect(() => {
@@ -272,7 +317,9 @@ export default function App() {
     setPremiumLoading(true);
     try {
       const uid = firebaseUser.uid;
-      const isOwnerAdmin = Boolean(firebaseUser.emailVerified && isAdminEmail(firebaseUser.email));
+      const isOwnerAdmin = Boolean(
+        (authEmailVerified || firebaseUser.emailVerified) && isAdminEmail(firebaseUser.email)
+      );
 
       const fsEntPromise = fetchUserEntitlementFromFirestore(uid);
       const fsAdminCodesPromise = isOwnerAdmin
@@ -421,7 +468,7 @@ export default function App() {
     } finally {
       setPremiumLoading(false);
     }
-  }, [firebaseUser, account?.uid]);
+  }, [firebaseUser, account?.uid, authEmailVerified]);
 
   // Verify real Premium entitlement whenever authenticated user changes
   useEffect(() => {
@@ -619,6 +666,7 @@ export default function App() {
 
   const handleBroadcastActivity = useCallback(
     (chatId: string, type: PeerActivityType) => {
+      if (featuresRef.current.hideTypingStatus) return;
       const uid = firebaseUser?.uid;
       if (!uid) return;
       const now = Date.now();
@@ -785,19 +833,27 @@ export default function App() {
     }
   }, [pendingQrLogin]);
 
-  // Complete or surface errors from signInWithRedirect (mobile browsers / popup fallback)
+  // Complete or surface errors from prior redirect sign-in (ignored right after manual logout)
   useEffect(() => {
     let active = true;
+    try {
+      if (sessionStorage.getItem('mw_manual_logout') === '1') {
+        return;
+      }
+    } catch {
+      // Ignore storage errors
+    }
     getRedirectResult(auth)
       .then((result) => {
-        if (!active || !result?.user) return;
+        if (!active || !result?.user || isSigningOutRef.current) return;
         setPendingQrLogin(null);
         setLoginError(null);
+        setLoginNotice(null);
         setSettingsSection(null);
         setActiveTab('chats');
       })
       .catch((err) => {
-        if (!active) return;
+        if (!active || isSigningOutRef.current) return;
         const code = (err as { code?: string })?.code || '';
         if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
           return;
@@ -931,10 +987,14 @@ export default function App() {
   // Listen to Firebase Auth
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user);
-      ensuredWorkspaceRef.current = false;
+      const epoch = ++authEpochRef.current;
       if (!user) {
+        isSigningOutRef.current = false;
+        setFirebaseUser(null);
+        setAuthEmailVerified(false);
+        ensuredWorkspaceRef.current = false;
         setAccount(null);
+        setMyModeration(null);
         setChats([]);
         setMessagesByChat({});
         setCalls([]);
@@ -946,13 +1006,34 @@ export default function App() {
         setPeerProfilesByUid({});
         setActiveChatId(null);
         setSettingsSection(null);
+        setShowAdminPanel(false);
+        setShowPremiumModal(false);
+        setShowPowerHub(false);
+        setShowAiToolkit(false);
+        setShowGlobalDiscovery(false);
+        setSuperSuiteTab(null);
+        setPendingCallRequest(null);
+        setShowChatInfo(false);
+        setLightbox(null);
+        setAdminBugAlert(null);
+        setCallSignals([]);
         setAuthReady(true);
         return;
       }
 
+      if (isSigningOutRef.current) {
+        return;
+      }
+
+      setFirebaseUser(user);
+      setAuthEmailVerified(Boolean(user.emailVerified));
+      setLoginNotice(null);
+      ensuredWorkspaceRef.current = false;
+
       const userRef = doc(db, 'users', user.uid);
       try {
         const snap = await getDoc(userRef);
+        if (epoch !== authEpochRef.current || isSigningOutRef.current) return;
         if (!snap.exists()) {
           const preferredName = pendingSignupNameRef.current?.trim();
           pendingSignupNameRef.current = null;
@@ -1035,8 +1116,10 @@ export default function App() {
           }).catch(() => undefined);
         }
       } catch (err) {
+        if (epoch !== authEpochRef.current || isSigningOutRef.current) return;
         console.error('Failed to initialize user profile:', err);
       }
+      if (epoch !== authEpochRef.current || isSigningOutRef.current) return;
       setAuthReady(true);
     });
     return unsub;
@@ -1049,11 +1132,15 @@ export default function App() {
     const unsub = onSnapshot(
       doc(db, 'users', firebaseUser.uid),
       (snap) => {
+        if (isSigningOutRef.current) return;
         if (snap.exists()) {
           setAccount(snap.data() as UserAccount);
         }
       },
-      (err) => handleFirestoreError(err, OperationType.GET, path)
+      (err) => {
+        if (!auth.currentUser || isSigningOutRef.current) return;
+        handleFirestoreError(err, OperationType.GET, path);
+      }
     );
     return unsub;
   }, [firebaseUser]);
@@ -1122,7 +1209,10 @@ export default function App() {
           prev && list.some((c) => c.chatId === prev) ? prev : null
         );
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'chats')
+      (err) => {
+        if (!auth.currentUser || isSigningOutRef.current) return;
+        handleFirestoreError(err, OperationType.LIST, 'chats');
+      }
     );
 
     seenIncomingCallIdsRef.current = null;
@@ -1225,7 +1315,10 @@ export default function App() {
           }
         }
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'calls')
+      (err) => {
+        if (!auth.currentUser || isSigningOutRef.current) return;
+        handleFirestoreError(err, OperationType.LIST, 'calls');
+      }
     );
 
     const unsubStatuses = onSnapshot(
@@ -1245,7 +1338,10 @@ export default function App() {
 
         setStatuses(rawList.filter((s) => isStatusActive(s, nowMs)));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'statuses')
+      (err) => {
+        if (!auth.currentUser || isSigningOutRef.current) return;
+        handleFirestoreError(err, OperationType.LIST, 'statuses');
+      }
     );
 
     const unsubChannels = onSnapshot(
@@ -1268,7 +1364,10 @@ export default function App() {
           // Ignore follow check failures
         }
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'channels')
+      (err) => {
+        if (!auth.currentUser || isSigningOutRef.current) return;
+        handleFirestoreError(err, OperationType.LIST, 'channels');
+      }
     );
 
     const publicCommunitiesMap = new Map<string, Community>();
@@ -1294,7 +1393,10 @@ export default function App() {
         });
         syncMergedCommunities();
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'communities')
+      (err) => {
+        if (!auth.currentUser || isSigningOutRef.current) return;
+        handleFirestoreError(err, OperationType.LIST, 'communities');
+      }
     );
 
     const unsubMemberCommunities = onSnapshot(
@@ -1307,10 +1409,13 @@ export default function App() {
         });
         syncMergedCommunities();
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'communities')
+      (err) => {
+        if (!auth.currentUser || isSigningOutRef.current) return;
+        handleFirestoreError(err, OperationType.LIST, 'communities');
+      }
     );
 
-    const adminSession = isAdminEmail(account.email);
+    const adminSession = isAdminEmail(account.email) && authEmailVerified;
     seenBugIdsRef.current = null;
 
     const unsubBugReports = onSnapshot(
@@ -1345,7 +1450,10 @@ export default function App() {
           }
         }
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'bugReports')
+      (err) => {
+        if (!auth.currentUser || isSigningOutRef.current) return;
+        console.warn('Bug reports listener warning:', err);
+      }
     );
 
     return () => {
@@ -1357,7 +1465,7 @@ export default function App() {
       unsubMemberCommunities();
       unsubBugReports();
     };
-  }, [firebaseUser, account?.onboarded, account?.displayName, account?.email, account?.notificationsEnabled]);
+  }, [firebaseUser, account?.onboarded, account?.displayName, account?.email, account?.notificationsEnabled, authEmailVerified]);
 
   // Listen to messages for user's Mingle Assistant chat
   const chatIdsKey = useMemo(
@@ -1430,8 +1538,10 @@ export default function App() {
             }
           }
         },
-        (err) =>
-          handleFirestoreError(err, OperationType.LIST, `chats/${cid}/messages`)
+        (err) => {
+          if (!auth.currentUser || isSigningOutRef.current) return;
+          handleFirestoreError(err, OperationType.LIST, `chats/${cid}/messages`);
+        }
       )
     );
 
@@ -1503,14 +1613,115 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('beforeunload', handlePageHide);
-      pushOnlineState(false, true);
+      if (!isSigningOutRef.current && auth.currentUser) {
+        pushOnlineState(false, true);
+      }
     };
   }, [firebaseUser, account?.onboarded, account?.lastSeenVisibility, updateOwnPresence, syncIncomingReceiptStatus]);
 
+  const clearLogoutFlag = () => {
+    isSigningOutRef.current = false;
+    setLoginNotice(null);
+    try {
+      sessionStorage.removeItem('mw_manual_logout');
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleLogout = useCallback(async () => {
+    if (isSigningOutRef.current) return;
+    isSigningOutRef.current = true;
+    authEpochRef.current += 1;
+
+    try {
+      sessionStorage.setItem('mw_manual_logout', '1');
+    } catch {
+      // Ignore storage errors
+    }
+
+    const uidToMarkOffline = firebaseUser?.uid || account?.uid || '';
+    if (uidToMarkOffline) {
+      await Promise.race([
+        updateOwnPresence(uidToMarkOffline, {
+          isOnline: false,
+          lastSeenMs: Date.now(),
+          activityChatId: '',
+          activityType: '',
+          activityAtMs: 0,
+        }).catch(() => undefined),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 800)),
+      ]);
+    }
+
+    // Clear all authenticated state and unmount listeners before revoking the Firebase session
+    ensuredWorkspaceRef.current = false;
+    loadedFeaturesUidRef.current = '';
+    userPushRegisteredUidRef.current = null;
+    seenBugIdsRef.current = null;
+    seenIncomingCallIdsRef.current = null;
+    seenMessageIdsByChatRef.current = {};
+
+    setShowAdminPanel(false);
+    setShowPremiumModal(false);
+    setShowPowerHub(false);
+    setShowAiToolkit(false);
+    setShowGlobalDiscovery(false);
+    setSuperSuiteTab(null);
+    setPendingCallRequest(null);
+    setPendingQrLogin(null);
+    setShowChatInfo(false);
+    setLightbox(null);
+    setAdminBugAlert(null);
+    setCallSignals([]);
+    setActiveChatId(null);
+    setSettingsSection(null);
+    setActiveTab('chats');
+    setMyModeration(null);
+    setAppUnlocked(false);
+    setAuthEmailVerified(false);
+    setChats([]);
+    setMessagesByChat({});
+    setCalls([]);
+    setStatuses([]);
+    setChannels([]);
+    setFollowedChannelIds(new Set());
+    setCommunities([]);
+    setBugReports([]);
+    setPeerProfilesByUid({});
+    setPremiumStatus(null);
+    premiumStatusRef.current = null;
+    setAccount(null);
+    setFirebaseUser(null);
+    setLoginError(null);
+
+    try {
+      const url = new URL(window.location.href);
+      ['mingleQr', 'chatId', 'incoming_call', 'action', 'section', 'premium_session_id'].forEach(
+        (key) => url.searchParams.delete(key)
+      );
+      window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+      // Ignore history error
+    }
+
+    try {
+      await signOut(auth);
+    } catch {
+      // Even if network fails, local UI stays cleanly logged out
+    } finally {
+      isSigningOutRef.current = false;
+      setAuthReady(true);
+      setLoginNotice('You have been signed out. Choose an account to sign in.');
+    }
+  }, [firebaseUser?.uid, account?.uid, updateOwnPresence]);
+
   const handleGoogleLogin = async () => {
+    clearLogoutFlag();
     setLoginLoading(true);
     setLoginError(null);
     try {
+      googleProvider.setCustomParameters({ prompt: 'select_account' });
       await signInWithPopup(auth, googleProvider);
       setPendingQrLogin(null);
     } catch (err) {
@@ -1518,26 +1729,14 @@ export default function App() {
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         return;
       }
-      if (
-        code === 'auth/unauthorized-domain' ||
-        code === 'auth/operation-not-allowed' ||
-        code === 'auth/network-request-failed'
-      ) {
-        setLoginError(formatFirebaseAuthError(err, 'Google Login'));
-        return;
-      }
-      try {
-        await signInWithRedirect(auth, googleProvider);
-        return;
-      } catch (redirectErr) {
-        setLoginError(formatFirebaseAuthError(redirectErr || err, 'Google Login'));
-      }
+      setLoginError(formatFirebaseAuthError(err, 'Google Login'));
     } finally {
       setLoginLoading(false);
     }
   };
 
   const handleGithubLogin = async () => {
+    clearLogoutFlag();
     setLoginLoading(true);
     setLoginError(null);
     try {
@@ -1548,28 +1747,14 @@ export default function App() {
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         return;
       }
-      if (
-        code === 'auth/operation-not-allowed' ||
-        code === 'auth/configuration-not-found' ||
-        code === 'auth/account-exists-with-different-credential' ||
-        code === 'auth/unauthorized-domain' ||
-        code === 'auth/network-request-failed'
-      ) {
-        setLoginError(formatFirebaseAuthError(err, 'GitHub Login'));
-      } else {
-        try {
-          await signInWithRedirect(auth, githubProvider);
-          return;
-        } catch (redirectErr) {
-          setLoginError(formatFirebaseAuthError(redirectErr || err, 'GitHub Login'));
-        }
-      }
+      setLoginError(formatFirebaseAuthError(err, 'GitHub Login'));
     } finally {
       setLoginLoading(false);
     }
   };
 
   const handleQrLogin = async (payload: MingleQrPayload) => {
+    clearLogoutFlag();
     setLoginLoading(true);
     setLoginError(null);
     try {
@@ -1609,15 +1794,13 @@ export default function App() {
         if (
           firstCode === 'auth/unauthorized-domain' ||
           firstCode === 'auth/network-request-failed' ||
-          firstCode === 'auth/operation-not-allowed'
+          firstCode === 'auth/operation-not-allowed' ||
+          firstCode === 'auth/popup-blocked'
         ) {
           throw firstErr;
         }
-        if (firstCode === 'auth/popup-blocked') {
-          await signInWithRedirect(auth, googleProvider);
-          return;
-        }
         // Retry once without login_hint if OAuth popup hit internal-error
+        googleProvider.setCustomParameters({ prompt: 'select_account' });
         await signInWithPopup(auth, googleProvider);
       }
 
@@ -1640,6 +1823,7 @@ export default function App() {
   };
 
   const handleEmailLogin = async (email: string, password: string) => {
+    clearLogoutFlag();
     setLoginLoading(true);
     setLoginError(null);
     try {
@@ -1677,6 +1861,7 @@ export default function App() {
     email: string;
     password: string;
   }) => {
+    clearLogoutFlag();
     setLoginLoading(true);
     setLoginError(null);
     const cleanName = payload.name.trim().slice(0, 80) || 'MingleWaveChat User';
@@ -2096,6 +2281,32 @@ export default function App() {
     await sendPasswordResetEmail(auth, firebaseUser.email);
   }, [firebaseUser]);
 
+  const handleSendEmailVerification = useCallback(async () => {
+    if (!firebaseUser || !firebaseUser.email) {
+      throw new Error('Please sign in to your account first.');
+    }
+    if (firebaseUser.email.endsWith('@mingle.local')) {
+      throw new Error('Guest accounts cannot receive verification emails.');
+    }
+    if (firebaseUser.emailVerified) {
+      throw new Error('Your email is already verified.');
+    }
+    await sendEmailVerification(firebaseUser);
+  }, [firebaseUser]);
+
+  const handleRefreshEmailVerification = useCallback(async (): Promise<boolean> => {
+    if (!firebaseUser) return false;
+    await firebaseUser.reload();
+    await firebaseUser.getIdToken(true);
+    const verified = Boolean(auth.currentUser?.emailVerified);
+    setAuthEmailVerified(verified);
+    setFirebaseUser(auth.currentUser);
+    if (verified) {
+      await refreshPremiumStatus();
+    }
+    return verified;
+  }, [firebaseUser, refreshPremiumStatus]);
+
   // Subscribe to peer profile metadata so direct chats, calls, and statuses always show the right person's photo
   const allPeerIdsKey = useMemo(() => {
     const ids = new Set<string>();
@@ -2415,6 +2626,9 @@ export default function App() {
     }
   ) => {
     if (!account) return;
+    if (!isAdminEmail(account.email) && isUserRestrictedOrBlocked(myModeration)) {
+      return;
+    }
     if (
       (targetChat.type === 'group' || targetChat.type === 'community') &&
       targetChat.whoCanSend === 'admins'
@@ -3261,12 +3475,33 @@ export default function App() {
   const handleStartCall = async (
     callType: CallType,
     target?: { uid: string; name: string; avatar?: string },
-    opts?: { ghost?: boolean }
+    opts?: {
+      ghost?: boolean;
+      callerNameOverride?: string;
+      hideNumber?: boolean;
+      skipPreCallPrompt?: boolean;
+    }
   ) => {
     if (!account) return;
+    if (!isAdminEmail(account.email) && isUserRestrictedOrBlocked(myModeration)) {
+      return;
+    }
+    const isPeerTargetCheck =
+      Boolean(target?.uid) &&
+      target!.uid !== MINGLE_ASSISTANT_ID &&
+      target!.uid !== account.uid;
+
+    // Premium users get the Pre-Call Options modal (Ghost/Normal, Caller Name, Hide Number)
+    if (features.isPremium && isPeerTargetCheck && !opts?.skipPreCallPrompt) {
+      setPendingCallRequest({ callType, target: target! });
+      return;
+    }
+
     const isGhost = Boolean(
-      (opts?.ghost || features.ghostCallEnabled) && hasPremiumFeature(features, 'ghostCall')
+      (opts?.ghost || (features.ghostCallEnabled && opts?.ghost !== false)) &&
+        hasPremiumFeature(features, 'ghostCall')
     );
+    const hideIdentity = Boolean(isGhost || opts?.hideNumber);
     setActiveCallIsGhost(isGhost);
     const nowCheck = Date.now();
     // Auto-expire any stale unanswered ringing calls so they never block new calls
@@ -3294,10 +3529,11 @@ export default function App() {
       ? (target!.name || '').trim().slice(0, 80) || 'MingleWaveChat User'
       : MINGLE_ASSISTANT_NAME;
     const calleeAvatar = isPeerTarget ? (target!.avatar || '').slice(0, 50000) : '';
+    const customName = (opts?.callerNameOverride || '').trim().slice(0, 80);
     const safeCallerName = isGhost
-      ? 'Anonymous Caller'
-      : (account.displayName || '').trim().slice(0, 80) || 'User';
-    const safeCallerAvatar = isGhost ? '' : (account.photoURL || '').slice(0, 50000);
+      ? customName || (features.ghostCallerName || '').trim().slice(0, 80) || 'Anonymous Caller'
+      : customName || (account.displayName || '').trim().slice(0, 80) || 'User';
+    const safeCallerAvatar = hideIdentity ? '' : (account.photoURL || '').slice(0, 50000);
 
     const callId = generateId('call');
     const now = Date.now();
@@ -4544,8 +4780,10 @@ export default function App() {
           .sort((a, b) => a.createdAtMs - b.createdAtMs);
         setCallSignals(list);
       },
-      (err) =>
-        handleFirestoreError(err, OperationType.LIST, `calls/${activeCall.callId}/signals`)
+      (err) => {
+        if (!auth.currentUser || isSigningOutRef.current) return;
+        handleFirestoreError(err, OperationType.LIST, `calls/${activeCall.callId}/signals`);
+      }
     );
     return unsub;
   }, [account, activeCall]);
@@ -4688,11 +4926,11 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="min-h-[100dvh] bg-[#F0F2F5] dark:bg-[#111B21] flex flex-col items-center justify-center gap-3">
-        <div className="w-14 h-14 rounded-2xl bg-[#25D366] text-white flex items-center justify-center shadow-md">
+      <div className="min-h-[100dvh] bg-[#EFF3F8] dark:bg-[#0B1220] flex flex-col items-center justify-center gap-3">
+        <div className="w-14 h-14 rounded-2xl bg-[#2AABEE] text-white flex items-center justify-center shadow-md">
           <MessageCircle className="w-8 h-8" />
         </div>
-        <p className="text-sm font-medium text-[#667781] dark:text-[#8696A0]">
+        <p className="text-sm font-medium text-[#657A94] dark:text-[#7C92AD]">
           Loading MingleWaveChat...
         </p>
       </div>
@@ -4711,6 +4949,7 @@ export default function App() {
         pendingQrLogin={pendingQrLogin}
         loading={loginLoading}
         error={loginError}
+        notice={loginNotice}
       />
     );
   }
@@ -4787,6 +5026,66 @@ export default function App() {
     }));
   };
 
+  const effectiveMyModStatus =
+    account && !isAdminEmail(account.email)
+      ? getEffectiveModerationStatus(myModeration)
+      : 'active';
+
+  if (
+    account &&
+    (effectiveMyModStatus === 'banned' || effectiveMyModStatus === 'suspended')
+  ) {
+    const isBanned = effectiveMyModStatus === 'banned';
+    return (
+      <div className="fixed inset-0 z-[100] bg-[#EFF3F8] dark:bg-[#080F1D] flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-[26px] bg-white dark:bg-[#111B2E] border border-black/10 dark:border-white/10 shadow-2xl p-6 text-center space-y-4">
+          <div
+            className={`w-16 h-16 mx-auto rounded-2xl flex items-center justify-center ${
+              isBanned
+                ? 'bg-rose-500/15 text-rose-500'
+                : 'bg-amber-500/15 text-amber-500'
+            }`}
+          >
+            <ShieldCheck className="w-8 h-8" />
+          </div>
+          <div className="space-y-1">
+            <h1 className="text-xl font-bold text-[#0B1220] dark:text-white">
+              {isBanned ? 'Account Permanently Banned' : 'Account Suspended'}
+            </h1>
+            <p className="text-xs text-[#657A94] dark:text-[#8DA2C0]">
+              {account.email}
+            </p>
+          </div>
+          <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#0B1220] text-left space-y-1 text-xs">
+            <div className="font-bold text-[#0B1220] dark:text-white">
+              Moderation Notice
+            </div>
+            <p className="text-[#4D627B] dark:text-[#C5D3E8]">
+              {myModeration?.reason ||
+                (isBanned
+                  ? 'Your account has been permanently banned by the administrator for violating platform policies.'
+                  : 'Your account has been temporarily suspended by the administrator.')}
+            </p>
+          </div>
+          <p className="text-[11px] text-[#657A94] dark:text-[#8DA2C0]">
+            To submit an appeal, contact support at{' '}
+            <span className="font-semibold text-[#1682FB]">
+              support.nexxora.msd@gmail.com
+            </span>
+            .
+          </p>
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            className="w-full py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-sm font-semibold cursor-pointer"
+          >
+            Sign Out
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (features.appPasscode && !appUnlocked) {
     return (
       <AppLockModal
@@ -4800,10 +5099,19 @@ export default function App() {
   return (
     <div
       style={{ height: 'var(--visual-viewport-height, 100dvh)' }}
-      className="fixed inset-0 w-full overflow-hidden bg-[#F0F2F5] dark:bg-[#0B141A] flex"
+      className="fixed inset-0 w-full overflow-hidden bg-[#EFF3F8] dark:bg-[#0E1621] flex"
     >
+      {effectiveMyModStatus === 'restricted' && (
+        <div className="fixed top-2 left-1/2 -translate-x-1/2 z-50 w-[94%] max-w-xl px-4 py-2 rounded-2xl bg-orange-500 text-white text-xs font-semibold shadow-lg text-center">
+          Account Restricted: Messaging, calling, and posting are disabled
+          {myModeration?.restrictedUntilMs
+            ? ` until ${new Date(myModeration.restrictedUntilMs).toLocaleString()}`
+            : ''}
+          {myModeration?.reason ? ` · ${myModeration.reason}` : ''}
+        </div>
+      )}
       {/* Tablet & Desktop Left Navigation Rail */}
-      <aside className="hidden md:flex flex-col items-center justify-between w-[60px] lg:w-[68px] py-3 bg-[#F0F2F5] dark:bg-[#202C33] border-r border-black/10 dark:border-white/10 shrink-0">
+      <aside className="hidden md:flex flex-col items-center justify-between w-[60px] lg:w-[68px] py-3 bg-[#EFF3F8] dark:bg-[#17212B] border-r border-black/10 dark:border-white/10 shrink-0">
         <div className="flex flex-col items-center gap-2">
           {(
             [
@@ -4827,13 +5135,13 @@ export default function App() {
                 aria-label={item.label}
                 className={`relative w-11 h-11 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#D9FDD3] dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'
-                    : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10'
+                    ? 'bg-[#E3F1FF] dark:bg-[#1682FB]/20 text-[#1668C7] dark:text-[#1682FB]'
+                    : 'text-[#4D627B] dark:text-[#9DB2CB] hover:bg-black/5 dark:hover:bg-white/10'
                 }`}
               >
                 <Icon className="w-5 h-5" />
                 {item.badge > 0 && (
-                  <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#25D366] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                  <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#2AABEE] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
                     {item.badge}
                   </span>
                 )}
@@ -4852,7 +5160,7 @@ export default function App() {
             }
             title="Toggle theme"
             aria-label="Toggle theme"
-            className="w-11 h-11 rounded-full text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+            className="w-11 h-11 rounded-full text-[#4D627B] dark:text-[#9DB2CB] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
           >
             {account.theme === 'dark' ? (
               <Sun className="w-5 h-5" />
@@ -4868,12 +5176,38 @@ export default function App() {
             aria-label="Starred messages"
             className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer ${
               settingsSection === 'starred'
-                ? 'bg-[#D9FDD3] dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'
-                : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10'
+                ? 'bg-[#E3F1FF] dark:bg-[#1682FB]/20 text-[#1668C7] dark:text-[#1682FB]'
+                : 'text-[#4D627B] dark:text-[#9DB2CB] hover:bg-black/5 dark:hover:bg-white/10'
             }`}
           >
             <Star className="w-5 h-5" />
           </button>
+
+          <button
+            type="button"
+            onClick={() => setShowPowerHub(true)}
+            title="Pro Power Hub"
+            aria-label="Open Pro Power Hub"
+            className="w-11 h-11 rounded-full text-amber-500 hover:bg-amber-500/15 flex items-center justify-center cursor-pointer"
+          >
+            <Crown className={`w-5 h-5 ${features.isPremium ? 'fill-amber-400' : ''}`} />
+          </button>
+
+          {isAdminEmail(account.email) && (
+            <button
+              type="button"
+              onClick={() => setShowAdminPanel(true)}
+              title="Super Admin Control Center"
+              aria-label="Open Super Admin Control Center"
+              className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer ${
+                showAdminPanel
+                  ? 'bg-[#1682FB] text-white'
+                  : 'text-[#1682FB] hover:bg-[#1682FB]/15'
+              }`}
+            >
+              <ShieldCheck className="w-5 h-5" />
+            </button>
+          )}
 
           <button
             type="button"
@@ -4882,11 +5216,11 @@ export default function App() {
             aria-label="App Permissions & APK"
             className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer ${
               settingsSection === 'permissions'
-                ? 'bg-[#D9FDD3] dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'
-                : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10'
+                ? 'bg-[#E3F1FF] dark:bg-[#1682FB]/20 text-[#1668C7] dark:text-[#1682FB]'
+                : 'text-[#4D627B] dark:text-[#9DB2CB] hover:bg-black/5 dark:hover:bg-white/10'
             }`}
           >
-            <ShieldCheck className="w-5 h-5 text-[#00A884]" />
+            <Lock className="w-5 h-5 text-[#1682FB]" />
           </button>
 
           <button
@@ -4896,8 +5230,8 @@ export default function App() {
             aria-label="Settings"
             className={`w-11 h-11 rounded-full flex items-center justify-center cursor-pointer ${
               settingsSection !== null && settingsSection !== 'starred' && settingsSection !== 'permissions'
-                ? 'bg-[#D9FDD3] dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'
-                : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/10'
+                ? 'bg-[#E3F1FF] dark:bg-[#1682FB]/20 text-[#1668C7] dark:text-[#1682FB]'
+                : 'text-[#4D627B] dark:text-[#9DB2CB] hover:bg-black/5 dark:hover:bg-white/10'
             }`}
           >
             <Settings className="w-5 h-5" />
@@ -4917,7 +5251,7 @@ export default function App() {
 
       {/* Left/Middle List Column */}
       <section
-        className={`w-full md:w-[300px] lg:w-[370px] xl:w-[410px] min-w-0 min-h-0 h-full border-r border-black/10 dark:border-white/10 shrink-0 flex-col bg-white dark:bg-[#111B21] ${
+        className={`w-full md:w-[325px] lg:w-[390px] xl:w-[420px] min-w-0 min-h-0 h-full border-r border-black/10 dark:border-white/10 shrink-0 flex-col bg-white dark:bg-[#0B1220] ${
           showMobileChat ? 'hidden md:flex' : 'flex'
         }`}
       >
@@ -4944,6 +5278,9 @@ export default function App() {
             hasPasswordProvider={hasPasswordProvider}
             onChangePassword={handleChangePassword}
             onSendPasswordReset={handleSendPasswordReset}
+            emailVerified={authEmailVerified}
+            onSendEmailVerification={handleSendEmailVerification}
+            onRefreshEmailVerification={handleRefreshEmailVerification}
             onSubmitBugReport={handleSubmitBugReport}
             onUpdateBugStatus={handleUpdateBugStatus}
             onGetIdToken={async () => (firebaseUser ? firebaseUser.getIdToken() : '')}
@@ -4957,6 +5294,7 @@ export default function App() {
             features={features}
             onUpdateFeatures={handleUpdateFeatures}
             onOpenPremium={() => setShowPremiumModal(true)}
+            onOpenAdminPanel={() => setShowAdminPanel(true)}
             onLockNow={() => setAppUnlocked(false)}
             fontFamily={suite.appearance.fontFamily}
             onChangeFontFamily={(nextFont) =>
@@ -4965,18 +5303,7 @@ export default function App() {
                 appearance: { ...prev.appearance, fontFamily: nextFont },
               }))
             }
-            onLogout={async () => {
-              if (firebaseUser) {
-                await updateOwnPresence(firebaseUser.uid, {
-                  isOnline: false,
-                  lastSeenMs: Date.now(),
-                  activityChatId: '',
-                  activityType: '',
-                  activityAtMs: 0,
-                });
-              }
-              await signOut(auth);
-            }}
+            onLogout={handleLogout}
             onDeleteAccount={async () => {
               if (!firebaseUser || !account) return;
               try {
@@ -5005,11 +5332,12 @@ export default function App() {
                 await deleteDoc(doc(db, 'users', firebaseUser.uid)).catch(() => undefined);
                 // Delete Firebase Auth user
                 await firebaseUser.delete().catch(async () => {
-                  await signOut(auth);
+                  await handleLogout();
                 });
-              } catch (err) {
+                await handleLogout();
+              } catch {
                 // Fallback signout
-                await signOut(auth).catch(() => undefined);
+                await handleLogout();
               }
             }}
           />
@@ -5033,7 +5361,11 @@ export default function App() {
             onOpenAiToolkit={() => setShowAiToolkit(true)}
             onOpenGlobalDiscovery={() => setShowGlobalDiscovery(true)}
             onOpenSuperSuite={() => setSuperSuiteTab('business')}
+            onOpenPowerHub={() => setShowPowerHub(true)}
+            isAdmin={isAdminEmail(account.email)}
+            onOpenAdminPanel={() => setShowAdminPanel(true)}
             isPremium={features.isPremium}
+            showGoldenCrown={features.showGoldenCrown}
             onQuickCameraStatus={() => {
               setActiveTab('updates');
               setOpenStatusComposer(true);
@@ -5054,6 +5386,9 @@ export default function App() {
             openComposerTrigger={openStatusComposer}
             onCloseComposerTrigger={() => setOpenStatusComposer(false)}
             onCreateStatus={async ({ type, text, bgColor, mediaUrl }) => {
+              if (!isAdminEmail(account.email) && isUserRestrictedOrBlocked(myModeration)) {
+                return;
+              }
               const statusId = generateId('st');
               const now = Date.now();
               const visibleToIds = Array.from(
@@ -5188,7 +5523,7 @@ export default function App() {
 
         {/* Mobile Bottom Tab Bar */}
         {!showMobileChat && settingsSection === null && (
-          <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 min-h-[64px] pb-safe bg-white/95 dark:bg-[#111B21]/95 backdrop-blur-md border-t border-black/10 dark:border-white/10 grid grid-cols-5 items-center">
+          <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 min-h-[64px] pb-safe bg-white/95 dark:bg-[#0B1220]/95 backdrop-blur-md border-t border-black/10 dark:border-white/10 grid grid-cols-5 items-center">
             {(
               [
                 { id: 'chats', label: 'Chats', icon: MessageCircle, badge: totalUnreadChats },
@@ -5215,13 +5550,13 @@ export default function App() {
                   <div
                     className={`relative px-3 py-1 rounded-full transition-colors ${
                       active
-                        ? 'bg-[#D9FDD3] dark:bg-[#00A884]/25 text-[#008069] dark:text-[#25D366]'
-                        : 'text-[#54656F] dark:text-[#AEBAC1]'
+                        ? 'bg-[#E3F1FF] dark:bg-[#1682FB]/25 text-[#1668C7] dark:text-[#2AABEE]'
+                        : 'text-[#4D627B] dark:text-[#9DB2CB]'
                     }`}
                   >
                     <Icon className="w-5 h-5" />
                     {tab.badge > 0 && (
-                      <span className="absolute -top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#25D366] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                      <span className="absolute -top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#2AABEE] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
                         {tab.badge}
                       </span>
                     )}
@@ -5229,8 +5564,8 @@ export default function App() {
                   <span
                     className={`text-[10px] font-medium truncate max-w-full px-0.5 ${
                       active
-                        ? 'text-[#111B21] dark:text-[#E9EDEF] font-semibold'
-                        : 'text-[#54656F] dark:text-[#8696A0]'
+                        ? 'text-[#0B1220] dark:text-[#EEF4FC] font-semibold'
+                        : 'text-[#4D627B] dark:text-[#7C92AD]'
                     }`}
                   >
                     {tab.label}
@@ -5244,7 +5579,7 @@ export default function App() {
 
       {/* Right Main Conversation Area */}
       <main
-        className={`flex-1 min-w-0 min-h-0 h-full flex-col bg-[#EFEAE2] dark:bg-[#0B141A] ${
+        className={`flex-1 min-w-0 min-h-0 h-full flex-col bg-[#D9E6F2] dark:bg-[#0E1621] ${
           showMobileChat ? 'flex' : 'hidden md:flex'
         }`}
       >
@@ -5357,17 +5692,17 @@ export default function App() {
             onReportUser={handleReportUser}
           />
         ) : (
-          <div className="h-full flex flex-col items-center justify-center p-8 text-center bg-[#F0F2F5] dark:bg-[#222E35]">
-            <div className="w-20 h-20 rounded-3xl bg-[#00A884]/15 text-[#008069] dark:text-[#00A884] flex items-center justify-center mb-5">
+          <div className="h-full flex flex-col items-center justify-center p-8 text-center bg-[#EFF3F8] dark:bg-[#222E35]">
+            <div className="w-20 h-20 rounded-3xl bg-[#1682FB]/15 text-[#1668C7] dark:text-[#1682FB] flex items-center justify-center mb-5">
               <MessageCircle className="w-10 h-10" />
             </div>
-            <h2 className="text-2xl font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+            <h2 className="text-2xl font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
               MingleWaveChat
             </h2>
-            <p className="text-sm text-[#667781] dark:text-[#8696A0] max-w-md mt-2 leading-relaxed">
+            <p className="text-sm text-[#657A94] dark:text-[#7C92AD] max-w-md mt-2 leading-relaxed">
               Select any chat, group, community, or open MingleWaveChat Assistant from the list to send messages, voice notes, photos, or start calls.
             </p>
-            <div className="mt-8 inline-flex items-center gap-1.5 text-xs text-[#667781] dark:text-[#8696A0]">
+            <div className="mt-8 inline-flex items-center gap-1.5 text-xs text-[#657A94] dark:text-[#7C92AD]">
               <Lock className="w-3.5 h-3.5" />
               <span>Real-time messages · Delivery & read ticks</span>
             </div>
@@ -5539,13 +5874,13 @@ export default function App() {
       )}
 
       {adminBugAlert && isAdminEmail(account.email) && (
-        <div className="fixed top-3 right-3 left-3 sm:left-auto sm:max-w-sm z-50 rounded-2xl bg-[#111B21] dark:bg-[#202C33] text-white p-3.5 shadow-xl border border-[#00A884]/50 flex items-start justify-between gap-3">
+        <div className="fixed top-3 right-3 left-3 sm:left-auto sm:max-w-sm z-50 rounded-2xl bg-[#0B1220] dark:bg-[#17212B] text-white p-3.5 shadow-xl border border-[#1682FB]/50 flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-1">
-            <div className="text-[11px] font-bold uppercase tracking-wide text-[#25D366]">
+            <div className="text-[11px] font-bold uppercase tracking-wide text-[#2AABEE]">
               New Bug Report · Admin Alert
             </div>
             <div className="text-sm font-semibold truncate">{adminBugAlert.title}</div>
-            <div className="text-xs text-[#AEBAC1] truncate">
+            <div className="text-xs text-[#9DB2CB] truncate">
               {adminBugAlert.reporterName} · {adminBugAlert.category}
             </div>
           </div>
@@ -5556,7 +5891,7 @@ export default function App() {
                 setSettingsSection('report_bug');
                 setAdminBugAlert(null);
               }}
-              className="px-3 py-1.5 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white text-xs font-semibold cursor-pointer"
+              className="px-3 py-1.5 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white text-xs font-semibold cursor-pointer"
             >
               View
             </button>
@@ -5646,6 +5981,134 @@ export default function App() {
             if (account) void handleUpdateAccount({ theme: mode });
           }}
           onClose={() => setSuperSuiteTab(null)}
+        />
+      )}
+
+      {pendingCallRequest && (
+        <PreCallModal
+          callType={pendingCallRequest.callType}
+          targetName={pendingCallRequest.target.name}
+          targetAvatar={pendingCallRequest.target.avatar}
+          defaultDisplayName={account.displayName}
+          canUseGhostCall={hasPremiumFeature(features, 'ghostCall')}
+          canHideNumber={hasPremiumFeature(features, 'hidePhoneNumber')}
+          initialGhost={features.ghostCallEnabled}
+          initialAlias={features.ghostCallerName || 'Anonymous Caller'}
+          initialHideNumber={features.ghostHideNumber}
+          onOpenPremium={() => {
+            setPendingCallRequest(null);
+            setShowPremiumModal(true);
+          }}
+          onClose={() => setPendingCallRequest(null)}
+          onConfirm={(opts) => {
+            const req = pendingCallRequest;
+            setPendingCallRequest(null);
+            if (opts.saveDefaults) {
+              handleUpdateFeatures((prev) => ({
+                ...prev,
+                ghostCallEnabled: opts.ghost,
+                ghostCallerName: opts.callerNameOverride,
+                ghostHideNumber: opts.hideNumber,
+              }));
+            }
+            void handleStartCall(opts.callType, req.target, {
+              ghost: opts.ghost,
+              callerNameOverride: opts.callerNameOverride,
+              hideNumber: opts.hideNumber,
+              skipPreCallPrompt: true,
+            });
+          }}
+        />
+      )}
+
+      {showPowerHub && (
+        <AdvancedHubModal
+          account={account}
+          chats={resolvedChats}
+          features={features}
+          isPremium={features.isPremium}
+          onUpdateFeatures={handleUpdateFeatures}
+          onOpenPremium={() => {
+            setShowPowerHub(false);
+            setShowPremiumModal(true);
+          }}
+          onClose={() => setShowPowerHub(false)}
+        />
+      )}
+
+      {/* Global Maintenance / Announcement Banner (Admin Console Controlled) */}
+      {(adminBanners.maintenance?.enabled ||
+        (adminBanners.announcement?.active &&
+          adminBanners.announcement.message.trim() &&
+          adminBanners.announcement.updatedAtMs !== dismissedAnnouncementAt)) && (
+        <div className="fixed top-2 left-1/2 -translate-x-1/2 z-40 w-[94%] max-w-2xl space-y-1.5 pointer-events-none">
+          {adminBanners.maintenance?.enabled && (
+            <div className="pointer-events-auto px-4 py-2 rounded-2xl bg-amber-500 text-white shadow-lg text-xs font-semibold flex items-center justify-between gap-3">
+              <span className="truncate">
+                Maintenance Mode: {adminBanners.maintenance.message}
+                {adminBanners.maintenance.estimatedReturn
+                  ? ` (ETA: ${adminBanners.maintenance.estimatedReturn})`
+                  : ''}
+              </span>
+              {isAdminEmail(account.email) && (
+                <button
+                  type="button"
+                  onClick={() => setShowAdminPanel(true)}
+                  className="px-2 py-0.5 rounded-lg bg-white/20 hover:bg-white/30 text-[10px] font-bold shrink-0 cursor-pointer"
+                >
+                  Manage
+                </button>
+              )}
+            </div>
+          )}
+          {adminBanners.announcement?.active &&
+            adminBanners.announcement.message.trim() &&
+            adminBanners.announcement.updatedAtMs !== dismissedAnnouncementAt && (
+              <div
+                className={`pointer-events-auto px-4 py-2 rounded-2xl shadow-lg text-white text-xs font-medium flex items-center justify-between gap-3 ${
+                  adminBanners.announcement.severity === 'warning'
+                    ? 'bg-rose-600'
+                    : adminBanners.announcement.severity === 'update'
+                    ? 'bg-emerald-600'
+                    : 'bg-[#1682FB]'
+                }`}
+              >
+                <span className="truncate">
+                  <strong className="mr-1.5">{adminBanners.announcement.title}:</strong>
+                  {adminBanners.announcement.message}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDismissedAnnouncementAt(adminBanners.announcement?.updatedAtMs || Date.now())
+                  }
+                  className="px-1.5 py-0.5 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-bold shrink-0 cursor-pointer"
+                  aria-label="Dismiss announcement"
+                >
+                  ×
+                </button>
+              </div>
+            )}
+        </div>
+      )}
+
+      {showAdminPanel && isAdminEmail(account.email) && (
+        <AdminPanelModal
+          isAdmin={isAdminEmail(account.email)}
+          ownerEmailVerified={authEmailVerified}
+          account={account}
+          chats={resolvedChats}
+          messagesByChat={messagesByChat}
+          channels={channels}
+          communities={communities}
+          calls={resolvedCalls}
+          bugReports={bugReports}
+          peerProfilesByUid={peerProfilesByUid}
+          onlineUidSet={onlineUidSet}
+          premiumStatus={premiumStatus}
+          onUpdateBugStatus={handleUpdateBugStatus}
+          onOpenPremium={() => setShowPremiumModal(true)}
+          onClose={() => setShowAdminPanel(false)}
         />
       )}
     </div>

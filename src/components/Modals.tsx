@@ -379,9 +379,9 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
-      <div className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-2xl max-h-[90dvh] overflow-y-auto shadow-xl border border-black/10 dark:border-white/10 pb-safe">
-        <div className="px-4 py-3 flex items-center justify-between border-b border-black/10 dark:border-white/10 sticky top-0 bg-white dark:bg-[#202C33] z-10">
-          <h2 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+      <div className="w-full max-w-md bg-white dark:bg-[#17212B] rounded-t-3xl sm:rounded-2xl max-h-[90dvh] overflow-y-auto shadow-xl border border-black/10 dark:border-white/10 pb-safe">
+        <div className="px-4 py-3 flex items-center justify-between border-b border-black/10 dark:border-white/10 sticky top-0 bg-white dark:bg-[#17212B] z-10">
+          <h2 className="text-base font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
             {isAssistant
               ? 'Assistant info'
               : chat.type === 'group'
@@ -393,7 +393,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-[#667781] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-[#657A94] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -409,7 +409,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                   size="xl"
                   isCommunity={chat.type === 'community'}
                 />
-                <span className="absolute bottom-0 right-0 w-9 h-9 rounded-full bg-[#00A884] text-white flex items-center justify-center shadow-md border-2 border-white dark:border-[#202C33]">
+                <span className="absolute bottom-0 right-0 w-9 h-9 rounded-full bg-[#1682FB] text-white flex items-center justify-center shadow-md border-2 border-white dark:border-[#17212B]">
                   {savingAvatar ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
@@ -425,7 +425,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                 />
               </label>
               <div className="flex items-center gap-3 text-xs">
-                <label className="font-semibold text-[#008069] dark:text-[#00A884] cursor-pointer">
+                <label className="font-semibold text-[#1668C7] dark:text-[#1682FB] cursor-pointer">
                   {editAvatar ? 'Change photo' : 'Add photo'}
                   <input
                     type="file"
@@ -457,10 +457,10 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
             />
           )}
           <div>
-            <h3 className="text-xl font-bold text-[#111B21] dark:text-[#E9EDEF]">
+            <h3 className="text-xl font-bold text-[#0B1220] dark:text-[#EEF4FC]">
               {resolvedTitle}
             </h3>
-            <p className="text-sm text-[#667781] dark:text-[#8696A0]">
+            <p className="text-sm text-[#657A94] dark:text-[#7C92AD]">
               {isAssistant
                 ? 'AI Voice & Q&A Assistant'
                 : chat.type === 'group'
@@ -479,7 +479,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                   onClose();
                   onStartCall('audio');
                 }}
-                className="px-5 py-2.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] text-[#008069] dark:text-[#00A884] text-xs font-semibold flex flex-col items-center gap-1 cursor-pointer"
+                className="px-5 py-2.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#233245] text-[#1668C7] dark:text-[#1682FB] text-xs font-semibold flex flex-col items-center gap-1 cursor-pointer"
               >
                 <Phone className="w-5 h-5" />
                 <span>{chat.type === 'group' ? 'Group Voice' : 'Voice Call'}</span>
@@ -490,7 +490,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                   onClose();
                   onStartCall('video');
                 }}
-                className="px-5 py-2.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] text-[#008069] dark:text-[#00A884] text-xs font-semibold flex flex-col items-center gap-1 cursor-pointer"
+                className="px-5 py-2.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#233245] text-[#1668C7] dark:text-[#1682FB] text-xs font-semibold flex flex-col items-center gap-1 cursor-pointer"
               >
                 <Video className="w-5 h-5" />
                 <span>{chat.type === 'group' ? 'Group Video' : 'Video Call'}</span>
@@ -502,8 +502,8 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
         <div className="px-5 pb-6 space-y-3">
           {/* Group / Community Settings (Admin Only Edit) */}
           {isGroupOrCommunity && (
-            <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] space-y-3">
-              <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884] flex items-center gap-1.5">
+            <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#233245] space-y-3">
+              <div className="text-xs font-semibold text-[#1668C7] dark:text-[#1682FB] flex items-center gap-1.5">
                 <Settings className="w-3.5 h-3.5" />
                 <span>{chat.type === 'group' ? 'Group Settings' : 'Community Settings'}</span>
               </div>
@@ -514,7 +514,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                 </div>
               )}
               {settingsNotice && (
-                <div className="p-2 rounded-lg bg-[#00A884]/15 text-[11px] text-[#008069] dark:text-[#25D366]">
+                <div className="p-2 rounded-lg bg-[#1682FB]/15 text-[11px] text-[#1668C7] dark:text-[#2AABEE]">
                   {settingsNotice}
                 </div>
               )}
@@ -528,7 +528,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                     value={editTitle}
                     onChange={(e) => setEditTitle(e.target.value)}
                     placeholder="Group name"
-                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#202C33] text-xs text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-1 focus:ring-[#00A884]"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#17212B] text-xs text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-1 focus:ring-[#1682FB]"
                   />
                   <input
                     type="text"
@@ -536,10 +536,10 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                     value={editSubtitle}
                     onChange={(e) => setEditSubtitle(e.target.value)}
                     placeholder="Description"
-                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#202C33] text-xs text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-1 focus:ring-[#00A884]"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#17212B] text-xs text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-1 focus:ring-[#1682FB]"
                   />
                   <div>
-                    <div className="text-[11px] font-medium text-[#54656F] dark:text-[#AEBAC1] mb-1">
+                    <div className="text-[11px] font-medium text-[#4D627B] dark:text-[#9DB2CB] mb-1">
                       Who can send messages
                     </div>
                     <div className="grid grid-cols-2 gap-2">
@@ -548,8 +548,8 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                         onClick={() => setEditWhoCanSend('everyone')}
                         className={`py-2 px-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
                           editWhoCanSend === 'everyone'
-                            ? 'border-[#00A884] bg-[#00A884]/15 text-[#008069] dark:text-[#25D366]'
-                            : 'border-black/10 dark:border-white/10 bg-white dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1]'
+                            ? 'border-[#1682FB] bg-[#1682FB]/15 text-[#1668C7] dark:text-[#2AABEE]'
+                            : 'border-black/10 dark:border-white/10 bg-white dark:bg-[#17212B] text-[#4D627B] dark:text-[#9DB2CB]'
                         }`}
                       >
                         All members
@@ -559,8 +559,8 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                         onClick={() => setEditWhoCanSend('admins')}
                         className={`py-2 px-2.5 rounded-xl border text-xs font-semibold cursor-pointer ${
                           editWhoCanSend === 'admins'
-                            ? 'border-[#00A884] bg-[#00A884]/15 text-[#008069] dark:text-[#25D366]'
-                            : 'border-black/10 dark:border-white/10 bg-white dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1]'
+                            ? 'border-[#1682FB] bg-[#1682FB]/15 text-[#1668C7] dark:text-[#2AABEE]'
+                            : 'border-black/10 dark:border-white/10 bg-white dark:bg-[#17212B] text-[#4D627B] dark:text-[#9DB2CB]'
                         }`}
                       >
                         Only admins
@@ -570,16 +570,16 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                   <button
                     type="submit"
                     disabled={savingSettings}
-                    className="w-full py-2 rounded-xl bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                    className="w-full py-2 rounded-xl bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                   >
                     {savingSettings ? 'Saving...' : 'Save Settings'}
                   </button>
                 </form>
               ) : (
-                <div className="text-xs text-[#54656F] dark:text-[#AEBAC1] space-y-1">
+                <div className="text-xs text-[#4D627B] dark:text-[#9DB2CB] space-y-1">
                   <p>
                     Messages:{' '}
-                    <span className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                    <span className="font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                       {editWhoCanSend === 'admins' ? 'Only admins' : 'All members'}
                     </span>
                   </p>
@@ -598,7 +598,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                     setSettingsNotice(`${chat.type === 'group' ? 'Group' : 'Community'} invite link copied!`);
                     window.setTimeout(() => setSettingsNotice(''), 2000);
                   }}
-                  className="w-full min-h-[40px] py-2 px-3 rounded-xl bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/10 text-xs font-semibold text-[#008069] dark:text-[#25D366] flex items-center justify-center gap-1.5 cursor-pointer hover:border-[#00A884]"
+                  className="w-full min-h-[40px] py-2 px-3 rounded-xl bg-white dark:bg-[#17212B] border border-black/10 dark:border-white/10 text-xs font-semibold text-[#1668C7] dark:text-[#2AABEE] flex items-center justify-center gap-1.5 cursor-pointer hover:border-[#1682FB]"
                 >
                   <Copy className="w-3.5 h-3.5" />
                   <span>Copy {chat.type === 'group' ? 'Group' : 'Community'} Invite Link</span>
@@ -610,13 +610,13 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
           {!isGroupOrCommunity && (
             <div className="space-y-2.5">
               {!isAssistant && (
-                <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] flex items-center justify-between gap-3">
+                <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#233245] flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884] flex items-center gap-1.5">
+                    <div className="text-xs font-semibold text-[#1668C7] dark:text-[#1682FB] flex items-center gap-1.5">
                       <Phone className="w-3.5 h-3.5" />
                       <span>Phone number</span>
                     </div>
-                    <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF] mt-1 tabular-nums">
+                    <p className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC] mt-1 tabular-nums">
                       {peerPhone || 'Not added'}
                     </p>
                   </div>
@@ -624,7 +624,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                     <div className="flex items-center gap-1.5 shrink-0">
                       <a
                         href={`tel:${peerPhone.replace(/[^\d+]/g, '')}`}
-                        className="min-w-[44px] min-h-[44px] rounded-xl bg-[#00A884] hover:bg-[#008F72] text-white flex items-center justify-center cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1682FB] hover:bg-[#008F72] text-white flex items-center justify-center cursor-pointer"
                         aria-label={`Dial ${peerPhone}`}
                         title={`Call ${peerPhone}`}
                       >
@@ -633,7 +633,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                       <button
                         type="button"
                         onClick={() => handleCopyPhone(peerPhone)}
-                        className="min-w-[44px] min-h-[44px] rounded-xl bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/10 text-[#008069] dark:text-[#00A884] flex items-center justify-center cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] rounded-xl bg-white dark:bg-[#17212B] border border-black/10 dark:border-white/10 text-[#1668C7] dark:text-[#1682FB] flex items-center justify-center cursor-pointer"
                         aria-label="Copy phone number"
                         title="Copy phone number"
                       >
@@ -648,9 +648,9 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                 </div>
               )}
 
-              <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942]">
-                <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">About</div>
-                <p className="text-sm text-[#111B21] dark:text-[#E9EDEF] mt-1">
+              <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#233245]">
+                <div className="text-xs font-semibold text-[#1668C7] dark:text-[#1682FB]">About</div>
+                <p className="text-sm text-[#0B1220] dark:text-[#EEF4FC] mt-1">
                   {isAssistant
                     ? 'Answers every question across text, photos, voice notes, and live voice or video calls in any language.'
                     : chat.subtitle || 'Connected on MingleWaveChat.'}
@@ -660,8 +660,8 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
           )}
 
           {isGroupOrCommunity && (
-            <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] space-y-2.5">
-              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+            <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#233245] space-y-2.5">
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#1668C7] dark:text-[#1682FB]">
                 <span className="flex items-center gap-1.5">
                   <Users className="w-3.5 h-3.5" />
                   {selectedMemberIds.length > 0
@@ -669,7 +669,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                     : `Members (${chat.participantIds.length})`}
                 </span>
                 {isAdmin && selectableMemberIds.length > 0 && (
-                  <span className="text-[10.5px] font-medium text-[#667781] dark:text-[#8696A0]">
+                  <span className="text-[10.5px] font-medium text-[#657A94] dark:text-[#7C92AD]">
                     {selectedMemberIds.length > 0 ? (
                       <button
                         type="button"
@@ -680,7 +680,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                               : selectableMemberIds
                           )
                         }
-                        className="text-[#008069] dark:text-[#00A884] font-semibold cursor-pointer"
+                        className="text-[#1668C7] dark:text-[#1682FB] font-semibold cursor-pointer"
                       >
                         {selectedMemberIds.length === selectableMemberIds.length
                           ? 'Clear'
@@ -694,7 +694,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
               </div>
 
               {memberActionNotice && (
-                <p className="text-[11px] font-medium text-[#008069] dark:text-[#00A884] bg-[#00A884]/10 rounded-lg px-2.5 py-1.5">
+                <p className="text-[11px] font-medium text-[#1668C7] dark:text-[#1682FB] bg-[#1682FB]/10 rounded-lg px-2.5 py-1.5">
                   {memberActionNotice}
                 </p>
               )}
@@ -705,7 +705,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                     type="button"
                     disabled={memberActionBusy}
                     onClick={() => setSelectedMemberIds([])}
-                    className="min-h-[42px] px-2 rounded-xl bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/10 text-[11px] font-semibold text-[#54656F] dark:text-[#E9EDEF] cursor-pointer"
+                    className="min-h-[42px] px-2 rounded-xl bg-white dark:bg-[#17212B] border border-black/10 dark:border-white/10 text-[11px] font-semibold text-[#4D627B] dark:text-[#EEF4FC] cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -713,7 +713,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                     type="button"
                     disabled={memberActionBusy || (!onBatchToggleChatAdmins && !onToggleChatAdmin)}
                     onClick={handleBatchAdminAction}
-                    className="min-h-[42px] px-2 rounded-xl bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white text-[11px] font-semibold cursor-pointer"
+                    className="min-h-[42px] px-2 rounded-xl bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-[11px] font-semibold cursor-pointer"
                   >
                     {allSelectedAreAdmins ? 'Dismiss' : 'Make Admin'}
                   </button>
@@ -775,11 +775,11 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                           toggleMemberSelected(pid);
                         }
                       }}
-                      className={`flex items-center justify-between gap-2 text-xs text-[#111B21] dark:text-[#E9EDEF] px-2 py-2 rounded-xl select-none touch-manipulation [-webkit-touch-callout:none] transition-colors ${
+                      className={`flex items-center justify-between gap-2 text-xs text-[#0B1220] dark:text-[#EEF4FC] px-2 py-2 rounded-xl select-none touch-manipulation [-webkit-touch-callout:none] transition-colors ${
                         memberIsSelected
-                          ? 'bg-[#D9FDD3] dark:bg-[#00A884]/30 ring-1 ring-[#00A884]/50'
+                          ? 'bg-[#E3F1FF] dark:bg-[#1682FB]/30 ring-1 ring-[#1682FB]/50'
                           : canSelectMember && selectedMemberIds.length > 0
-                            ? 'bg-white/60 dark:bg-[#202C33]/60 cursor-pointer'
+                            ? 'bg-white/60 dark:bg-[#17212B]/60 cursor-pointer'
                             : ''
                       }`}
                     >
@@ -788,8 +788,8 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                           <span
                             className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border ${
                               memberIsSelected
-                                ? 'bg-[#00A884] border-[#00A884] text-white'
-                                : 'border-[#8696A0]/60 bg-transparent'
+                                ? 'bg-[#1682FB] border-[#1682FB] text-white'
+                                : 'border-[#7C92AD]/60 bg-transparent'
                             }`}
                           >
                             {memberIsSelected && <Check className="w-3 h-3 stroke-[3]" />}
@@ -801,13 +801,13 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                               {pid === currentUid ? 'You' : chat.participantNames[idx] || 'Member'}
                             </span>
                             {memberIsAdmin && (
-                              <span className="px-1.5 py-0.5 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#00A884] text-[10px] font-semibold shrink-0">
+                              <span className="px-1.5 py-0.5 rounded-full bg-[#1682FB]/15 text-[#1668C7] dark:text-[#1682FB] text-[10px] font-semibold shrink-0">
                                 {memberIsOwner ? 'Owner' : 'Admin'}
                               </span>
                             )}
                           </div>
                           {memberPhone && (
-                            <p className="text-[11px] text-[#667781] dark:text-[#8696A0] tabular-nums truncate">
+                            <p className="text-[11px] text-[#657A94] dark:text-[#7C92AD] tabular-nums truncate">
                               {memberPhone}
                             </p>
                           )}
@@ -820,7 +820,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                             <button
                               type="button"
                               onClick={() => onToggleChatAdmin(chat, pid, !memberIsAdmin)}
-                              className="min-h-[34px] px-2 py-1 rounded-lg bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/10 text-[10px] font-semibold text-[#008069] dark:text-[#00A884] flex items-center gap-0.5 cursor-pointer"
+                              className="min-h-[34px] px-2 py-1 rounded-lg bg-white dark:bg-[#17212B] border border-black/10 dark:border-white/10 text-[10px] font-semibold text-[#1668C7] dark:text-[#1682FB] flex items-center gap-0.5 cursor-pointer"
                               title={memberIsAdmin ? 'Remove admin' : 'Make admin'}
                             >
                               <Shield className="w-3 h-3" />
@@ -831,7 +831,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                             <button
                               type="button"
                               onClick={() => onTransferChatOwner(chat, pid)}
-                              className="min-w-[34px] min-h-[34px] p-1 rounded-lg bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/10 text-amber-600 dark:text-amber-400 flex items-center justify-center cursor-pointer"
+                              className="min-w-[34px] min-h-[34px] p-1 rounded-lg bg-white dark:bg-[#17212B] border border-black/10 dark:border-white/10 text-amber-600 dark:text-amber-400 flex items-center justify-center cursor-pointer"
                               title="Transfer owner role"
                             >
                               <ShieldCheck className="w-3.5 h-3.5" />
@@ -841,7 +841,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                             <button
                               type="button"
                               onClick={() => onRemoveGroupMember(chat, pid)}
-                              className="min-w-[34px] min-h-[34px] p-1 rounded-lg bg-white dark:bg-[#202C33] border border-black/10 dark:border-white/10 text-red-500 flex items-center justify-center cursor-pointer"
+                              className="min-w-[34px] min-h-[34px] p-1 rounded-lg bg-white dark:bg-[#17212B] border border-black/10 dark:border-white/10 text-red-500 flex items-center justify-center cursor-pointer"
                               title="Remove member"
                             >
                               <UserMinus className="w-3.5 h-3.5" />
@@ -859,8 +859,8 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                   onSubmit={handleAddMemberByQuery}
                   className="pt-2 border-t border-black/10 dark:border-white/10 space-y-2"
                 >
-                  <div className="text-[11px] font-medium text-[#54656F] dark:text-[#AEBAC1] flex items-center gap-1">
-                    <UserPlus className="w-3.5 h-3.5 text-[#00A884]" />
+                  <div className="text-[11px] font-medium text-[#4D627B] dark:text-[#9DB2CB] flex items-center gap-1">
+                    <UserPlus className="w-3.5 h-3.5 text-[#1682FB]" />
                     <span>Add member by +91 phone or email</span>
                   </div>
                   <div className="flex items-center gap-2">
@@ -873,12 +873,12 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                         setMemberQuery(e.target.value);
                       }}
                       placeholder="10-digit +91 number or email"
-                      className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#202C33] text-xs text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-1 focus:ring-[#00A884]"
+                      className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#17212B] text-xs text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-1 focus:ring-[#1682FB]"
                     />
                     <button
                       type="submit"
                       disabled={searching || !memberQuery.trim()}
-                      className="px-3 py-2 rounded-xl bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                      className="px-3 py-2 rounded-xl bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
                     >
                       {searching ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -889,7 +889,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                     </button>
                   </div>
                   {addError && <p className="text-[11px] text-red-500">{addError}</p>}
-                  {addSuccess && <p className="text-[11px] text-[#00A884]">{addSuccess}</p>}
+                  {addSuccess && <p className="text-[11px] text-[#1682FB]">{addSuccess}</p>}
                 </form>
               )}
             </div>
@@ -910,25 +910,25 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
               }));
             };
             return (
-              <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] space-y-3 text-xs">
+              <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#233245] space-y-3 text-xs">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[#008069] dark:text-[#00A884] flex items-center gap-1.5">
+                  <span className="font-semibold text-[#1668C7] dark:text-[#1682FB] flex items-center gap-1.5">
                     <Settings className="w-3.5 h-3.5" />
                     <span>Supergroup Controls</span>
                   </span>
-                  <span className="px-2 py-0.5 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] font-semibold">
+                  <span className="px-2 py-0.5 rounded-full bg-[#1682FB]/15 text-[#1668C7] dark:text-[#2AABEE] font-semibold">
                     Up to 200,000 members
                   </span>
                 </div>
 
                 {/* Topics */}
                 <div className="space-y-1.5">
-                  <div className="font-medium text-[#54656F] dark:text-[#AEBAC1]">Topics</div>
+                  <div className="font-medium text-[#4D627B] dark:text-[#9DB2CB]">Topics</div>
                   <div className="flex flex-wrap gap-1.5">
                     {gx.topics.map((topic) => (
                       <span
                         key={topic}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white dark:bg-[#202C33] font-medium text-[#111B21] dark:text-[#E9EDEF]"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white dark:bg-[#17212B] font-medium text-[#0B1220] dark:text-[#EEF4FC]"
                       >
                         #{topic}
                         {isAdmin && gx.topics.length > 1 && (
@@ -951,7 +951,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                         value={newTopicText}
                         onChange={(e) => setNewTopicText(e.target.value)}
                         placeholder="Add topic..."
-                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#202C33] focus:outline-none"
+                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#17212B] focus:outline-none"
                       />
                       <button
                         type="button"
@@ -961,7 +961,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                           patchGroup({ topics: [...gx.topics, t] });
                           setNewTopicText('');
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-[#00A884] text-white font-semibold cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-[#1682FB] text-white font-semibold cursor-pointer"
                       >
                         Add
                       </button>
@@ -971,13 +971,13 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
 
                 {/* Welcome Message */}
                 <div className="space-y-1">
-                  <div className="font-medium text-[#54656F] dark:text-[#AEBAC1]">Welcome message</div>
+                  <div className="font-medium text-[#4D627B] dark:text-[#9DB2CB]">Welcome message</div>
                   <input
                     type="text"
                     disabled={!isAdmin}
                     value={gx.welcomeMessage}
                     onChange={(e) => patchGroup({ welcomeMessage: e.target.value })}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] focus:outline-none disabled:opacity-70"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#17212B] text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none disabled:opacity-70"
                   />
                 </div>
 
@@ -993,7 +993,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                       ] as const
                     ).map((item) => (
                       <label key={item.key} className="flex items-center justify-between gap-2 cursor-pointer">
-                        <span className="text-[#111B21] dark:text-[#E9EDEF]">{item.label}</span>
+                        <span className="text-[#0B1220] dark:text-[#EEF4FC]">{item.label}</span>
                         <input
                           type="checkbox"
                           checked={gx[item.key]}
@@ -1007,7 +1007,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                 {/* Admin Permissions */}
                 {isAdmin && (
                   <div className="pt-2 border-t border-black/10 dark:border-white/10 space-y-1.5">
-                    <div className="font-medium text-[#54656F] dark:text-[#AEBAC1]">Admin permissions</div>
+                    <div className="font-medium text-[#4D627B] dark:text-[#9DB2CB]">Admin permissions</div>
                     <div className="grid grid-cols-2 gap-1.5">
                       {(
                         [
@@ -1060,9 +1060,9 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
               onClearChat();
               onClose();
             }}
-            className="w-full px-4 py-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-sm font-medium flex items-center gap-3 cursor-pointer"
+            className="w-full px-4 py-3 rounded-2xl bg-[#EFF3F8] dark:bg-[#233245] text-[#0B1220] dark:text-[#EEF4FC] text-sm font-medium flex items-center gap-3 cursor-pointer"
           >
-            <Trash2 className="w-4 h-4 text-[#667781]" />
+            <Trash2 className="w-4 h-4 text-[#657A94]" />
             <span>Clear conversation</span>
           </button>
 
@@ -1100,7 +1100,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setConfirmDelete(false)}
-                    className="flex-1 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
+                    className="flex-1 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs font-semibold text-[#0B1220] dark:text-[#EEF4FC] cursor-pointer"
                   >
                     Cancel
                   </button>

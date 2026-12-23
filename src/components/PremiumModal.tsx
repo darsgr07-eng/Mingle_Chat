@@ -225,7 +225,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
     QRCode.toDataURL(universalUpiUrl, {
       width: 220,
       margin: 2,
-      color: { dark: '#111B21', light: '#FFFFFF' },
+      color: { dark: '#0B1220', light: '#FFFFFF' },
     })
       .then((url) => {
         if (!cancelled) setQrDataUrl(url);
@@ -562,8 +562,8 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
-      <div className="w-full max-w-lg bg-white dark:bg-[#111B21] rounded-t-3xl sm:rounded-3xl max-h-[92dvh] flex flex-col overflow-hidden border border-amber-400/30 shadow-2xl">
-        <header className="px-5 py-4 bg-gradient-to-r from-[#0F2A24] via-[#008069] to-amber-600 text-white flex items-center justify-between shrink-0">
+      <div className="w-full max-w-lg bg-white dark:bg-[#0B1220] rounded-t-3xl sm:rounded-3xl max-h-[92dvh] flex flex-col overflow-hidden border border-amber-400/30 shadow-2xl">
+        <header className="px-5 py-4 bg-gradient-to-r from-[#0F2A24] via-[#1668C7] to-amber-600 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-2xl bg-white/15 flex items-center justify-center">
               <Crown className="w-5 h-5 text-amber-300" />
@@ -603,7 +603,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
               className={`p-3 rounded-xl text-xs font-medium flex items-start gap-2 border ${
                 notice.type === 'err'
                   ? 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
-                  : 'bg-[#00A884]/15 border-[#00A884]/30 text-[#008069] dark:text-[#25D366]'
+                  : 'bg-[#1682FB]/15 border-[#1682FB]/30 text-[#1668C7] dark:text-[#2AABEE]'
               }`}
             >
               {notice.type === 'err' ? (
@@ -617,28 +617,28 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
 
           {/* Active Subscription Banner */}
           {isPremiumActive && premiumStatus && (
-            <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-500/15 via-amber-500/10 to-transparent border border-[#00A884]/40 space-y-2.5">
+            <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-500/15 via-amber-500/10 to-transparent border border-[#1682FB]/40 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-5 h-5 text-[#00A884]" />
+                  <ShieldCheck className="w-5 h-5 text-[#1682FB]" />
                   <div>
-                    <div className="text-sm font-bold text-[#111B21] dark:text-[#E9EDEF]">
+                    <div className="text-sm font-bold text-[#0B1220] dark:text-[#EEF4FC]">
                       {premiumStatus.planName || 'Premium Plan'} Active
                     </div>
-                    <div className="text-[11px] text-[#54656F] dark:text-[#AEBAC1]">
+                    <div className="text-[11px] text-[#4D627B] dark:text-[#9DB2CB]">
                       Server-verified · Valid until {formatDate(premiumStatus.expiresAtMs)}
                     </div>
                   </div>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-amber-400 text-[#111B21] text-[10px] font-bold flex items-center gap-1 shrink-0">
+                <span className="px-2.5 py-1 rounded-full bg-amber-400 text-[#0B1220] text-[10px] font-bold flex items-center gap-1 shrink-0">
                   <Crown className="w-3 h-3" />
                   <span>PRO</span>
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-[10.5px] text-[#54656F] dark:text-[#AEBAC1] bg-white/60 dark:bg-[#202C33]/80 p-2.5 rounded-xl">
+              <div className="grid grid-cols-2 gap-2 text-[10.5px] text-[#4D627B] dark:text-[#9DB2CB] bg-white/60 dark:bg-[#17212B]/80 p-2.5 rounded-xl">
                 <div>
                   <span className="block text-[9.5px] uppercase tracking-wide opacity-70">Ref ID</span>
-                  <span className="font-mono font-semibold text-[#111B21] dark:text-[#E9EDEF] break-all">
+                  <span className="font-mono font-semibold text-[#0B1220] dark:text-[#EEF4FC] break-all">
                     {premiumStatus.paymentId || 'Verified'}
                   </span>
                 </div>
@@ -646,7 +646,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                   <span className="block text-[9.5px] uppercase tracking-wide opacity-70">
                     Method
                   </span>
-                  <span className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                  <span className="font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                     {formatProviderLabel(premiumStatus.provider)}
                   </span>
                 </div>
@@ -657,10 +657,10 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
           {/* Tiered Plan Group Selection (2x2 Grid) */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-bold uppercase tracking-wide text-[#008069] dark:text-[#00A884]">
+              <div className="text-xs font-bold uppercase tracking-wide text-[#1668C7] dark:text-[#1682FB]">
                 {isPremiumActive ? 'Upgrade / Renew Tier' : '1. Choose a Premium Group'}
               </div>
-              <span className="text-[10px] font-semibold text-[#667781] dark:text-[#8696A0]">
+              <span className="text-[10px] font-semibold text-[#657A94] dark:text-[#7C92AD]">
                 4 tiers · ₹49 to ₹499
               </span>
             </div>
@@ -677,43 +677,43 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                     className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer flex flex-col gap-2 ${
                       selected
                         ? isMax
-                          ? 'border-amber-500 bg-gradient-to-br from-amber-500/15 to-[#00A884]/10 shadow-sm'
-                          : 'border-[#00A884] bg-[#00A884]/10 shadow-sm'
-                        : 'border-black/10 dark:border-white/10 bg-[#F0F2F5] dark:bg-[#202C33] hover:border-[#00A884]/50'
+                          ? 'border-amber-500 bg-gradient-to-br from-amber-500/15 to-[#1682FB]/10 shadow-sm'
+                          : 'border-[#1682FB] bg-[#1682FB]/10 shadow-sm'
+                        : 'border-black/10 dark:border-white/10 bg-[#EFF3F8] dark:bg-[#17212B] hover:border-[#1682FB]/50'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1.5">
                       <span
                         className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
                           isMax
-                            ? 'bg-amber-400 text-[#111B21]'
+                            ? 'bg-amber-400 text-[#0B1220]'
                             : selected
-                              ? 'bg-[#00A884] text-white'
+                              ? 'bg-[#1682FB] text-white'
                               : 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
                         }`}
                       >
                         {plan.badge}
                       </span>
                       {isCurrentTier ? (
-                        <span className="text-[9.5px] font-bold text-[#008069] dark:text-[#25D366]">
+                        <span className="text-[9.5px] font-bold text-[#1668C7] dark:text-[#2AABEE]">
                           Current
                         </span>
                       ) : (
-                        <span className="text-[10px] font-medium text-[#667781] dark:text-[#8696A0]">
+                        <span className="text-[10px] font-medium text-[#657A94] dark:text-[#7C92AD]">
                           {plan.durationDays} days
                         </span>
                       )}
                     </div>
                     <div>
                       <div className="flex items-baseline justify-between gap-2">
-                        <div className="text-[13px] font-bold text-[#111B21] dark:text-[#E9EDEF] leading-tight">
+                        <div className="text-[13px] font-bold text-[#0B1220] dark:text-[#EEF4FC] leading-tight">
                           {plan.name}
                         </div>
-                        <div className="text-base font-extrabold text-[#111B21] dark:text-[#E9EDEF] shrink-0">
+                        <div className="text-base font-extrabold text-[#0B1220] dark:text-[#EEF4FC] shrink-0">
                           ₹{plan.amountInr}
                         </div>
                       </div>
-                      <div className="text-[10px] font-semibold text-[#008069] dark:text-[#00A884] mt-0.5">
+                      <div className="text-[10px] font-semibold text-[#1668C7] dark:text-[#1682FB] mt-0.5">
                         {plan.groupLabel}
                       </div>
                     </div>
@@ -721,9 +721,9 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                       {(plan.highlights || []).map((h) => (
                         <li
                           key={h}
-                          className="text-[10.5px] text-[#54656F] dark:text-[#AEBAC1] flex items-center gap-1.5"
+                          className="text-[10.5px] text-[#4D627B] dark:text-[#9DB2CB] flex items-center gap-1.5"
                         >
-                          <Check className="w-3 h-3 text-[#00A884] shrink-0" />
+                          <Check className="w-3 h-3 text-[#1682FB] shrink-0" />
                           <span className="truncate">{h}</span>
                         </li>
                       ))}
@@ -736,10 +736,10 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
 
           {/* 4 Payment Method Tabs */}
           <div className="space-y-3">
-            <div className="text-xs font-bold uppercase tracking-wide text-[#008069] dark:text-[#00A884]">
+            <div className="text-xs font-bold uppercase tracking-wide text-[#1668C7] dark:text-[#1682FB]">
               2. Payment Method
             </div>
-            <div className="grid grid-cols-4 gap-1.5 bg-[#F0F2F5] dark:bg-[#202C33] p-1 rounded-2xl">
+            <div className="grid grid-cols-4 gap-1.5 bg-[#EFF3F8] dark:bg-[#17212B] p-1 rounded-2xl">
               {(
                 [
                   { id: 'gpay', label: 'GPay', icon: Smartphone },
@@ -757,8 +757,8 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                     onClick={() => setActiveTab(tab.id)}
                     className={`py-2 px-1 rounded-xl text-[11px] font-bold flex flex-col items-center gap-0.5 cursor-pointer transition-colors ${
                       active
-                        ? 'bg-[#00A884] text-white shadow-sm'
-                        : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/5'
+                        ? 'bg-[#1682FB] text-white shadow-sm'
+                        : 'text-[#4D627B] dark:text-[#9DB2CB] hover:bg-black/5 dark:hover:bg-white/5'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
@@ -770,26 +770,26 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
 
             {/* GPay / PhonePe Panel */}
             {(activeTab === 'gpay' || activeTab === 'phonepe') && (
-              <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-3">
+              <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="text-xs font-bold text-[#111B21] dark:text-[#E9EDEF]">
+                  <div className="text-xs font-bold text-[#0B1220] dark:text-[#EEF4FC]">
                     {activeTab === 'gpay' ? 'Pay with Google Pay (GPay)' : 'Pay with PhonePe'} · ₹
                     {selectedPlan.amountInr}
                   </div>
-                  <span className="text-[10px] font-semibold text-[#008069] dark:text-[#25D366]">
+                  <span className="text-[10px] font-semibold text-[#1668C7] dark:text-[#2AABEE]">
                     {selectedPlan.name}
                   </span>
                 </div>
 
                 {!upiConfigured ? (
-                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-[11px] text-[#54656F] dark:text-[#AEBAC1] space-y-1">
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-[11px] text-[#4D627B] dark:text-[#9DB2CB] space-y-1">
                     <div className="font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
                       <AlertCircle className="w-3.5 h-3.5" />
                       <span>UPI ID Setup Pending</span>
                     </div>
                     <p>
                       To enable direct GPay / PhonePe payments, the owner needs to add{' '}
-                      <span className="font-mono text-[#111B21] dark:text-[#E9EDEF]">
+                      <span className="font-mono text-[#0B1220] dark:text-[#EEF4FC]">
                         MERCHANT_UPI_ID
                       </span>{' '}
                       (e.g. yourname@okicici) in <strong>Settings → Secrets</strong>. Until then, you can use a{' '}
@@ -798,7 +798,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                   </div>
                 ) : (
                   <>
-                    <div className="flex flex-col sm:flex-row items-center gap-3 bg-white dark:bg-[#111B21] p-3 rounded-2xl border border-black/5 dark:border-white/10">
+                    <div className="flex flex-col sm:flex-row items-center gap-3 bg-white dark:bg-[#0B1220] p-3 rounded-2xl border border-black/5 dark:border-white/10">
                       {qrDataUrl && (
                         <img
                           src={qrDataUrl}
@@ -807,18 +807,18 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                         />
                       )}
                       <div className="flex-1 w-full space-y-2 text-center sm:text-left">
-                        <div className="text-[11px] text-[#54656F] dark:text-[#AEBAC1]">
+                        <div className="text-[11px] text-[#4D627B] dark:text-[#9DB2CB]">
                           Scan the QR or tap the button below to pay{' '}
                           <strong>₹{selectedPlan.amountInr}</strong>:
                         </div>
                         <div className="flex items-center justify-center sm:justify-start gap-1.5">
-                          <code className="px-2 py-1 rounded-lg bg-[#F0F2F5] dark:bg-[#202C33] text-[11px] font-bold text-[#111B21] dark:text-[#E9EDEF] break-all">
+                          <code className="px-2 py-1 rounded-lg bg-[#EFF3F8] dark:bg-[#17212B] text-[11px] font-bold text-[#0B1220] dark:text-[#EEF4FC] break-all">
                             {upiId}
                           </code>
                           <button
                             type="button"
                             onClick={() => void copyText(upiId, 'UPI ID')}
-                            className="p-1.5 rounded-lg bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] cursor-pointer"
+                            className="p-1.5 rounded-lg bg-[#1682FB]/15 text-[#1668C7] dark:text-[#2AABEE] cursor-pointer"
                             aria-label="Copy UPI ID"
                           >
                             <Copy className="w-3.5 h-3.5" />
@@ -827,14 +827,14 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                         <div className="flex flex-wrap gap-1.5 justify-center sm:justify-start">
                           <a
                             href={activeTab === 'gpay' ? gpayDeepLink : phonepeDeepLink}
-                            className="px-3 py-1.5 rounded-full bg-[#00A884] text-white text-[11px] font-bold inline-flex items-center gap-1"
+                            className="px-3 py-1.5 rounded-full bg-[#1682FB] text-white text-[11px] font-bold inline-flex items-center gap-1"
                           >
                             <Smartphone className="w-3.5 h-3.5" />
                             <span>Open {activeTab === 'gpay' ? 'GPay' : 'PhonePe'}</span>
                           </a>
                           <a
                             href={universalUpiUrl}
-                            className="px-3 py-1.5 rounded-full bg-white dark:bg-[#2A3942] border border-black/10 dark:border-white/10 text-[11px] font-semibold text-[#111B21] dark:text-[#E9EDEF]"
+                            className="px-3 py-1.5 rounded-full bg-white dark:bg-[#233245] border border-black/10 dark:border-white/10 text-[11px] font-semibold text-[#0B1220] dark:text-[#EEF4FC]"
                           >
                             Any UPI App
                           </a>
@@ -843,7 +843,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                     </div>
 
                     <form onSubmit={handleSubmitUpiProof} className="space-y-2">
-                      <label className="block text-[11px] font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                      <label className="block text-[11px] font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                         Enter your 12-digit UTR / Ref Number after payment:
                       </label>
                       <div className="flex gap-2">
@@ -853,12 +853,12 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                           onChange={(e) => setUtrInput(e.target.value)}
                           placeholder="e.g. 435612345678"
                           maxLength={22}
-                          className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs font-mono text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                          className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs font-mono text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
                         />
                         <button
                           type="submit"
                           disabled={submittingUpi}
-                          className="px-4 py-2 rounded-xl bg-[#00A884] text-white text-xs font-bold cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
+                          className="px-4 py-2 rounded-xl bg-[#1682FB] text-white text-xs font-bold cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
                         >
                           {submittingUpi ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
                           <span>Submit</span>
@@ -870,17 +870,17 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
 
                 {premiumStatus?.myPendingUpi && premiumStatus.myPendingUpi.length > 0 && (
                   <div className="space-y-1.5 pt-1">
-                    <div className="text-[10px] font-bold uppercase tracking-wide text-[#667781] dark:text-[#8696A0]">
+                    <div className="text-[10px] font-bold uppercase tracking-wide text-[#657A94] dark:text-[#7C92AD]">
                       Your UPI Requests
                     </div>
                     {premiumStatus.myPendingUpi.map((r) => (
                       <div
                         key={r.requestId}
-                        className="p-2 rounded-xl bg-white dark:bg-[#2A3942] flex items-center justify-between text-[11px]"
+                        className="p-2 rounded-xl bg-white dark:bg-[#233245] flex items-center justify-between text-[11px]"
                       >
                         <div className="min-w-0 truncate">
                           <span className="font-mono font-semibold">{r.utr}</span>
-                          <span className="text-[#667781] dark:text-[#8696A0]">
+                          <span className="text-[#657A94] dark:text-[#7C92AD]">
                             {' '}
                             · {r.app.toUpperCase()} ₹{r.amountInr}
                           </span>
@@ -888,7 +888,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                         <span
                           className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase shrink-0 ${
                             r.status === 'approved'
-                              ? 'bg-[#00A884]/15 text-[#008069] dark:text-[#25D366]'
+                              ? 'bg-[#1682FB]/15 text-[#1668C7] dark:text-[#2AABEE]'
                               : r.status === 'rejected'
                                 ? 'bg-red-500/15 text-red-500'
                                 : 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
@@ -905,39 +905,39 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
 
             {/* Credit / Debit Card Panel */}
             {activeTab === 'card' && (
-              <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-3">
+              <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="text-xs font-bold text-[#111B21] dark:text-[#E9EDEF] flex items-center gap-1.5">
-                    <CreditCard className="w-4 h-4 text-[#00A884]" />
+                  <div className="text-xs font-bold text-[#0B1220] dark:text-[#EEF4FC] flex items-center gap-1.5">
+                    <CreditCard className="w-4 h-4 text-[#1682FB]" />
                     <span>Credit Card / Debit Card</span>
                   </div>
                   {premiumStatus?.cardMode === 'test' && (
-                    <span className="px-1.5 py-0.5 rounded bg-amber-400 text-[#111B21] text-[9px] font-bold uppercase">
+                    <span className="px-1.5 py-0.5 rounded bg-amber-400 text-[#0B1220] text-[9px] font-bold uppercase">
                       Test Mode
                     </span>
                   )}
                 </div>
 
                 {!cardConfigured ? (
-                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-[11px] text-[#54656F] dark:text-[#AEBAC1] space-y-1">
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-[11px] text-[#4D627B] dark:text-[#9DB2CB] space-y-1">
                     <div className="font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
                       <AlertCircle className="w-3.5 h-3.5" />
                       <span>Card Gateway Setup Pending</span>
                     </div>
                     <p>
                       To enable secure Visa / Mastercard / RuPay card checkout, the owner needs to add{' '}
-                      <span className="font-mono text-[#111B21] dark:text-[#E9EDEF]">
+                      <span className="font-mono text-[#0B1220] dark:text-[#EEF4FC]">
                         STRIPE_SECRET_KEY
                       </span>{' '}
                       (optional:{' '}
-                      <span className="font-mono text-[#111B21] dark:text-[#E9EDEF]">
+                      <span className="font-mono text-[#0B1220] dark:text-[#EEF4FC]">
                         STRIPE_WEBHOOK_SECRET
                       </span>
                       ) in <strong>Settings → Secrets</strong>. For your security, the app never collects card numbers or CVV directly.
                     </p>
                   </div>
                 ) : (
-                  <p className="text-[11.5px] text-[#54656F] dark:text-[#AEBAC1]">
+                  <p className="text-[11.5px] text-[#4D627B] dark:text-[#9DB2CB]">
                     Safely use your Visa, Mastercard, or Debit/Credit card on the encrypted checkout page. Premium activates automatically once payment is verified.
                   </p>
                 )}
@@ -946,7 +946,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                   type="button"
                   onClick={() => void handlePayWithCard()}
                   disabled={startingCard}
-                  className="w-full py-2.5 rounded-full bg-gradient-to-r from-[#00A884] to-amber-500 text-white text-xs font-bold shadow-md cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
+                  className="w-full py-2.5 rounded-full bg-gradient-to-r from-[#1682FB] to-amber-500 text-white text-xs font-bold shadow-md cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
                 >
                   {startingCard ? (
                     <>
@@ -967,18 +967,18 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
             {activeTab === 'redeem' && (
               <form
                 onSubmit={handleRedeemCode}
-                className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-3"
+                className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-3"
               >
                 <div className="flex items-center justify-between">
-                  <div className="text-xs font-bold text-[#111B21] dark:text-[#E9EDEF] flex items-center gap-1.5">
-                    <Gift className="w-4 h-4 text-[#00A884]" />
+                  <div className="text-xs font-bold text-[#0B1220] dark:text-[#EEF4FC] flex items-center gap-1.5">
+                    <Gift className="w-4 h-4 text-[#1682FB]" />
                     <span>Redeem Premium Code</span>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] text-[9.5px] font-bold uppercase">
+                  <span className="px-2 py-0.5 rounded-full bg-[#1682FB]/15 text-[#1668C7] dark:text-[#2AABEE] text-[9.5px] font-bold uppercase">
                     Instant
                   </span>
                 </div>
-                <p className="text-[11px] text-[#54656F] dark:text-[#AEBAC1]">
+                <p className="text-[11px] text-[#4D627B] dark:text-[#9DB2CB]">
                   Enter your single-use MingleWaveChat Redeem Code (e.g.{' '}
                   <span className="font-mono">MWC-ABCD-EFGH-2345</span>). Each code expires{' '}
                   <strong>15 minutes</strong> after it is created.
@@ -990,12 +990,12 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                     onChange={(e) => setRedeemInput(e.target.value.toUpperCase())}
                     placeholder="MWC-XXXX-XXXX-XXXX"
                     maxLength={40}
-                    className="flex-1 px-3 py-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-xs font-mono tracking-wider text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                    className="flex-1 px-3 py-2.5 rounded-xl bg-white dark:bg-[#233245] text-xs font-mono tracking-wider text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
                   />
                   <button
                     type="submit"
                     disabled={redeeming}
-                    className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#00A884] to-amber-500 text-white text-xs font-bold cursor-pointer disabled:opacity-60 flex items-center gap-1.5 shrink-0"
+                    className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#1682FB] to-amber-500 text-white text-xs font-bold cursor-pointer disabled:opacity-60 flex items-center gap-1.5 shrink-0"
                   >
                     {redeeming ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1012,11 +1012,11 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
           {/* Tier Feature Breakdown Checklist */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-bold uppercase tracking-wide text-[#008069] dark:text-[#00A884]">
+              <div className="text-xs font-bold uppercase tracking-wide text-[#1668C7] dark:text-[#1682FB]">
                 Features in {selectedPlan.name} ({selectedPlan.features.length}/{PREMIUM_PERKS.length})
               </div>
               {activePlanSpec && (
-                <span className="text-[10px] font-semibold text-[#667781] dark:text-[#8696A0]">
+                <span className="text-[10px] font-semibold text-[#657A94] dark:text-[#7C92AD]">
                   Active: {activePlanSpec.name}
                 </span>
               )}
@@ -1032,37 +1032,37 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                     key={perk.key}
                     className={`p-3 rounded-xl flex items-start gap-3 transition-colors ${
                       includedInSelected || unlockedNow
-                        ? 'bg-[#F0F2F5] dark:bg-[#202C33]'
-                        : 'bg-[#F0F2F5]/55 dark:bg-[#202C33]/50 opacity-75'
+                        ? 'bg-[#EFF3F8] dark:bg-[#17212B]'
+                        : 'bg-[#EFF3F8]/55 dark:bg-[#17212B]/50 opacity-75'
                     }`}
                   >
                     <div
                       className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
                         unlockedNow
-                          ? 'bg-[#00A884]/15 text-[#008069] dark:text-[#25D366]'
+                          ? 'bg-[#1682FB]/15 text-[#1668C7] dark:text-[#2AABEE]'
                           : includedInSelected
                             ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
-                            : 'bg-black/5 dark:bg-white/5 text-[#8696A0]'
+                            : 'bg-black/5 dark:bg-white/5 text-[#7C92AD]'
                       }`}
                     >
                       <Icon className="w-4 h-4" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                      <div className="text-xs font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                         {perk.title}
                       </div>
-                      <div className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+                      <div className="text-[11px] text-[#657A94] dark:text-[#7C92AD]">
                         {perk.desc}
                       </div>
                     </div>
                     {unlockedNow ? (
-                      <Check className="w-4 h-4 text-[#00A884] shrink-0 mt-1" />
+                      <Check className="w-4 h-4 text-[#1682FB] shrink-0 mt-1" />
                     ) : includedInSelected ? (
                       <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[9px] font-bold shrink-0 mt-1">
                         In Plan
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-[#667781] dark:text-[#8696A0] text-[9px] font-semibold shrink-0 mt-1">
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-[#657A94] dark:text-[#7C92AD] text-[9px] font-semibold shrink-0 mt-1">
                         <Lock className="w-2.5 h-2.5" />
                         <span>{requiredPlan.name}</span>
                       </span>
@@ -1076,8 +1076,8 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
           {/* Unlocked Controls (Individually Gated by Active Tier) */}
           {isPremiumActive && (
             <>
-              <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-3">
-                <div className="text-xs font-bold text-[#008069] dark:text-[#00A884]">
+              <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-3">
+                <div className="text-xs font-bold text-[#1668C7] dark:text-[#1682FB]">
                   Active Tier Controls
                 </div>
                 {(
@@ -1109,7 +1109,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                   return (
                     <div
                       key={item.key}
-                      className="flex items-center justify-between gap-2 text-xs font-medium text-[#111B21] dark:text-[#E9EDEF]"
+                      className="flex items-center justify-between gap-2 text-xs font-medium text-[#0B1220] dark:text-[#EEF4FC]"
                     >
                       <span className={unlocked ? '' : 'opacity-60'}>{item.label}</span>
                       {unlocked ? (
@@ -1122,7 +1122,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                               [item.key]: e.target.checked,
                             }))
                           }
-                          className="w-4 h-4 accent-[#00A884] cursor-pointer"
+                          className="w-4 h-4 accent-[#1682FB] cursor-pointer"
                         />
                       ) : (
                         <button
@@ -1139,8 +1139,8 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
               </div>
 
               {hasPremiumFeature(features, 'backups') ? (
-                <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2.5">
-                  <div className="text-xs font-bold text-[#008069] dark:text-[#00A884]">
+                <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2.5">
+                  <div className="text-xs font-bold text-[#1668C7] dark:text-[#1682FB]">
                     One-Tap Protection Backups
                   </div>
                   <div className="grid grid-cols-3 gap-2">
@@ -1154,7 +1154,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                         });
                         flash('Contact backup downloaded.');
                       }}
-                      className="p-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-[11px] font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
+                      className="p-2.5 rounded-xl bg-white dark:bg-[#233245] text-[11px] font-semibold text-[#0B1220] dark:text-[#EEF4FC] cursor-pointer"
                     >
                       Contacts ({contactsCount})
                     </button>
@@ -1169,7 +1169,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                         });
                         flash('Call history backup downloaded.');
                       }}
-                      className="p-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-[11px] font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
+                      className="p-2.5 rounded-xl bg-white dark:bg-[#233245] text-[11px] font-semibold text-[#0B1220] dark:text-[#EEF4FC] cursor-pointer"
                     >
                       Calls ({callsCount})
                     </button>
@@ -1183,22 +1183,22 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                         });
                         flash('Blocklist backup downloaded.');
                       }}
-                      className="p-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-[11px] font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
+                      className="p-2.5 rounded-xl bg-white dark:bg-[#233245] text-[11px] font-semibold text-[#0B1220] dark:text-[#EEF4FC] cursor-pointer"
                     >
                       Blocklist ({features.blockedNumbers.length})
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="p-3.5 rounded-2xl bg-[#F0F2F5]/70 dark:bg-[#202C33]/70 flex items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2 text-[#54656F] dark:text-[#AEBAC1]">
+                <div className="p-3.5 rounded-2xl bg-[#EFF3F8]/70 dark:bg-[#17212B]/70 flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 text-[#4D627B] dark:text-[#9DB2CB]">
                     <Lock className="w-4 h-4 shrink-0" />
                     <span>Backups & Family Guard require TrueGuard Plus</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setSelectedPlanId('guard')}
-                    className="px-2.5 py-1 rounded-full bg-[#00A884] text-white text-[10px] font-bold cursor-pointer shrink-0"
+                    className="px-2.5 py-1 rounded-full bg-[#1682FB] text-white text-[10px] font-bold cursor-pointer shrink-0"
                   >
                     Upgrade
                   </button>
@@ -1206,8 +1206,8 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
               )}
 
               {hasPremiumFeature(features, 'familyProtection') && (
-                <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-3">
-                  <div className="text-xs font-bold text-[#008069] dark:text-[#00A884]">
+                <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-3">
+                  <div className="text-xs font-bold text-[#1668C7] dark:text-[#1682FB]">
                     Family Protection & Remote Spam Control
                   </div>
                   <form onSubmit={handleAddFamilyMember} className="flex gap-2">
@@ -1216,18 +1216,18 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                       value={familyName}
                       onChange={(e) => setFamilyName(e.target.value)}
                       placeholder="Name"
-                      className="w-1/3 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs focus:outline-none"
+                      className="w-1/3 px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs focus:outline-none"
                     />
                     <input
                       type="tel"
                       value={familyPhone}
                       onChange={(e) => setFamilyPhone(e.target.value)}
                       placeholder="+91 Phone"
-                      className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs focus:outline-none"
+                      className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs focus:outline-none"
                     />
                     <button
                       type="submit"
-                      className="px-3 rounded-xl bg-[#00A884] text-white cursor-pointer"
+                      className="px-3 rounded-xl bg-[#1682FB] text-white cursor-pointer"
                       aria-label="Add family member"
                     >
                       <Plus className="w-4 h-4" />
@@ -1236,11 +1236,11 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                   {features.familyMembers.map((fm) => (
                     <div
                       key={fm.id}
-                      className="flex items-center justify-between p-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-xs"
+                      className="flex items-center justify-between p-2.5 rounded-xl bg-white dark:bg-[#233245] text-xs"
                     >
                       <div>
-                        <div className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">{fm.name}</div>
-                        <div className="text-[10.5px] text-[#667781] dark:text-[#8696A0]">
+                        <div className="font-semibold text-[#0B1220] dark:text-[#EEF4FC]">{fm.name}</div>
+                        <div className="text-[10.5px] text-[#657A94] dark:text-[#7C92AD]">
                           {fm.phone} · Spam Shield {fm.spamProtectionEnabled ? 'ON' : 'OFF'}
                         </div>
                       </div>
@@ -1266,8 +1266,8 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
 
           {/* Billing / Receipt History */}
           {premiumStatus && premiumStatus.history.length > 0 && (
-            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2.5">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[#008069] dark:text-[#00A884]">
+            <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[#1668C7] dark:text-[#1682FB]">
                 <Receipt className="w-3.5 h-3.5" />
                 <span>Billing & Receipt History</span>
               </div>
@@ -1275,20 +1275,20 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                 {premiumStatus.history.map((h) => (
                   <div
                     key={`${h.orderId}_${h.paymentId}`}
-                    className="p-2.5 rounded-xl bg-white dark:bg-[#2A3942] flex items-center justify-between gap-2 text-xs"
+                    className="p-2.5 rounded-xl bg-white dark:bg-[#233245] flex items-center justify-between gap-2 text-xs"
                   >
                     <div className="min-w-0">
-                      <div className="font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                      <div className="font-semibold text-[#0B1220] dark:text-[#EEF4FC] truncate">
                         {h.planName} · {formatProviderLabel(h.provider)}
                       </div>
-                      <div className="text-[10px] text-[#667781] dark:text-[#8696A0] font-mono truncate">
+                      <div className="text-[10px] text-[#657A94] dark:text-[#7C92AD] font-mono truncate">
                         {h.paymentId} · {formatDate(h.activatedAtMs)}
                       </div>
                     </div>
                     <span
                       className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase shrink-0 ${
                         h.status === 'active'
-                          ? 'bg-[#00A884]/15 text-[#008069] dark:text-[#25D366]'
+                          ? 'bg-[#1682FB]/15 text-[#1668C7] dark:text-[#2AABEE]'
                           : 'bg-red-500/15 text-red-500'
                       }`}
                     >
@@ -1336,7 +1336,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                     type="button"
                     disabled={adminBusy}
                     onClick={() => void handleAdminGenerateCodes()}
-                    className="px-3 py-2 rounded-xl bg-amber-400 text-[#111B21] text-xs font-bold cursor-pointer disabled:opacity-60"
+                    className="px-3 py-2 rounded-xl bg-amber-400 text-[#0B1220] text-xs font-bold cursor-pointer disabled:opacity-60"
                   >
                     Generate
                   </button>
@@ -1452,7 +1452,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                           type="button"
                           disabled={adminBusy}
                           onClick={() => void handleAdminReviewUpi(req.requestId, 'approve')}
-                          className="px-2 py-1 rounded-lg bg-[#00A884] text-white font-bold text-[10px] cursor-pointer"
+                          className="px-2 py-1 rounded-lg bg-[#1682FB] text-white font-bold text-[10px] cursor-pointer"
                         >
                           Approve
                         </button>
@@ -1487,7 +1487,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                     type="button"
                     disabled={adminBusy}
                     onClick={() => void handleAdminGrant('grant')}
-                    className="px-3 py-2 rounded-xl bg-[#00A884] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                    className="px-3 py-2 rounded-xl bg-[#1682FB] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
                   >
                     Grant
                   </button>

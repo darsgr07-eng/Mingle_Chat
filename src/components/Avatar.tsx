@@ -20,7 +20,7 @@ const SIZE_MAP = {
 };
 
 const PALETTES = [
-  'bg-[#00A884]/15 text-[#008069] dark:text-[#00A884]',
+  'bg-[#1682FB]/15 text-[#1668C7] dark:text-[#1682FB]',
   'bg-sky-500/15 text-sky-700 dark:text-sky-300',
   'bg-amber-500/15 text-amber-700 dark:text-amber-300',
   'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300',
@@ -56,9 +56,9 @@ export const Avatar: React.FC<AvatarProps> = ({
 
   const ringClass =
     statusRing === 'unseen'
-      ? 'ring-2 ring-[#25D366] ring-offset-2 ring-offset-white dark:ring-offset-[#111B21]'
+      ? 'ring-2 ring-[#2AABEE] ring-offset-2 ring-offset-white dark:ring-offset-[#0B1220]'
       : statusRing === 'seen'
-        ? 'ring-2 ring-[#8696A0]/50 ring-offset-2 ring-offset-white dark:ring-offset-[#111B21]'
+        ? 'ring-2 ring-[#7C92AD]/50 ring-offset-2 ring-offset-white dark:ring-offset-[#0B1220]'
         : '';
 
   return (
@@ -69,14 +69,14 @@ export const Avatar: React.FC<AvatarProps> = ({
           alt={name}
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
-          className="w-full h-full rounded-full object-cover bg-[#DFE5E7] dark:bg-[#2A3942]"
+          className="w-full h-full rounded-full object-cover bg-[#DFE5E7] dark:bg-[#233245]"
         />
       ) : isCommunity ? (
-        <div className="w-full h-full rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#00A884] flex items-center justify-center">
+        <div className="w-full h-full rounded-full bg-[#1682FB]/15 text-[#1668C7] dark:text-[#1682FB] flex items-center justify-center">
           <Megaphone className="w-1/2 h-1/2" />
         </div>
       ) : isGroup ? (
-        <div className="w-full h-full rounded-full bg-[#DFE5E7] dark:bg-[#374248] text-[#54656F] dark:text-[#AEBAC1] flex items-center justify-center">
+        <div className="w-full h-full rounded-full bg-[#DFE5E7] dark:bg-[#374248] text-[#4D627B] dark:text-[#9DB2CB] flex items-center justify-center">
           <Users className="w-1/2 h-1/2" />
         </div>
       ) : (
@@ -90,7 +90,7 @@ export const Avatar: React.FC<AvatarProps> = ({
       {isOnline && (
         <span
           aria-label="Online"
-          className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#25D366] border-2 border-white dark:border-[#111B21]"
+          className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#2AABEE] border-2 border-white dark:border-[#0B1220]"
         />
       )}
     </div>

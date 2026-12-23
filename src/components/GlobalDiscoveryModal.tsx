@@ -154,8 +154,8 @@ export const GlobalDiscoveryModal: React.FC<GlobalDiscoveryModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
-      <div className="w-full max-w-2xl bg-white dark:bg-[#111B21] rounded-t-3xl sm:rounded-3xl max-h-[92dvh] flex flex-col overflow-hidden border border-white/10 shadow-2xl">
-        <header className="px-5 py-4 bg-[#008069] dark:bg-[#202C33] text-white flex items-center justify-between shrink-0">
+      <div className="w-full max-w-2xl bg-white dark:bg-[#0B1220] rounded-t-3xl sm:rounded-3xl max-h-[92dvh] flex flex-col overflow-hidden border border-white/10 shadow-2xl">
+        <header className="px-5 py-4 bg-[#1668C7] dark:bg-[#17212B] text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <Search className="w-5 h-5" />
             <div>
@@ -174,13 +174,13 @@ export const GlobalDiscoveryModal: React.FC<GlobalDiscoveryModalProps> = ({
           </button>
         </header>
 
-        <div className="p-3 bg-[#F0F2F5] dark:bg-[#182229] space-y-2.5 shrink-0">
+        <div className="p-3 bg-[#EFF3F8] dark:bg-[#111B2E] space-y-2.5 shrink-0">
           <div className="flex gap-2">
             <button
               type="button"
               onClick={() => setView('search')}
               className={`flex-1 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
-                view === 'search' ? 'bg-[#00A884] text-white' : 'bg-white dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1]'
+                view === 'search' ? 'bg-[#1682FB] text-white' : 'bg-white dark:bg-[#17212B] text-[#4D627B] dark:text-[#9DB2CB]'
               }`}
             >
               Global Search
@@ -189,7 +189,7 @@ export const GlobalDiscoveryModal: React.FC<GlobalDiscoveryModalProps> = ({
               type="button"
               onClick={() => setView('discover')}
               className={`flex-1 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
-                view === 'discover' ? 'bg-[#00A884] text-white' : 'bg-white dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1]'
+                view === 'discover' ? 'bg-[#1682FB] text-white' : 'bg-white dark:bg-[#17212B] text-[#4D627B] dark:text-[#9DB2CB]'
               }`}
             >
               Discover & Trending
@@ -198,17 +198,17 @@ export const GlobalDiscoveryModal: React.FC<GlobalDiscoveryModalProps> = ({
 
           {view === 'search' && (
             <>
-              <div className="flex items-center gap-2 px-3 py-2 rounded-2xl bg-white dark:bg-[#2A3942]">
-                <Search className="w-4 h-4 text-[#667781]" />
+              <div className="flex items-center gap-2 px-3 py-2 rounded-2xl bg-white dark:bg-[#233245]">
+                <Search className="w-4 h-4 text-[#657A94]" />
                 <input
                   value={queryText}
                   onChange={(e) => setQueryText(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && commitRecentSearch(queryText)}
                   placeholder="Search keyword, #hashtag, phone, sender, file..."
-                  className="flex-1 bg-transparent text-xs text-[#111B21] dark:text-[#E9EDEF] focus:outline-none"
+                  className="flex-1 bg-transparent text-xs text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none"
                 />
                 {queryText && (
-                  <button type="button" onClick={() => setQueryText('')} className="text-xs text-[#667781] cursor-pointer">
+                  <button type="button" onClick={() => setQueryText('')} className="text-xs text-[#657A94] cursor-pointer">
                     Clear
                   </button>
                 )}
@@ -219,13 +219,13 @@ export const GlobalDiscoveryModal: React.FC<GlobalDiscoveryModalProps> = ({
                   value={senderFilter}
                   onChange={(e) => setSenderFilter(e.target.value)}
                   placeholder="Filter by sender"
-                  className="flex-1 px-3 py-1.5 rounded-xl bg-white dark:bg-[#2A3942] text-[11px]"
+                  className="flex-1 px-3 py-1.5 rounded-xl bg-white dark:bg-[#233245] text-[11px]"
                 />
                 <input
                   type="date"
                   value={dateFilter}
                   onChange={(e) => setDateFilter(e.target.value)}
-                  className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#2A3942] text-[11px]"
+                  className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#233245] text-[11px]"
                 />
               </div>
 
@@ -256,8 +256,8 @@ export const GlobalDiscoveryModal: React.FC<GlobalDiscoveryModalProps> = ({
                       onClick={() => setFilter(f.id)}
                       className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
                         filter === f.id
-                          ? 'bg-[#00A884] text-white'
-                          : 'bg-white dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1]'
+                          ? 'bg-[#1682FB] text-white'
+                          : 'bg-white dark:bg-[#17212B] text-[#4D627B] dark:text-[#9DB2CB]'
                       }`}
                     >
                       <Icon className="w-3 h-3" />
@@ -275,7 +275,7 @@ export const GlobalDiscoveryModal: React.FC<GlobalDiscoveryModalProps> = ({
             <>
               {!q && suite.recentSearches.length > 0 && (
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px] font-bold text-[#667781]">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-[#657A94]">
                     <span>Recent Searches</span>
                     <button
                       type="button"
@@ -291,7 +291,7 @@ export const GlobalDiscoveryModal: React.FC<GlobalDiscoveryModalProps> = ({
                         key={rs}
                         type="button"
                         onClick={() => setQueryText(rs)}
-                        className="px-2.5 py-1 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-[11px] cursor-pointer"
+                        className="px-2.5 py-1 rounded-full bg-[#EFF3F8] dark:bg-[#17212B] text-[11px] cursor-pointer"
                       >
                         {rs}
                       </button>
@@ -302,13 +302,13 @@ export const GlobalDiscoveryModal: React.FC<GlobalDiscoveryModalProps> = ({
 
               {!q && (
                 <div className="flex flex-wrap gap-1.5 items-center">
-                  <span className="text-[10.5px] font-bold text-[#667781] mr-1">Suggestions:</span>
+                  <span className="text-[10.5px] font-bold text-[#657A94] mr-1">Suggestions:</span>
                   {SUGGESTIONS.map((s) => (
                     <button
                       key={s}
                       type="button"
                       onClick={() => setQueryText(s)}
-                      className="px-2 py-0.5 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] text-[10.5px] font-semibold cursor-pointer"
+                      className="px-2 py-0.5 rounded-full bg-[#1682FB]/15 text-[#1668C7] dark:text-[#2AABEE] text-[10.5px] font-semibold cursor-pointer"
                     >
                       {s}
                     </button>
@@ -318,14 +318,14 @@ export const GlobalDiscoveryModal: React.FC<GlobalDiscoveryModalProps> = ({
 
               {results.contacts.length > 0 && (
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-bold uppercase text-[#008069] dark:text-[#00A884]">
+                  <div className="text-[11px] font-bold uppercase text-[#1668C7] dark:text-[#1682FB]">
                     Contacts ({results.contacts.length})
                   </div>
                   {results.contacts.map((c) => (
-                    <div key={c.contactId} className="p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between text-xs">
+                    <div key={c.contactId} className="p-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between text-xs">
                       <div>
                         <div className="font-bold">{c.name}</div>
-                        <div className="text-[10.5px] text-[#667781]">{c.phone || c.about}</div>
+                        <div className="text-[10.5px] text-[#657A94]">{c.phone || c.about}</div>
                       </div>
                     </div>
                   ))}
@@ -334,7 +334,7 @@ export const GlobalDiscoveryModal: React.FC<GlobalDiscoveryModalProps> = ({
 
               {results.groups.length > 0 && (
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-bold uppercase text-[#008069] dark:text-[#00A884]">
+                  <div className="text-[11px] font-bold uppercase text-[#1668C7] dark:text-[#1682FB]">
                     Groups ({results.groups.length})
                   </div>
                   {results.groups.map((g) => (
@@ -346,10 +346,10 @@ export const GlobalDiscoveryModal: React.FC<GlobalDiscoveryModalProps> = ({
                         onOpenChat(g.chatId);
                         onClose();
                       }}
-                      className="w-full p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] text-left flex items-center justify-between text-xs cursor-pointer"
+                      className="w-full p-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] text-left flex items-center justify-between text-xs cursor-pointer"
                     >
                       <span className="font-bold">{g.title}</span>
-                      <span className="text-[10px] text-[#667781]">{g.participantIds?.length || 0} members</span>
+                      <span className="text-[10px] text-[#657A94]">{g.participantIds?.length || 0} members</span>
                     </button>
                   ))}
                 </div>
@@ -357,24 +357,24 @@ export const GlobalDiscoveryModal: React.FC<GlobalDiscoveryModalProps> = ({
 
               {results.channels.length > 0 && (
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-bold uppercase text-[#008069] dark:text-[#00A884]">
+                  <div className="text-[11px] font-bold uppercase text-[#1668C7] dark:text-[#1682FB]">
                     Channels ({results.channels.length})
                   </div>
                   {results.channels.map((ch) => (
-                    <div key={ch.channelId} className="p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] text-xs">
+                    <div key={ch.channelId} className="p-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] text-xs">
                       <div className="font-bold">{ch.name}</div>
-                      <div className="text-[10.5px] text-[#667781]">{ch.description || 'Broadcast Channel'}</div>
+                      <div className="text-[10.5px] text-[#657A94]">{ch.description || 'Broadcast Channel'}</div>
                     </div>
                   ))}
                 </div>
               )}
 
               <div className="space-y-1.5">
-                <div className="text-[11px] font-bold uppercase text-[#008069] dark:text-[#00A884]">
+                <div className="text-[11px] font-bold uppercase text-[#1668C7] dark:text-[#1682FB]">
                   Messages ({results.messages.length})
                 </div>
                 {results.messages.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-[#667781]">No matching messages found.</div>
+                  <div className="p-6 text-center text-xs text-[#657A94]">No matching messages found.</div>
                 ) : (
                   results.messages.map(({ chatId, chatTitle, msg }) => (
                     <button
@@ -385,15 +385,15 @@ export const GlobalDiscoveryModal: React.FC<GlobalDiscoveryModalProps> = ({
                         onOpenChat(chatId);
                         onClose();
                       }}
-                      className="w-full p-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-[#00A884]/10 text-left text-xs space-y-0.5 cursor-pointer"
+                      className="w-full p-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] hover:bg-[#1682FB]/10 text-left text-xs space-y-0.5 cursor-pointer"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-[#008069] dark:text-[#25D366]">{chatTitle}</span>
-                        <span className="text-[10px] text-[#667781]">
+                        <span className="font-bold text-[#1668C7] dark:text-[#2AABEE]">{chatTitle}</span>
+                        <span className="text-[10px] text-[#657A94]">
                           {msg.senderName} · {msg.createdAtMs ? new Date(msg.createdAtMs).toLocaleDateString() : ''}
                         </span>
                       </div>
-                      <div className="text-[#111B21] dark:text-[#E9EDEF] truncate">
+                      <div className="text-[#0B1220] dark:text-[#EEF4FC] truncate">
                         {msg.text || `[${msg.type}]`}
                       </div>
                     </button>
@@ -404,60 +404,60 @@ export const GlobalDiscoveryModal: React.FC<GlobalDiscoveryModalProps> = ({
           ) : (
             <div className="space-y-5">
               <div className="space-y-2">
-                <div className="text-xs font-bold uppercase text-[#008069] dark:text-[#00A884]">
+                <div className="text-xs font-bold uppercase text-[#1668C7] dark:text-[#1682FB]">
                   Trending Channels
                 </div>
                 {trendingChannels.length === 0 ? (
-                  <div className="text-xs text-[#667781]">No channels yet — create one in Updates!</div>
+                  <div className="text-xs text-[#657A94]">No channels yet — create one in Updates!</div>
                 ) : (
                   trendingChannels.map((ch) => (
-                    <div key={ch.channelId} className="p-3 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between text-xs">
+                    <div key={ch.channelId} className="p-3 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between text-xs">
                       <div>
                         <div className="font-bold flex items-center gap-1">
                           <span>{ch.name}</span>
                           <BadgeCheck className="w-3.5 h-3.5 text-sky-500" />
                         </div>
-                        <div className="text-[10.5px] text-[#667781]">{ch.description || 'Trending broadcast channel'}</div>
+                        <div className="text-[10.5px] text-[#657A94]">{ch.description || 'Trending broadcast channel'}</div>
                       </div>
-                      <span className="text-[10.5px] font-bold text-[#00A884]">{ch.followerCount || 0} followers</span>
+                      <span className="text-[10.5px] font-bold text-[#1682FB]">{ch.followerCount || 0} followers</span>
                     </div>
                   ))
                 )}
               </div>
 
               <div className="space-y-2">
-                <div className="text-xs font-bold uppercase text-[#008069] dark:text-[#00A884]">
+                <div className="text-xs font-bold uppercase text-[#1668C7] dark:text-[#1682FB]">
                   Popular Communities
                 </div>
                 {popularCommunities.length === 0 ? (
-                  <div className="text-xs text-[#667781]">No communities found yet.</div>
+                  <div className="text-xs text-[#657A94]">No communities found yet.</div>
                 ) : (
                   popularCommunities.map((cm) => (
-                    <div key={cm.communityId} className="p-3 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between text-xs">
+                    <div key={cm.communityId} className="p-3 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between text-xs">
                       <div>
                         <div className="font-bold">{cm.name}</div>
-                        <div className="text-[10.5px] text-[#667781]">{cm.description || 'Community hub'}</div>
+                        <div className="text-[10.5px] text-[#657A94]">{cm.description || 'Community hub'}</div>
                       </div>
-                      <span className="text-[10.5px] font-bold text-[#00A884]">{cm.memberIds?.length || 0} members</span>
+                      <span className="text-[10.5px] font-bold text-[#1682FB]">{cm.memberIds?.length || 0} members</span>
                     </div>
                   ))
                 )}
               </div>
 
               <div className="space-y-2">
-                <div className="text-xs font-bold uppercase text-[#008069] dark:text-[#00A884]">
+                <div className="text-xs font-bold uppercase text-[#1668C7] dark:text-[#1682FB]">
                   Discover Public & Verified Profiles
                 </div>
                 {contacts.slice(0, 8).map((c) => (
-                  <div key={c.contactId} className="p-3 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-center justify-between text-xs">
+                  <div key={c.contactId} className="p-3 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between text-xs">
                     <div>
                       <div className="font-bold flex items-center gap-1">
                         <span>{c.name}</span>
                         <BadgeCheck className="w-3.5 h-3.5 text-sky-500" />
                       </div>
-                      <div className="text-[10.5px] text-[#667781]">{c.phone || c.about}</div>
+                      <div className="text-[10.5px] text-[#657A94]">{c.phone || c.about}</div>
                     </div>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] font-bold">
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#1682FB]/15 text-[#1668C7] dark:text-[#2AABEE] font-bold">
                       Verified
                     </span>
                   </div>

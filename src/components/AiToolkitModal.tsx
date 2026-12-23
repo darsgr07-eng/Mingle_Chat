@@ -217,8 +217,8 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
-      <div className="w-full max-w-2xl bg-white dark:bg-[#111B21] rounded-t-3xl sm:rounded-3xl max-h-[92dvh] flex flex-col overflow-hidden border border-white/10 shadow-2xl">
-        <header className="px-5 py-4 bg-gradient-to-r from-[#0F2A24] via-[#008069] to-teal-700 text-white flex items-center justify-between shrink-0">
+      <div className="w-full max-w-2xl bg-white dark:bg-[#0B1220] rounded-t-3xl sm:rounded-3xl max-h-[92dvh] flex flex-col overflow-hidden border border-white/10 shadow-2xl">
+        <header className="px-5 py-4 bg-gradient-to-r from-[#0F2A24] via-[#1668C7] to-teal-700 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-2xl bg-white/15 flex items-center justify-center">
               <Sparkles className="w-5 h-5 text-amber-300" />
@@ -241,7 +241,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
         </header>
 
         {/* Tabs */}
-        <div className="grid grid-cols-5 gap-1 p-2 bg-[#F0F2F5] dark:bg-[#202C33] shrink-0">
+        <div className="grid grid-cols-5 gap-1 p-2 bg-[#EFF3F8] dark:bg-[#17212B] shrink-0">
           {(
             [
               { id: 'write', label: 'Write', icon: Wand2 },
@@ -263,8 +263,8 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                 }}
                 className={`py-2 px-1 rounded-xl text-[11px] font-bold flex flex-col sm:flex-row items-center justify-center gap-1 cursor-pointer transition-colors ${
                   active
-                    ? 'bg-[#00A884] text-white'
-                    : 'text-[#54656F] dark:text-[#AEBAC1] hover:bg-black/5 dark:hover:bg-white/5'
+                    ? 'bg-[#1682FB] text-white'
+                    : 'text-[#4D627B] dark:text-[#9DB2CB] hover:bg-black/5 dark:hover:bg-white/5'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -285,8 +285,8 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                     onClick={() => setMode(m.id)}
                     className={`px-3 py-1.5 rounded-full text-[11px] font-semibold cursor-pointer ${
                       mode === m.id
-                        ? 'bg-[#00A884] text-white'
-                        : 'bg-[#F0F2F5] dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1]'
+                        ? 'bg-[#1682FB] text-white'
+                        : 'bg-[#EFF3F8] dark:bg-[#17212B] text-[#4D627B] dark:text-[#9DB2CB]'
                     }`}
                   >
                     {m.label}
@@ -297,7 +297,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                 <select
                   value={tone}
                   onChange={(e) => setTone(e.target.value)}
-                  className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs text-[#111B21] dark:text-[#E9EDEF]"
+                  className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs text-[#0B1220] dark:text-[#EEF4FC]"
                 >
                   <option value="friendly">Tone: Friendly</option>
                   <option value="professional">Tone: Professional</option>
@@ -307,7 +307,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                 <select
                   value={targetLang}
                   onChange={(e) => setTargetLang(e.target.value)}
-                  className="px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs text-[#111B21] dark:text-[#E9EDEF]"
+                  className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs text-[#0B1220] dark:text-[#EEF4FC]"
                 >
                   <option value="English">Target: English</option>
                   <option value="Hindi">Target: Hindi</option>
@@ -321,14 +321,14 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                 onChange={(e) => setInput(e.target.value)}
                 rows={4}
                 placeholder="Paste a message to fix grammar, suggest replies, write politely, detect sentiment/language, or translate..."
-                className="w-full p-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                className="w-full p-3 rounded-2xl bg-[#EFF3F8] dark:bg-[#233245] text-xs text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
               />
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   disabled={loading}
                   onClick={() => void runToolkit(mode, input)}
-                  className="px-5 py-2.5 rounded-full bg-[#00A884] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  className="px-5 py-2.5 rounded-full bg-[#1682FB] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
                   <span>Run AI</span>
@@ -336,7 +336,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                 <button
                   type="button"
                   onClick={() => void runToolkit('reminders', input)}
-                  className="px-4 py-2.5 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
+                  className="px-4 py-2.5 rounded-full bg-[#EFF3F8] dark:bg-[#17212B] text-xs font-semibold text-[#0B1220] dark:text-[#EEF4FC] cursor-pointer"
                 >
                   Extract Smart Reminder
                 </button>
@@ -347,12 +347,12 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
           {tab === 'docs' && (
             <div className="space-y-3">
               {activeChat && (
-                <div className="p-3.5 rounded-2xl bg-[#00A884]/10 border border-[#00A884]/30 flex items-center justify-between gap-2">
+                <div className="p-3.5 rounded-2xl bg-[#1682FB]/10 border border-[#1682FB]/30 flex items-center justify-between gap-2">
                   <div className="text-xs">
-                    <div className="font-bold text-[#111B21] dark:text-[#E9EDEF]">
+                    <div className="font-bold text-[#0B1220] dark:text-[#EEF4FC]">
                       Summarize Active Chat: {activeChat.title}
                     </div>
-                    <div className="text-[11px] text-[#54656F] dark:text-[#AEBAC1]">
+                    <div className="text-[11px] text-[#4D627B] dark:text-[#9DB2CB]">
                       Uses latest {Math.min(30, activeMessages.length)} messages
                     </div>
                   </div>
@@ -360,7 +360,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                     type="button"
                     disabled={loading}
                     onClick={handleSummarizeActiveChat}
-                    className="px-3.5 py-2 rounded-full bg-[#00A884] text-white text-[11px] font-bold cursor-pointer shrink-0"
+                    className="px-3.5 py-2 rounded-full bg-[#1682FB] text-white text-[11px] font-bold cursor-pointer shrink-0"
                   >
                     Summarize
                   </button>
@@ -372,14 +372,14 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                 onChange={(e) => setInput(e.target.value)}
                 rows={4}
                 placeholder="Paste document text, notes, email, or group chat transcript to summarize & understand..."
-                className="w-full p-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                className="w-full p-3 rounded-2xl bg-[#EFF3F8] dark:bg-[#233245] text-xs text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
               />
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   disabled={loading}
                   onClick={() => void runToolkit('document', input)}
-                  className="px-4 py-2 rounded-full bg-[#00A884] text-white text-xs font-bold cursor-pointer"
+                  className="px-4 py-2 rounded-full bg-[#1682FB] text-white text-xs font-bold cursor-pointer"
                 >
                   Summarize Document
                 </button>
@@ -387,7 +387,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                   type="button"
                   disabled={loading}
                   onClick={() => void runToolkit('summarize_chat', input)}
-                  className="px-4 py-2 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-xs font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-full bg-[#EFF3F8] dark:bg-[#17212B] text-xs font-semibold cursor-pointer"
                 >
                   Summarize Group Chat
                 </button>
@@ -407,7 +407,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                 onChange={(e) => setInput(e.target.value)}
                 rows={4}
                 placeholder="Paste suspicious SMS, OTP message, phone number, email, or chat message to check spam/scam risk or moderate..."
-                className="w-full p-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                className="w-full p-3 rounded-2xl bg-[#EFF3F8] dark:bg-[#233245] text-xs text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
               />
               <div className="flex flex-wrap gap-2">
                 <button
@@ -422,7 +422,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                   type="button"
                   disabled={loading}
                   onClick={() => void runToolkit('moderation', input)}
-                  className="px-4 py-2 rounded-full bg-[#00A884] text-white text-xs font-bold cursor-pointer"
+                  className="px-4 py-2 rounded-full bg-[#1682FB] text-white text-xs font-bold cursor-pointer"
                 >
                   AI Moderation Check
                 </button>
@@ -430,7 +430,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                   type="button"
                   disabled={loading}
                   onClick={() => void runToolkit('support', input)}
-                  className="px-4 py-2 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-xs font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-full bg-[#EFF3F8] dark:bg-[#17212B] text-xs font-semibold cursor-pointer"
                 >
                   AI Customer Support
                 </button>
@@ -456,8 +456,8 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                     onClick={() => setCreateKind(k.id)}
                     className={`px-3 py-1.5 rounded-full text-[11px] font-semibold cursor-pointer ${
                       createKind === k.id
-                        ? 'bg-[#00A884] text-white'
-                        : 'bg-[#F0F2F5] dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1]'
+                        ? 'bg-[#1682FB] text-white'
+                        : 'bg-[#EFF3F8] dark:bg-[#17212B] text-[#4D627B] dark:text-[#9DB2CB]'
                     }`}
                   >
                     {k.label}
@@ -469,14 +469,14 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                 onChange={(e) => setCreatePrompt(e.target.value)}
                 rows={3}
                 placeholder="Describe your sticker, avatar, background, image edit style, or short video idea..."
-                className="w-full p-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#2A3942] text-xs text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                className="w-full p-3 rounded-2xl bg-[#EFF3F8] dark:bg-[#233245] text-xs text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
               />
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   disabled={loading}
                   onClick={() => void handleCreateStudio()}
-                  className="px-5 py-2.5 rounded-full bg-[#00A884] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  className="px-5 py-2.5 rounded-full bg-[#1682FB] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
                   <span>Generate</span>
@@ -485,18 +485,18 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                   type="button"
                   disabled={loading}
                   onClick={() => void runToolkit('recommendations', createPrompt || 'tech, chat, productivity, Kashmir, music')}
-                  className="px-4 py-2.5 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-xs font-semibold cursor-pointer"
+                  className="px-4 py-2.5 rounded-full bg-[#EFF3F8] dark:bg-[#17212B] text-xs font-semibold cursor-pointer"
                 >
                   Content Recommendations
                 </button>
               </div>
               {generatedImg && (
-                <div className="p-3 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] flex flex-col items-center gap-2">
+                <div className="p-3 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] flex flex-col items-center gap-2">
                   <img src={generatedImg} alt="AI generated" className="w-56 h-56 rounded-2xl object-contain bg-white" />
                   <a
                     href={generatedImg}
                     download={`mingle-ai-${createKind}.svg`}
-                    className="px-4 py-1.5 rounded-full bg-[#00A884] text-white text-[11px] font-bold"
+                    className="px-4 py-1.5 rounded-full bg-[#1682FB] text-white text-[11px] font-bold"
                   >
                     Download Artwork
                   </a>
@@ -508,8 +508,8 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
           {tab === 'builder' && (
             <div className="space-y-4">
               {/* Auto-Reply Toggle */}
-              <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2">
-                <label className="flex items-center justify-between text-xs font-bold text-[#111B21] dark:text-[#E9EDEF]">
+              <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">
+                <label className="flex items-center justify-between text-xs font-bold text-[#0B1220] dark:text-[#EEF4FC]">
                   <span>AI Automatic Replies</span>
                   <input
                     type="checkbox"
@@ -520,7 +520,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                         ai: { ...prev.ai, autoReplyEnabled: e.target.checked },
                       }))
                     }
-                    className="w-4 h-4 accent-[#00A884]"
+                    className="w-4 h-4 accent-[#1682FB]"
                   />
                 </label>
                 <input
@@ -533,13 +533,13 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                     }))
                   }
                   placeholder="Default auto-reply message..."
-                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs"
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs"
                 />
               </div>
 
               {/* AI Chatbot Builder */}
-              <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2.5">
-                <div className="text-xs font-bold text-[#008069] dark:text-[#00A884]">
+              <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2.5">
+                <div className="text-xs font-bold text-[#1668C7] dark:text-[#1682FB]">
                   AI Chatbot Builder
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -547,13 +547,13 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                     value={newBotName}
                     onChange={(e) => setNewBotName(e.target.value)}
                     placeholder="Bot name (e.g. Sales Bot)"
-                    className="px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs"
+                    className="px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs"
                   />
                   <input
                     value={newBotRole}
                     onChange={(e) => setNewBotRole(e.target.value)}
                     placeholder="Role"
-                    className="px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs"
+                    className="px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs"
                   />
                 </div>
                 <div className="flex gap-2">
@@ -561,7 +561,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                     value={newBotPrompt}
                     onChange={(e) => setNewBotPrompt(e.target.value)}
                     placeholder="Bot instructions..."
-                    className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs"
+                    className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs"
                   />
                   <button
                     type="button"
@@ -586,16 +586,16 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                       setNewBotName('');
                       setNewBotPrompt('');
                     }}
-                    className="px-3 rounded-xl bg-[#00A884] text-white cursor-pointer"
+                    className="px-3 rounded-xl bg-[#1682FB] text-white cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                   </button>
                 </div>
                 {suite.ai.customBots.map((bot) => (
-                  <div key={bot.id} className="p-2.5 rounded-xl bg-white dark:bg-[#2A3942] flex items-center justify-between gap-2 text-xs">
+                  <div key={bot.id} className="p-2.5 rounded-xl bg-white dark:bg-[#233245] flex items-center justify-between gap-2 text-xs">
                     <div className="min-w-0">
                       <div className="font-bold truncate">{bot.name} · {bot.role}</div>
-                      <div className="text-[10.5px] text-[#667781] truncate">{bot.systemPrompt}</div>
+                      <div className="text-[10.5px] text-[#657A94] truncate">{bot.systemPrompt}</div>
                     </div>
                     <button
                       type="button"
@@ -617,8 +617,8 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
               </div>
 
               {/* Smart Reminders */}
-              <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2">
-                <div className="text-xs font-bold text-[#008069] dark:text-[#00A884]">
+              <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">
+                <div className="text-xs font-bold text-[#1668C7] dark:text-[#1682FB]">
                   AI Smart Reminders
                 </div>
                 <div className="flex gap-2">
@@ -626,7 +626,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                     value={reminderInput}
                     onChange={(e) => setReminderInput(e.target.value)}
                     placeholder="e.g. Call Ali tomorrow 5 PM"
-                    className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs"
+                    className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs"
                   />
                   <button
                     type="button"
@@ -650,13 +650,13 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                       }));
                       setReminderInput('');
                     }}
-                    className="px-3 rounded-xl bg-[#00A884] text-white cursor-pointer"
+                    className="px-3 rounded-xl bg-[#1682FB] text-white cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                   </button>
                 </div>
                 {suite.ai.smartReminders.map((r) => (
-                  <label key={r.id} className="flex items-center justify-between p-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs">
+                  <label key={r.id} className="flex items-center justify-between p-2 rounded-xl bg-white dark:bg-[#233245] text-xs">
                     <span className="flex items-center gap-2">
                       <input
                         type="checkbox"
@@ -672,7 +672,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                             },
                           }))
                         }
-                        className="accent-[#00A884]"
+                        className="accent-[#1682FB]"
                       />
                       <span className={r.done ? 'line-through opacity-55' : ''}>{r.text}</span>
                     </span>
@@ -696,8 +696,8 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
               </div>
 
               {/* Personal Knowledge Assistant */}
-              <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2">
-                <div className="text-xs font-bold text-[#008069] dark:text-[#00A884]">
+              <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">
+                <div className="text-xs font-bold text-[#1668C7] dark:text-[#1682FB]">
                   AI Personal Knowledge Assistant
                 </div>
                 <div className="flex gap-2">
@@ -705,13 +705,13 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                     value={newNoteTitle}
                     onChange={(e) => setNewNoteTitle(e.target.value)}
                     placeholder="Note title"
-                    className="w-1/3 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs"
+                    className="w-1/3 px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs"
                   />
                   <input
                     value={newNoteBody}
                     onChange={(e) => setNewNoteBody(e.target.value)}
                     placeholder="Fact / note to remember..."
-                    className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs"
+                    className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs"
                   />
                   <button
                     type="button"
@@ -735,7 +735,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                       setNewNoteTitle('');
                       setNewNoteBody('');
                     }}
-                    className="px-3 rounded-xl bg-[#00A884] text-white cursor-pointer"
+                    className="px-3 rounded-xl bg-[#1682FB] text-white cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                   </button>
@@ -745,7 +745,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                     value={knowledgeQuestion}
                     onChange={(e) => setKnowledgeQuestion(e.target.value)}
                     placeholder="Ask your saved notes..."
-                    className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs"
+                    className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs"
                   />
                   <button
                     type="button"
@@ -756,7 +756,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                         .join('\n');
                       void runToolkit('knowledge', knowledgeQuestion, ctx);
                     }}
-                    className="px-3.5 py-2 rounded-xl bg-[#00A884] text-white text-xs font-bold cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl bg-[#1682FB] text-white text-xs font-bold cursor-pointer"
                   >
                     Ask
                   </button>
@@ -773,15 +773,15 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
 
           {suggestions.length > 0 && (
             <div className="space-y-1.5">
-              <div className="text-[11px] font-bold uppercase tracking-wide text-[#008069] dark:text-[#00A884]">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-[#1668C7] dark:text-[#1682FB]">
                 Quick Reply Suggestions
               </div>
               {suggestions.map((s, idx) => (
                 <div
                   key={`${s}_${idx}`}
-                  className="p-2.5 rounded-xl bg-[#00A884]/10 border border-[#00A884]/25 flex items-center justify-between gap-2 text-xs"
+                  className="p-2.5 rounded-xl bg-[#1682FB]/10 border border-[#1682FB]/25 flex items-center justify-between gap-2 text-xs"
                 >
-                  <span className="text-[#111B21] dark:text-[#E9EDEF]">{s}</span>
+                  <span className="text-[#0B1220] dark:text-[#EEF4FC]">{s}</span>
                   <div className="flex gap-1 shrink-0">
                     {onInsertTextIntoChat && activeChat && (
                       <button
@@ -790,7 +790,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                           onInsertTextIntoChat(s);
                           onClose();
                         }}
-                        className="px-2.5 py-1 rounded-lg bg-[#00A884] text-white text-[10px] font-bold cursor-pointer flex items-center gap-1"
+                        className="px-2.5 py-1 rounded-lg bg-[#1682FB] text-white text-[10px] font-bold cursor-pointer flex items-center gap-1"
                       >
                         <Send className="w-3 h-3" />
                         <span>Use</span>
@@ -799,7 +799,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleCopy(s)}
-                      className="p-1.5 rounded-lg bg-white/80 dark:bg-[#2A3942] cursor-pointer"
+                      className="p-1.5 rounded-lg bg-white/80 dark:bg-[#233245] cursor-pointer"
                     >
                       <Copy className="w-3 h-3" />
                     </button>
@@ -810,9 +810,9 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
           )}
 
           {output && (
-            <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] border border-[#00A884]/25 space-y-2">
+            <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] border border-[#1682FB]/25 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wide text-[#008069] dark:text-[#00A884]">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-[#1668C7] dark:text-[#1682FB]">
                   AI Result
                 </span>
                 <div className="flex gap-1.5">
@@ -823,7 +823,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                         onInsertTextIntoChat(output);
                         onClose();
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-[#00A884] text-white text-[10px] font-bold cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-[#1682FB] text-white text-[10px] font-bold cursor-pointer"
                     >
                       Insert in Chat
                     </button>
@@ -831,14 +831,14 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleCopy(output)}
-                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#2A3942] text-[10px] font-bold cursor-pointer flex items-center gap-1"
+                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#233245] text-[10px] font-bold cursor-pointer flex items-center gap-1"
                   >
-                    {copied ? <Check className="w-3 h-3 text-[#00A884]" /> : <Copy className="w-3 h-3" />}
+                    {copied ? <Check className="w-3 h-3 text-[#1682FB]" /> : <Copy className="w-3 h-3" />}
                     <span>{copied ? 'Copied' : 'Copy'}</span>
                   </button>
                 </div>
               </div>
-              <pre className="whitespace-pre-wrap font-sans text-xs text-[#111B21] dark:text-[#E9EDEF] leading-relaxed">
+              <pre className="whitespace-pre-wrap font-sans text-xs text-[#0B1220] dark:text-[#EEF4FC] leading-relaxed">
                 {output}
               </pre>
             </div>

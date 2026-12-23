@@ -132,6 +132,9 @@ interface SettingsViewProps {
     newPassword: string;
   }) => Promise<void>;
   onSendPasswordReset?: () => Promise<void>;
+  emailVerified?: boolean;
+  onSendEmailVerification?: () => Promise<void>;
+  onRefreshEmailVerification?: () => Promise<boolean>;
   onSubmitBugReport: (payload: {
     category: string;
     title: string;
@@ -149,6 +152,7 @@ interface SettingsViewProps {
   features?: MingleFeatureState;
   onUpdateFeatures?: (updater: (prev: MingleFeatureState) => MingleFeatureState) => void;
   onOpenPremium?: () => void;
+  onOpenAdminPanel?: () => void;
   onLockNow?: () => void;
   fontFamily?: AppearanceSettings['fontFamily'];
   onChangeFontFamily?: (next: AppearanceSettings['fontFamily']) => void;
@@ -182,6 +186,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   hasPasswordProvider = false,
   onChangePassword,
   onSendPasswordReset,
+  emailVerified = false,
+  onSendEmailVerification,
+  onRefreshEmailVerification,
   onSubmitBugReport,
   onUpdateBugStatus,
   onGetIdToken,
@@ -194,6 +201,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   features,
   onUpdateFeatures,
   onOpenPremium,
+  onOpenAdminPanel,
   onLockNow,
   fontFamily = 'default',
   onChangeFontFamily,
@@ -210,7 +218,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [savingProfile, setSavingProfile] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
   const [testingVoice, setTestingVoice] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [qrTab, setQrTab] = useState<'qr' | 'scan' | null>(null);
+
+  const handleLogoutClick = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await onLogout();
+    } finally {
+      setLoggingOut(false);
+    }
+  };
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -220,6 +239,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [pwError, setPwError] = useState('');
   const [pwSuccess, setPwSuccess] = useState('');
   const [resetBusy, setResetBusy] = useState(false);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyMsg, setVerifyMsg] = useState('');
+  const [localEmailVerified, setLocalEmailVerified] = useState(emailVerified);
+  useEffect(() => {
+    setLocalEmailVerified(emailVerified);
+  }, [emailVerified]);
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
 
   const [bugCategory, setBugCategory] = useState(BUG_CATEGORIES[0]);
@@ -568,8 +593,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const approxKb = Math.max(12, totalMessagesCount * 2 + callsCount * 1);
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-[#111B21]">
-      <header className="min-h-[56px] pt-safe px-3 flex items-center justify-between bg-[#008069] md:bg-[#F0F2F5] dark:bg-[#202C33] text-white md:text-[#111B21] md:dark:text-[#E9EDEF] border-b border-black/10 dark:border-white/10 shrink-0">
+    <div className="flex flex-col h-full bg-[#F2F5F9] dark:bg-[#080F1D]">
+      <header className="min-h-[56px] pt-safe px-3 flex items-center justify-between bg-[#1668C7] md:bg-white/90 dark:bg-[#0B1222]/95 text-white md:text-[#0B1220] md:dark:text-[#F1F5F9] border-b border-black/5 dark:border-white/[0.06] shrink-0 backdrop-blur-md">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -582,7 +607,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <h1 className="text-lg font-semibold">{sectionTitle[section]}</h1>
         </div>
         {savedNotice && (
-          <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#25D366]/20 text-white md:text-[#008069] md:dark:text-[#25D366]">
+          <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#2AABEE]/20 text-white md:text-[#1668C7] md:dark:text-[#2AABEE]">
             {savedNotice}
           </span>
         )}
@@ -598,30 +623,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       <div className="flex-1 overflow-y-auto pb-24 md:pb-16">
         {section === 'main' && (
-          <div>
-            <div className="px-4 py-4 flex items-center justify-between border-b border-black/5 dark:border-white/5">
+          <div className="px-3.5 py-3 space-y-3.5">
+            {/* Profile Hero Card */}
+            <div className="p-3.5 rounded-[22px] bg-white dark:bg-[#111B2E] border border-black/5 dark:border-white/[0.06] flex items-center justify-between gap-2 shadow-xs">
               <button
                 type="button"
                 onClick={() => setSection('profile')}
-                className="flex items-center gap-4 flex-1 min-w-0 text-left cursor-pointer"
+                className="flex items-center gap-3.5 flex-1 min-w-0 text-left cursor-pointer"
               >
                 <Avatar src={account.photoURL} name={account.displayName} size="lg" />
                 <div className="min-w-0 flex-1">
-                  <div className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate flex items-center gap-1.5">
+                  <div className="text-[15.5px] font-bold text-[#0B1220] dark:text-[#F1F5F9] truncate flex items-center gap-1.5">
                     <span className="truncate">{account.displayName}</span>
-                    {hasPremiumFeature(features, 'premiumBadge') && (
+                    {hasPremiumFeature(features, 'premiumBadge') && features?.showGoldenCrown !== false && (
                       <Crown className="w-4 h-4 text-amber-500 fill-amber-400 shrink-0" />
                     )}
                   </div>
                   {account.username && (
-                    <div className="text-[11.5px] font-medium text-[#008069] dark:text-[#00A884] truncate">
+                    <div className="text-[11.5px] font-semibold text-[#1682FB] dark:text-[#60A5FA] truncate">
                       @{account.username}
                       {hasPremiumFeature(features, 'hidePhoneNumber') && features?.hidePhoneNumber && account.phone
                         ? ` · ${maskPhoneNumber(account.phone, true)}`
                         : ''}
                     </div>
                   )}
-                  <div className="text-xs text-[#667781] dark:text-[#8696A0] truncate mt-0.5">
+                  <div className="text-xs text-[#657A94] dark:text-[#8DA2C0] truncate mt-0.5">
                     {account.about}
                   </div>
                 </div>
@@ -629,7 +655,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setQrTab('qr')}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-[#00A884] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                className="w-10 h-10 flex items-center justify-center rounded-full text-[#1682FB] hover:bg-[#1682FB]/10 cursor-pointer shrink-0"
                 aria-label="Open QR Code and Scan QR Code"
               >
                 <QrCode className="w-5 h-5" />
@@ -637,118 +663,325 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             {onOpenPremium && (
-              <div className="px-4 pt-3 pb-1">
-                <button
-                  type="button"
-                  onClick={onOpenPremium}
-                  className={`w-full p-3.5 rounded-2xl flex items-center justify-between gap-3 text-left cursor-pointer transition-transform active:scale-[0.99] ${
-                    features?.isPremium
-                      ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white'
-                      : 'bg-gradient-to-r from-[#008069] to-[#00A884] text-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
-                      <Crown className="w-5 h-5" />
+              <button
+                type="button"
+                onClick={onOpenPremium}
+                className={`w-full p-3.5 rounded-[22px] flex items-center justify-between gap-3 text-left cursor-pointer transition-transform active:scale-[0.99] shadow-xs ${
+                  features?.isPremium
+                    ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white'
+                    : 'bg-gradient-to-r from-[#0B5CC1] to-[#1682FB] text-white'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
+                    <Crown className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold truncate">
+                      {features?.isPremium
+                        ? `${getPlanSpecById(features.premiumPlanId)?.name || 'Premium'} Active`
+                        : 'Upgrade to Mingle Premium (4 Plans)'}
                     </div>
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold truncate">
-                        {features?.isPremium
-                          ? `${getPlanSpecById(features.premiumPlanId)?.name || 'Premium'} Active`
-                          : 'Upgrade to Mingle Premium (4 Plans)'}
-                      </div>
-                      <div className="text-[11px] opacity-90 truncate">
-                        {features?.isPremium
-                          ? getPlanSpecById(features.premiumPlanId)?.groupLabel ||
-                            'Tap to view perks or upgrade tier'
-                          : 'Basic ₹49 · Privacy ₹99 · Guard ₹179 · Max ₹499'}
-                      </div>
+                    <div className="text-[11px] opacity-90 truncate">
+                      {features?.isPremium
+                        ? getPlanSpecById(features.premiumPlanId)?.groupLabel ||
+                          'Tap to view perks or upgrade tier'
+                        : 'Basic ₹49 · Privacy ₹99 · Guard ₹179 · Max ₹499'}
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 shrink-0" />
-                </button>
-              </div>
+                </div>
+                <ChevronRight className="w-4 h-4 shrink-0" />
+              </button>
             )}
 
-            <div className="divide-y divide-black/[0.04] dark:divide-white/[0.04]">
+            {isAdmin && onOpenAdminPanel && (
+              <button
+                type="button"
+                onClick={onOpenAdminPanel}
+                className="w-full p-3.5 rounded-[22px] flex items-center justify-between gap-3 text-left cursor-pointer transition-transform active:scale-[0.99] shadow-xs bg-gradient-to-r from-[#0F172A] to-[#1E3A8A] text-white border border-[#1682FB]/40"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-[#1682FB]/25 flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-5 h-5 text-[#2AABEE]" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold truncate flex items-center gap-1.5">
+                      <span>Super Admin Panel</span>
+                      <span className="px-1.5 py-0.5 rounded bg-[#1682FB]/30 text-[9px] font-bold uppercase tracking-wide">
+                        35 Controls
+                      </span>
+                    </div>
+                    <div className="text-[11px] opacity-85 truncate">
+                      Users, roles, moderation, revenue, backups & system ops
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 shrink-0 text-[#2AABEE]" />
+              </button>
+            )}
+
+            {/* GROUP 1: Display & Font (Exact Telegram dark card aesthetic) */}
+            <div className="rounded-[22px] bg-white dark:bg-[#111B2E] border border-black/5 dark:border-white/[0.06] overflow-hidden divide-y divide-black/[0.04] dark:divide-white/[0.06]">
+              <button
+                type="button"
+                onClick={() => setSection('chats')}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] text-left cursor-pointer"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <MessageSquare className="w-[18px] h-[18px] text-[#1682FB] dark:text-[#C5D3E8] shrink-0" />
+                  <span className="text-[14.5px] font-medium text-[#0B1220] dark:text-[#F1F5F9]">
+                    Font Size
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 text-xs text-[#657A94] dark:text-[#8DA2C0] shrink-0">
+                  <span className="capitalize">
+                    {account.fontSize === 'medium' ? 'Normal' : account.fontSize}
+                  </span>
+                  <ChevronRight className="w-4 h-4" />
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSection('chats')}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] text-left cursor-pointer"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <User className="w-[18px] h-[18px] text-[#1682FB] dark:text-[#C5D3E8] shrink-0" />
+                  <span className="text-[14.5px] font-medium text-[#0B1220] dark:text-[#F1F5F9]">
+                    Theme, Fonts & Wallpaper
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 text-xs text-[#657A94] dark:text-[#8DA2C0] shrink-0">
+                  <span className="capitalize">{account.theme}</span>
+                  <ChevronRight className="w-4 h-4" />
+                </div>
+              </button>
+            </div>
+
+            {/* GROUP 2: Notifications (Matches reference image) */}
+            <div className="rounded-[22px] bg-white dark:bg-[#111B2E] border border-black/5 dark:border-white/[0.06] overflow-hidden divide-y divide-black/[0.04] dark:divide-white/[0.06]">
+              <div className="px-4 py-2.5 flex items-center gap-2 text-[12px] font-bold text-[#1682FB] dark:text-[#E2ECFF] bg-black/[0.015] dark:bg-white/[0.02]">
+                <span className="w-5 h-5 rounded-md bg-[#1682FB] text-white flex items-center justify-center shrink-0">
+                  <Bell className="w-3 h-3" />
+                </span>
+                <span>Notifications</span>
+              </div>
+              <div className="px-4 py-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <Bell className="w-[18px] h-[18px] text-[#657A94] dark:text-[#C5D3E8] shrink-0" />
+                  <span className="text-[14.5px] font-medium text-[#0B1220] dark:text-[#F1F5F9]">
+                    Mute Notifications
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateAccount({ notificationsEnabled: !account.notificationsEnabled })
+                  }
+                  className={`w-[46px] h-[27px] rounded-full p-[3px] transition-colors cursor-pointer shrink-0 flex items-center ${
+                    !account.notificationsEnabled
+                      ? 'bg-[#1682FB] justify-end'
+                      : 'bg-[#CBD5E1] dark:bg-[#2B3750] justify-start'
+                  }`}
+                  aria-label="Toggle mute notifications"
+                >
+                  <span className="w-[21px] h-[21px] rounded-full bg-white shadow-xs block" />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSection('notifications')}
+                className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] text-left cursor-pointer"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <HelpCircle className="w-[18px] h-[18px] text-[#657A94] dark:text-[#C5D3E8] shrink-0" />
+                  <span className="text-[14.5px] font-medium text-[#0B1220] dark:text-[#F1F5F9]">
+                    Custom Sound & Voice
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 text-xs text-[#657A94] dark:text-[#8DA2C0] shrink-0">
+                  <span>Default</span>
+                  <ChevronRight className="w-4 h-4" />
+                </div>
+              </button>
+              <div className="px-4 py-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <ShieldCheck className="w-[18px] h-[18px] text-[#657A94] dark:text-[#C5D3E8] shrink-0" />
+                  <span className="text-[14.5px] font-medium text-[#0B1220] dark:text-[#F1F5F9]">
+                    Auto-Speak Replies
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={onToggleAutoSpeak}
+                  className={`w-[46px] h-[27px] rounded-full p-[3px] transition-colors cursor-pointer shrink-0 flex items-center ${
+                    autoSpeak
+                      ? 'bg-[#1682FB] justify-end'
+                      : 'bg-[#CBD5E1] dark:bg-[#2B3750] justify-start'
+                  }`}
+                  aria-label="Toggle auto-speak replies"
+                >
+                  <span className="w-[21px] h-[21px] rounded-full bg-white shadow-xs block" />
+                </button>
+              </div>
+            </div>
+
+            {/* GROUP 3: Privacy (Matches reference image with electric blue switches) */}
+            <div className="rounded-[22px] bg-white dark:bg-[#111B2E] border border-black/5 dark:border-white/[0.06] overflow-hidden divide-y divide-black/[0.04] dark:divide-white/[0.06]">
+              <div className="px-4 py-2.5 flex items-center gap-2 text-[12px] font-bold text-[#1682FB] dark:text-[#E2ECFF] bg-black/[0.015] dark:bg-white/[0.02]">
+                <span className="w-5 h-5 rounded-md bg-white/15 dark:bg-[#1E2C47] text-[#1682FB] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
+                  <Lock className="w-3 h-3" />
+                </span>
+                <span>Privacy</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSection('privacy')}
+                className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] text-left cursor-pointer"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <Lock className="w-[18px] h-[18px] text-[#657A94] dark:text-[#C5D3E8] shrink-0" />
+                  <span className="text-[14.5px] font-medium text-[#0B1220] dark:text-[#F1F5F9]">
+                    Disappearing Messages & Controls
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 text-xs text-[#657A94] dark:text-[#8DA2C0] shrink-0">
+                  <span>All</span>
+                  <ChevronRight className="w-4 h-4" />
+                </div>
+              </button>
+              <div className="px-4 py-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <ShieldCheck className="w-[18px] h-[18px] text-[#657A94] dark:text-[#C5D3E8] shrink-0" />
+                  <span className="text-[14.5px] font-medium text-[#0B1220] dark:text-[#F1F5F9]">
+                    Chat Lock & App PIN
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSection('privacy')}
+                  className={`w-[46px] h-[27px] rounded-full p-[3px] transition-colors cursor-pointer shrink-0 flex items-center ${
+                    features?.appPasscode
+                      ? 'bg-[#1682FB] justify-end'
+                      : 'bg-[#CBD5E1] dark:bg-[#2B3750] justify-start'
+                  }`}
+                  aria-label="Open chat lock settings"
+                >
+                  <span className="w-[21px] h-[21px] rounded-full bg-white shadow-xs block" />
+                </button>
+              </div>
+              <div className="px-4 py-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <KeyRound className="w-[18px] h-[18px] text-[#657A94] dark:text-[#C5D3E8] shrink-0" />
+                  <span className="text-[14.5px] font-medium text-[#0B1220] dark:text-[#F1F5F9]">
+                    Read Receipts
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onUpdateAccount({ readReceipts: !account.readReceipts })}
+                  className={`w-[46px] h-[27px] rounded-full p-[3px] transition-colors cursor-pointer shrink-0 flex items-center ${
+                    account.readReceipts
+                      ? 'bg-[#1682FB] justify-end'
+                      : 'bg-[#CBD5E1] dark:bg-[#2B3750] justify-start'
+                  }`}
+                  aria-label="Toggle read receipts"
+                >
+                  <span className="w-[21px] h-[21px] rounded-full bg-white shadow-xs block" />
+                </button>
+              </div>
+              {features && onUpdateFeatures && (
+                <>
+                  <div className="px-4 py-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <Lock className="w-[18px] h-[18px] text-[#657A94] dark:text-[#C5D3E8] shrink-0" />
+                      <span className="text-[14.5px] font-medium text-[#0B1220] dark:text-[#F1F5F9]">
+                        Hide Typing & Recording
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateFeatures((prev) => ({
+                          ...prev,
+                          hideTypingStatus: !prev.hideTypingStatus,
+                        }))
+                      }
+                      className={`w-[46px] h-[27px] rounded-full p-[3px] transition-colors cursor-pointer shrink-0 flex items-center ${
+                        features.hideTypingStatus
+                          ? 'bg-[#1682FB] justify-end'
+                          : 'bg-[#CBD5E1] dark:bg-[#2B3750] justify-start'
+                      }`}
+                      aria-label="Toggle hide typing status"
+                    >
+                      <span className="w-[21px] h-[21px] rounded-full bg-white shadow-xs block" />
+                    </button>
+                  </div>
+                  <div className="px-4 py-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <ShieldCheck className="w-[18px] h-[18px] text-[#657A94] dark:text-[#C5D3E8] shrink-0" />
+                      <span className="text-[14.5px] font-medium text-[#0B1220] dark:text-[#F1F5F9]">
+                        Screen Privacy Blur
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateFeatures((prev) => ({
+                          ...prev,
+                          screenPrivacyBlur: !prev.screenPrivacyBlur,
+                        }))
+                      }
+                      className={`w-[46px] h-[27px] rounded-full p-[3px] transition-colors cursor-pointer shrink-0 flex items-center ${
+                        features.screenPrivacyBlur
+                          ? 'bg-[#1682FB] justify-end'
+                          : 'bg-[#CBD5E1] dark:bg-[#2B3750] justify-start'
+                      }`}
+                      aria-label="Toggle screen privacy blur"
+                    >
+                      <span className="w-[21px] h-[21px] rounded-full bg-white shadow-xs block" />
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* GROUP 4: Media & Storage (Matches reference image) */}
+            <div className="rounded-[22px] bg-white dark:bg-[#111B2E] border border-black/5 dark:border-white/[0.06] overflow-hidden divide-y divide-black/[0.04] dark:divide-white/[0.06]">
+              <div className="px-4 py-2.5 flex items-center gap-2 text-[12px] font-bold text-[#1682FB] dark:text-[#E2ECFF] bg-black/[0.015] dark:bg-white/[0.02]">
+                <span className="w-5 h-5 rounded-md bg-white/15 dark:bg-[#1E2C47] text-[#1682FB] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
+                  <Database className="w-3 h-3" />
+                </span>
+                <span>Media</span>
+              </div>
+              <div className="px-4 py-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <Database className="w-[18px] h-[18px] text-[#657A94] dark:text-[#C5D3E8] shrink-0" />
+                  <span className="text-[14.5px] font-medium text-[#0B1220] dark:text-[#F1F5F9]">
+                    Auto-Download
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateAccount({ mediaAutoDownload: !account.mediaAutoDownload })
+                  }
+                  className={`w-[46px] h-[27px] rounded-full p-[3px] transition-colors cursor-pointer shrink-0 flex items-center ${
+                    account.mediaAutoDownload
+                      ? 'bg-[#1682FB] justify-end'
+                      : 'bg-[#CBD5E1] dark:bg-[#2B3750] justify-start'
+                  }`}
+                  aria-label="Toggle auto-download"
+                >
+                  <span className="w-[21px] h-[21px] rounded-full bg-white shadow-xs block" />
+                </button>
+              </div>
               {(
                 [
-                  {
-                    id: 'profile',
-                    icon: User,
-                    title: 'Profile',
-                    sub: 'Edit photo, name, @username, about & phone',
-                  },
-                  {
-                    id: 'account',
-                    icon: KeyRound,
-                    title: 'Account & Password',
-                    sub: 'Change password, reset email, security & info',
-                  },
-                  {
-                    id: 'privacy',
-                    icon: Lock,
-                    title: 'Privacy',
-                    sub: 'Read receipts, visibility preferences',
-                  },
-                  {
-                    id: 'chats',
-                    icon: MessageSquare,
-                    title: 'Chats',
-                    sub: 'Theme, wallpapers, enter is send, font size',
-                  },
-                  {
-                    id: 'notifications',
-                    icon: Bell,
-                    title: 'Voice & Notifications',
-                    sub: 'Auto-speak answers, message & call tones',
-                  },
-                  {
-                    id: 'permissions',
-                    icon: ShieldCheck,
-                    title: 'App Permissions & APK',
-                    sub: 'Microphone, Camera, Notifications & Android APK installer',
-                  },
-                  {
-                    id: 'storage',
-                    icon: Database,
-                    title: 'Storage and data',
-                    sub: 'Usage stats, media auto-download',
-                  },
-                  {
-                    id: 'devices',
-                    icon: Laptop,
-                    title: 'Linked devices',
-                    sub: 'Manage browser & mobile sessions',
-                  },
-                  {
-                    id: 'starred',
-                    icon: Star,
-                    title: 'Starred messages',
-                    sub: `${starredMessages.length} starred items`,
-                  },
-                  {
-                    id: 'report_bug',
-                    icon: Bug,
-                    title: isAdmin ? 'Admin Bug Console' : 'Report a bug',
-                    sub: isAdmin
-                      ? `${openBugCount} open · Background push alerts (${account.email})`
-                      : 'Report issues or glitches directly from settings',
-                    badge: isAdmin && openBugCount > 0 ? openBugCount : 0,
-                  },
-                  {
-                    id: 'help',
-                    icon: HelpCircle,
-                    title: 'Help',
-                    sub: 'About MingleWaveChat Assistant',
-                  },
-                ] as ReadonlyArray<{
-                  id: SettingsSection;
-                  icon: typeof User;
-                  title: string;
-                  sub: string;
-                  badge?: number;
-                }>
+                  { id: 'storage', icon: Database, title: 'Storage and Data', val: 'Manage' },
+                  { id: 'permissions', icon: ShieldCheck, title: 'App Permissions & APK', val: '' },
+                  { id: 'devices', icon: Laptop, title: 'Linked Devices', val: '' },
+                ] as const
               ).map((item) => {
                 const Icon = item.icon;
                 return (
@@ -756,25 +989,60 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => setSection(item.id)}
-                    className="w-full px-4 py-3.5 flex items-center gap-4 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] text-left cursor-pointer"
+                    className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] text-left cursor-pointer"
                   >
-                    <Icon className="w-5 h-5 text-[#667781] dark:text-[#8696A0] shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[15px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
-                          {item.title}
-                        </span>
-                        {item.badge && item.badge > 0 ? (
-                          <span className="px-2 py-0.5 rounded-full bg-[#00A884] text-white text-[10px] font-bold tabular-nums">
-                            {item.badge}
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="text-xs text-[#667781] dark:text-[#8696A0] truncate">
-                        {item.sub}
-                      </div>
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <Icon className="w-[18px] h-[18px] text-[#657A94] dark:text-[#C5D3E8] shrink-0" />
+                      <span className="text-[14.5px] font-medium text-[#0B1220] dark:text-[#F1F5F9]">
+                        {item.title}
+                      </span>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-[#8696A0] shrink-0" />
+                    <div className="flex items-center gap-1 text-xs text-[#657A94] dark:text-[#8DA2C0] shrink-0">
+                      {item.val && <span>{item.val}</span>}
+                      <ChevronRight className="w-4 h-4" />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* GROUP 5: Account & Support */}
+            <div className="rounded-[22px] bg-white dark:bg-[#111B2E] border border-black/5 dark:border-white/[0.06] overflow-hidden divide-y divide-black/[0.04] dark:divide-white/[0.06]">
+              {(
+                [
+                  { id: 'account', icon: KeyRound, title: 'Account & Password', badge: 0 },
+                  { id: 'starred', icon: Star, title: 'Starred Messages', badge: starredMessages.length },
+                  {
+                    id: 'report_bug',
+                    icon: Bug,
+                    title: isAdmin ? 'Admin Bug Console' : 'Report a Bug',
+                    badge: isAdmin ? openBugCount : 0,
+                  },
+                  { id: 'help', icon: HelpCircle, title: 'Help & About', badge: 0 },
+                ] as const
+              ).map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSection(item.id)}
+                    className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] text-left cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <Icon className="w-[18px] h-[18px] text-[#657A94] dark:text-[#C5D3E8] shrink-0" />
+                      <span className="text-[14.5px] font-medium text-[#0B1220] dark:text-[#F1F5F9]">
+                        {item.title}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {item.badge > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#1682FB] text-white text-[10px] font-bold tabular-nums">
+                          {item.badge}
+                        </span>
+                      )}
+                      <ChevronRight className="w-4 h-4 text-[#8DA2C0]" />
+                    </div>
                   </button>
                 );
               })}
@@ -782,33 +1050,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenNexxoraSite}
-                className="w-full px-4 py-3.5 flex items-center gap-4 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] text-left cursor-pointer"
+                className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] text-left cursor-pointer"
               >
                 <img
                   src={ASSETS.nexxoraLogo}
                   alt="NexxoraMSD logo"
                   referrerPolicy="no-referrer"
-                  className="w-7 h-7 rounded-full object-cover border border-black/10 dark:border-white/15 shrink-0"
+                  className="w-6 h-6 rounded-full object-cover border border-black/10 dark:border-white/15 shrink-0"
                 />
                 <div className="flex-1 min-w-0">
-                  <div className="text-[15px] font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                  <div className="text-[14.5px] font-medium text-[#0B1220] dark:text-[#F1F5F9]">
                     NexxoraMSD Website
                   </div>
-                  <div className="text-xs text-[#008069] dark:text-[#00A884] truncate">
-                    Tap to open the official NexxoraMSD website
+                  <div className="text-xs text-[#1682FB] dark:text-[#60A5FA] truncate">
+                    Official NexxoraMSD website
                   </div>
                 </div>
-                <ExternalLink className="w-4 h-4 text-[#00A884] shrink-0" />
+                <ExternalLink className="w-4 h-4 text-[#1682FB] dark:text-[#60A5FA] shrink-0" />
               </button>
 
               <button
                 type="button"
-                onClick={onLogout}
-                className="w-full px-4 py-4 flex items-center gap-4 hover:bg-red-500/5 text-red-600 dark:text-red-400 text-left cursor-pointer"
+                disabled={loggingOut}
+                onClick={() => void handleLogoutClick()}
+                className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-red-500/10 disabled:opacity-60 text-red-600 dark:text-red-400 text-left cursor-pointer"
               >
-                <LogOut className="w-5 h-5 shrink-0" />
+                <LogOut className="w-[18px] h-[18px] shrink-0" />
                 <div>
-                  <div className="text-[15px] font-medium">Log out</div>
+                  <div className="text-[14.5px] font-medium">
+                    {loggingOut ? 'Logging out...' : 'Log out'}
+                  </div>
                   <div className="text-xs opacity-75">
                     Sign out from{' '}
                     {account.email.endsWith('@mingle.local')
@@ -830,7 +1101,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="relative group cursor-pointer"
               >
                 <Avatar src={account.photoURL} name={account.displayName} size="xl" />
-                <span className="absolute bottom-0 right-0 w-9 h-9 rounded-full bg-[#00A884] text-white flex items-center justify-center shadow-md">
+                <span className="absolute bottom-0 right-0 w-9 h-9 rounded-full bg-[#1682FB] text-white flex items-center justify-center shadow-md">
                   <Camera className="w-4 h-4" />
                 </span>
               </button>
@@ -844,7 +1115,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
+                <label className="block text-xs font-medium text-[#1668C7] dark:text-[#1682FB] mb-1">
                   Name
                 </label>
                 <input
@@ -853,21 +1124,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   maxLength={80}
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] text-sm text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
                 />
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884]">
+                  <label className="block text-xs font-medium text-[#1668C7] dark:text-[#1682FB]">
                     Username (@unique, optional)
                   </label>
-                  <span className="text-[11px] tabular-nums text-[#667781] dark:text-[#8696A0]">
+                  <span className="text-[11px] tabular-nums text-[#657A94] dark:text-[#7C92AD]">
                     {usernameInput.length}/24
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] focus-within:ring-2 focus-within:ring-[#00A884]">
-                  <span className="text-sm font-semibold text-[#008069] dark:text-[#00A884] select-none">
+                <div className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] focus-within:ring-2 focus-within:ring-[#1682FB]">
+                  <span className="text-sm font-semibold text-[#1668C7] dark:text-[#1682FB] select-none">
                     @
                   </span>
                   <input
@@ -879,16 +1150,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       setUsernameInput(normalizeUsername(e.target.value));
                     }}
                     placeholder="rahul_123"
-                    className="w-full bg-transparent text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none"
+                    className="w-full bg-transparent text-sm text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none"
                   />
                 </div>
-                <p className="text-[11px] text-[#667781] dark:text-[#8696A0] mt-1">
+                <p className="text-[11px] text-[#657A94] dark:text-[#7C92AD] mt-1">
                   People can find you by @username without needing your phone number or email.
                 </p>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
+                <label className="block text-xs font-medium text-[#1668C7] dark:text-[#1682FB] mb-1">
                   About
                 </label>
                 <input
@@ -896,7 +1167,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   maxLength={140}
                   value={aboutInput}
                   onChange={(e) => setAboutInput(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] text-sm text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
                 />
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   {ABOUT_PRESETS.map((p) => (
@@ -904,7 +1175,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       key={p}
                       type="button"
                       onClick={() => setAboutInput(p)}
-                      className="px-2.5 py-1 rounded-lg text-xs bg-[#F0F2F5] dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1] hover:text-[#111B21] dark:hover:text-white cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg text-xs bg-[#EFF3F8] dark:bg-[#17212B] text-[#4D627B] dark:text-[#9DB2CB] hover:text-[#0B1220] dark:hover:text-white cursor-pointer"
                     >
                       {p}
                     </button>
@@ -914,15 +1185,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884]">
+                  <label className="block text-xs font-medium text-[#1668C7] dark:text-[#1682FB]">
                     Phone (+91, 10 digits unique)
                   </label>
-                  <span className="text-[11px] tabular-nums text-[#667781] dark:text-[#8696A0]">
+                  <span className="text-[11px] tabular-nums text-[#657A94] dark:text-[#7C92AD]">
                     {phoneDigits.length}/10
                   </span>
                 </div>
-                <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] focus-within:ring-2 focus-within:ring-[#00A884]">
-                  <span className="text-sm font-semibold text-[#008069] dark:text-[#00A884] shrink-0 select-none">
+                <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] focus-within:ring-2 focus-within:ring-[#1682FB]">
+                  <span className="text-sm font-semibold text-[#1668C7] dark:text-[#1682FB] shrink-0 select-none">
                     +91
                   </span>
                   <input
@@ -936,7 +1207,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       setPhoneDigits(extractIndianTenDigits(e.target.value));
                     }}
                     placeholder="Enter 10-digit mobile number"
-                    className="w-full bg-transparent text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none tabular-nums"
+                    className="w-full bg-transparent text-sm text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none tabular-nums"
                   />
                 </div>
               </div>
@@ -945,7 +1216,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               type="submit"
               disabled={savingProfile || !nameInput.trim() || !isValidIndianTenDigits(phoneDigits)}
-              className="w-full py-3 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
             >
               {savingProfile && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>{savingProfile ? 'Saving...' : 'Save Profile'}</span>
@@ -955,18 +1226,100 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {section === 'account' && (
           <div className="p-4 space-y-4 max-w-lg mx-auto">
-            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-1">
-              <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+            <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-1">
+              <div className="text-xs font-semibold text-[#1668C7] dark:text-[#1682FB]">
                 Signed-in Account
               </div>
-              <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+              <div className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                 {account.email.endsWith('@mingle.local')
                   ? account.displayName
                   : account.email}
               </div>
               {account.username && (
-                <div className="text-xs font-medium text-[#008069] dark:text-[#25D366]">
+                <div className="text-xs font-medium text-[#1668C7] dark:text-[#2AABEE]">
                   @{account.username}
+                </div>
+              )}
+              {!account.email.endsWith('@mingle.local') && (
+                <div className="pt-2 mt-2 border-t border-black/5 dark:border-white/10 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-[#657A94] dark:text-[#8DA2C0]">
+                      Email Verification
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                        localEmailVerified
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                      }`}
+                    >
+                      {localEmailVerified ? 'Verified' : 'Not Verified'}
+                    </span>
+                  </div>
+                  {!localEmailVerified && onSendEmailVerification && (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={verifyBusy}
+                        onClick={async () => {
+                          setVerifyBusy(true);
+                          setVerifyMsg('');
+                          try {
+                            await onSendEmailVerification();
+                            setVerifyMsg(
+                              'Verification email sent! Open the link in your inbox (or Spam folder), then click Refresh Status.'
+                            );
+                          } catch (err) {
+                            setVerifyMsg(
+                              err instanceof Error
+                                ? err.message
+                                : 'Could not send verification email.'
+                            );
+                          } finally {
+                            setVerifyBusy(false);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-[#1682FB] hover:bg-[#1668C7] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                      >
+                        {verifyBusy ? 'Sending...' : 'Send Verification Email'}
+                      </button>
+                      {onRefreshEmailVerification && (
+                        <button
+                          type="button"
+                          disabled={verifyBusy}
+                          onClick={async () => {
+                            setVerifyBusy(true);
+                            setVerifyMsg('');
+                            try {
+                              const ok = await onRefreshEmailVerification();
+                              setLocalEmailVerified(ok);
+                              setVerifyMsg(
+                                ok
+                                  ? 'Your email is now verified! Admin controls are unlocked.'
+                                  : 'Still not verified yet. Please click the link sent to your email first.'
+                              );
+                            } catch (err) {
+                              setVerifyMsg(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Could not refresh verification status.'
+                              );
+                            } finally {
+                              setVerifyBusy(false);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#111B2E] border border-black/10 dark:border-white/10 text-[#0B1220] dark:text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                        >
+                          Refresh Status
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {verifyMsg && (
+                    <p className="text-[11px] text-[#1668C7] dark:text-[#2AABEE]">
+                      {verifyMsg}
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -974,19 +1327,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {!account.email.endsWith('@mingle.local') && onChangePassword && (
               <form
                 onSubmit={handlePasswordSubmit}
-                className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-3"
+                className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-3"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <KeyRound className="w-4 h-4 text-[#00A884]" />
-                    <span className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                    <KeyRound className="w-4 h-4 text-[#1682FB]" />
+                    <span className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                       {hasPasswordProvider ? 'Change Password' : 'Set Password'}
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setShowPasswords((v) => !v)}
-                    className="p-1.5 rounded-lg text-[#667781] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                    className="p-1.5 rounded-lg text-[#657A94] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                     aria-label={showPasswords ? 'Hide passwords' : 'Show passwords'}
                   >
                     {showPasswords ? (
@@ -998,7 +1351,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
 
                 {!hasPasswordProvider && (
-                  <p className="text-[11.5px] text-[#667781] dark:text-[#8696A0]">
+                  <p className="text-[11.5px] text-[#657A94] dark:text-[#7C92AD]">
                     You are signed in with Google/GitHub. Set a password here to sign in with Email + Password as well.
                   </p>
                 )}
@@ -1010,7 +1363,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 )}
 
                 {pwSuccess && (
-                  <div className="p-2.5 rounded-xl bg-[#00A884]/15 border border-[#00A884]/30 text-xs text-[#008069] dark:text-[#25D366]">
+                  <div className="p-2.5 rounded-xl bg-[#1682FB]/15 border border-[#1682FB]/30 text-xs text-[#1668C7] dark:text-[#2AABEE]">
                     {pwSuccess}
                   </div>
                 )}
@@ -1022,7 +1375,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
                     placeholder="Current password"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#233245] text-sm text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
                   />
                 )}
 
@@ -1032,7 +1385,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="New password (min 6 characters)"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#233245] text-sm text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
                 />
 
                 <input
@@ -1041,13 +1394,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Confirm new password"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#233245] text-sm text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
                 />
 
                 <button
                   type="submit"
                   disabled={pwBusy}
-                  className="w-full py-2.5 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-2.5 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {pwBusy && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>
@@ -1064,7 +1417,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     type="button"
                     disabled={resetBusy}
                     onClick={handlePasswordResetEmail}
-                    className="w-full py-2 rounded-full border border-[#00A884]/40 text-[#008069] dark:text-[#25D366] text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#00A884]/10 disabled:opacity-50 cursor-pointer"
+                    className="w-full py-2 rounded-full border border-[#1682FB]/40 text-[#1668C7] dark:text-[#2AABEE] text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#1682FB]/10 disabled:opacity-50 cursor-pointer"
                   >
                     {resetBusy ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1081,29 +1434,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </form>
             )}
 
-            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] flex items-start gap-3">
-              <Shield className="w-5 h-5 text-[#00A884] shrink-0 mt-0.5" />
+            <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-start gap-3">
+              <Shield className="w-5 h-5 text-[#1682FB] shrink-0 mt-0.5" />
               <div>
-                <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                <div className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                   Security notifications active
                 </div>
-                <p className="text-xs text-[#667781] dark:text-[#8696A0] mt-0.5">
+                <p className="text-xs text-[#657A94] dark:text-[#7C92AD] mt-0.5">
                   Your MingleWaveChat account is protected by Firebase authentication and private Firestore rules.
                 </p>
               </div>
             </div>
 
             {features && (
-              <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2.5">
+              <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#1668C7] dark:text-[#1682FB]">
                     <Users className="w-4 h-4" />
                     <span>Multiple Accounts on This Device</span>
                   </div>
                   <button
                     type="button"
-                    onClick={onLogout}
-                    className="text-[11px] font-semibold text-[#008069] dark:text-[#25D366] hover:underline cursor-pointer"
+                    disabled={loggingOut}
+                    onClick={() => void handleLogoutClick()}
+                    className="text-[11px] font-semibold text-[#1668C7] dark:text-[#2AABEE] hover:underline disabled:opacity-60 cursor-pointer"
                   >
                     + Add Account
                   </button>
@@ -1112,21 +1466,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   {features.savedAccounts.map((acc) => (
                     <div
                       key={acc.uid}
-                      className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white dark:bg-[#2A3942]"
+                      className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white dark:bg-[#233245]"
                     >
                       <div className="min-w-0">
-                        <div className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                        <div className="text-xs font-semibold text-[#0B1220] dark:text-[#EEF4FC] truncate">
                           {acc.displayName} {acc.uid === account.uid ? '(Active)' : ''}
                         </div>
-                        <div className="text-[11px] text-[#667781] dark:text-[#8696A0] truncate">
+                        <div className="text-[11px] text-[#657A94] dark:text-[#7C92AD] truncate">
                           {acc.email}
                         </div>
                       </div>
                       {acc.uid !== account.uid && (
                         <button
                           type="button"
-                          onClick={onLogout}
-                          className="px-2.5 py-1 rounded-lg bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] text-[10.5px] font-semibold cursor-pointer shrink-0"
+                          disabled={loggingOut}
+                          onClick={() => void handleLogoutClick()}
+                          className="px-2.5 py-1 rounded-lg bg-[#1682FB]/15 text-[#1668C7] dark:text-[#2AABEE] text-[10.5px] font-semibold disabled:opacity-60 cursor-pointer shrink-0"
                         >
                           Switch
                         </button>
@@ -1140,15 +1495,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               type="button"
               onClick={handleExportAccountInfo}
-              className="w-full px-4 py-3.5 rounded-2xl border border-black/10 dark:border-white/10 flex items-center justify-between hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] cursor-pointer"
+              className="w-full px-4 py-3.5 rounded-2xl border border-black/10 dark:border-white/10 flex items-center justify-between hover:bg-[#EDF2F8] dark:hover:bg-[#17212B] cursor-pointer"
             >
               <div className="flex items-center gap-3">
-                <Download className="w-5 h-5 text-[#00A884]" />
-                <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                <Download className="w-5 h-5 text-[#1682FB]" />
+                <span className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                   Request account info (JSON)
                 </span>
               </div>
-              <ChevronRight className="w-4 h-4 text-[#8696A0]" />
+              <ChevronRight className="w-4 h-4 text-[#7C92AD]" />
             </button>
 
             <div className="pt-4 border-t border-black/10 dark:border-white/10 space-y-2.5">
@@ -1170,7 +1525,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteAccount(false)}
-                      className="flex-1 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] cursor-pointer"
+                      className="flex-1 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs font-semibold text-[#0B1220] dark:text-[#EEF4FC] cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -1201,20 +1556,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               ];
               const pct = Math.round((checks.filter(Boolean).length / checks.length) * 100);
               return (
-                <div className="p-4 rounded-2xl bg-[#00A884]/10 border border-[#00A884]/25 space-y-2">
+                <div className="p-4 rounded-2xl bg-[#1682FB]/10 border border-[#1682FB]/25 space-y-2">
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-sm font-bold text-[#008069] dark:text-[#25D366]">
+                    <div className="flex items-center gap-2 text-sm font-bold text-[#1668C7] dark:text-[#2AABEE]">
                       <ShieldCheck className="w-4 h-4" />
                       <span>Privacy Checkup</span>
                     </div>
-                    <span className="text-sm font-bold tabular-nums text-[#008069] dark:text-[#25D366]">
+                    <span className="text-sm font-bold tabular-nums text-[#1668C7] dark:text-[#2AABEE]">
                       {pct}%
                     </span>
                   </div>
                   <div className="h-2 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
-                    <div style={{ width: `${pct}%` }} className="h-full bg-[#00A884] transition-all" />
+                    <div style={{ width: `${pct}%` }} className="h-full bg-[#1682FB] transition-all" />
                   </div>
-                  <p className="text-[11px] text-[#54656F] dark:text-[#AEBAC1]">
+                  <p className="text-[11px] text-[#4D627B] dark:text-[#9DB2CB]">
                     Turn on Hide Phone Number, Two-Step PIN, App Lock & Spam Shield for maximum security.
                   </p>
                 </div>
@@ -1222,8 +1577,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             })()}
 
             <div className="space-y-3">
-              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
-                <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B]">
+                <span className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                   Last seen
                 </span>
                 <select
@@ -1233,7 +1588,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       lastSeenVisibility: e.target.value as PrivacyVisibility,
                     })
                   }
-                  className="text-xs font-medium bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
+                  className="text-xs font-medium bg-white dark:bg-[#233245] text-[#0B1220] dark:text-[#EEF4FC] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
                 >
                   <option value="everyone">Everyone</option>
                   <option value="contacts">Contacts</option>
@@ -1243,8 +1598,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
               {features && onUpdateFeatures && (
                 <>
-                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
-                    <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B]">
+                    <span className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                       Online status
                     </span>
                     <select
@@ -1255,7 +1610,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           onlineVisibility: e.target.value as VisibilityOption,
                         }))
                       }
-                      className="text-xs font-medium bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
+                      className="text-xs font-medium bg-white dark:bg-[#233245] text-[#0B1220] dark:text-[#EEF4FC] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
                     >
                       <option value="everyone">Everyone</option>
                       <option value="contacts">Contacts</option>
@@ -1263,8 +1618,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </select>
                   </div>
 
-                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
-                    <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B]">
+                    <span className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                       About visibility
                     </span>
                     <select
@@ -1275,7 +1630,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           aboutVisibility: e.target.value as VisibilityOption,
                         }))
                       }
-                      className="text-xs font-medium bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
+                      className="text-xs font-medium bg-white dark:bg-[#233245] text-[#0B1220] dark:text-[#EEF4FC] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
                     >
                       <option value="everyone">Everyone</option>
                       <option value="contacts">Contacts</option>
@@ -1283,8 +1638,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </select>
                   </div>
 
-                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
-                    <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B]">
+                    <span className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                       Who can add to groups
                     </span>
                     <select
@@ -1295,7 +1650,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           groupsAddVisibility: e.target.value as VisibilityOption,
                         }))
                       }
-                      className="text-xs font-medium bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
+                      className="text-xs font-medium bg-white dark:bg-[#233245] text-[#0B1220] dark:text-[#EEF4FC] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
                     >
                       <option value="everyone">Everyone</option>
                       <option value="contacts">Contacts</option>
@@ -1305,8 +1660,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </>
               )}
 
-              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
-                <span className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B]">
+                <span className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                   Profile photo
                 </span>
                 <select
@@ -1316,7 +1671,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       profilePhotoVisibility: e.target.value as PrivacyVisibility,
                     })
                   }
-                  className="text-xs font-medium bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
+                  className="text-xs font-medium bg-white dark:bg-[#233245] text-[#0B1220] dark:text-[#EEF4FC] rounded-lg px-2.5 py-1.5 border border-black/10 dark:border-white/10"
                 >
                   <option value="everyone">Everyone</option>
                   <option value="contacts">Contacts</option>
@@ -1324,12 +1679,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </select>
               </div>
 
-              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
+              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B]">
                 <div>
-                  <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                  <div className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                     Read receipts
                   </div>
-                  <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                  <div className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                     Show blue ticks when messages are read
                   </div>
                 </div>
@@ -1339,7 +1694,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onUpdateAccount({ readReceipts: !account.readReceipts })
                   }
                   className={`w-12 h-7 rounded-full transition-colors p-1 cursor-pointer ${
-                    account.readReceipts ? 'bg-[#00A884]' : 'bg-[#8696A0]/40'
+                    account.readReceipts ? 'bg-[#1682FB]' : 'bg-[#7C92AD]/40'
                   }`}
                   aria-label="Toggle read receipts"
                 >
@@ -1361,6 +1716,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         sub: 'Mask your mobile number across profile & chats',
                       },
                       {
+                        key: 'showGoldenCrown',
+                        title: 'Show Golden Crown on Chats',
+                        sub: 'Display your golden Premium crown beside your name & chats',
+                      },
+                      {
+                        key: 'undoSendEnabled',
+                        title: 'Undo Send (5 Seconds)',
+                        sub: 'Show a quick Cancel button right after sending a message',
+                      },
+                      {
+                        key: 'hideTypingStatus',
+                        title: 'Hide Typing & Recording',
+                        sub: 'Stop showing when you are typing or recording voice notes',
+                      },
+                      {
+                        key: 'screenPrivacyBlur',
+                        title: 'Screen Privacy Blur',
+                        sub: 'Blur chat messages until you hover or tap to read',
+                      },
+                      {
+                        key: 'disableLinkPreviews',
+                        title: 'Disable Link Previews',
+                        sub: 'Prevent external sites from seeing your IP via link previews',
+                      },
+                      {
+                        key: 'blockUnknownMessages',
+                        title: 'Block Unknown Senders',
+                        sub: 'Restrict unsolicited messages from strangers',
+                      },
+                      {
                         key: 'silenceUnknownCallers',
                         title: 'Silence Unknown Callers',
                         sub: 'Auto-mute calls from unknown numbers',
@@ -1377,26 +1762,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       },
                     ] as const
                   ).map((row) => {
-                    const isPremiumOnly = row.key === 'hidePhoneNumber';
-                    const isUnlocked = !isPremiumOnly || hasPremiumFeature(features, 'hidePhoneNumber');
+                    const isPremiumOnly =
+                      row.key === 'hidePhoneNumber' || row.key === 'showGoldenCrown';
+                    const isUnlocked =
+                      !isPremiumOnly ||
+                      (row.key === 'hidePhoneNumber'
+                        ? hasPremiumFeature(features, 'hidePhoneNumber')
+                        : hasPremiumFeature(features, 'premiumBadge'));
                     const active = isUnlocked && Boolean(features[row.key]);
                     return (
                       <div
                         key={row.key}
                         className={`flex items-center justify-between p-3.5 rounded-2xl border transition-colors ${
                           isPremiumOnly && !isUnlocked
-                            ? 'bg-gradient-to-r from-[#F0F2F5] to-amber-500/5 dark:from-[#202C33] dark:to-amber-500/10 border-amber-500/25'
-                            : 'bg-[#F0F2F5] dark:bg-[#202C33] border-transparent'
+                            ? 'bg-gradient-to-r from-[#EFF3F8] to-amber-500/5 dark:from-[#17212B] dark:to-amber-500/10 border-amber-500/25'
+                            : 'bg-[#EFF3F8] dark:bg-[#17212B] border-transparent'
                         }`}
                       >
                         <div className="pr-3">
-                          <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF] flex items-center gap-1.5 flex-wrap">
+                          <div className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC] flex items-center gap-1.5 flex-wrap">
                             <span>{row.title}</span>
                             {isPremiumOnly && (
                               <span
                                 className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold uppercase ${
                                   isUnlocked
-                                    ? 'bg-[#00A884]/15 text-[#008069] dark:text-[#25D366]'
+                                    ? 'bg-[#1682FB]/15 text-[#1668C7] dark:text-[#2AABEE]'
                                     : 'bg-amber-400/25 text-amber-700 dark:text-amber-300'
                                 }`}
                               >
@@ -1405,9 +1795,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               </span>
                             )}
                           </div>
-                          <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                          <div className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                             {isPremiumOnly && !isUnlocked
-                              ? 'Privacy Pro & above · Upgrade to mask your phone number'
+                              ? row.key === 'hidePhoneNumber'
+                                ? 'Privacy Pro & above · Upgrade to mask your phone number'
+                                : 'Premium Starter & above · Unlock Golden Crown badge'
                               : row.sub}
                           </div>
                         </div>
@@ -1427,8 +1819,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             isPremiumOnly && !isUnlocked
                               ? 'bg-amber-500/25 justify-center'
                               : active
-                                ? 'bg-[#00A884]'
-                                : 'bg-[#8696A0]/40'
+                                ? 'bg-[#1682FB]'
+                                : 'bg-[#CBD5E1] dark:bg-[#2B3750]'
                           }`}
                           aria-label={isPremiumOnly && !isUnlocked ? 'Upgrade to unlock Hide Phone Number' : `Toggle ${row.title}`}
                         >
@@ -1447,8 +1839,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   })}
 
                   {/* Two-Step Verification PIN */}
-                  <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2">
-                    <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                  <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">
+                    <div className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                       Two-Step Verification PIN {features.twoStepPin ? '✓ Enabled' : ''}
                     </div>
                     <div className="flex gap-2">
@@ -1459,7 +1851,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         value={twoStepDraft}
                         onChange={(e) => setTwoStepDraft(e.target.value.replace(/\D/g, '').slice(0, 6))}
                         placeholder={features.twoStepPin ? 'New 4-6 digit PIN' : 'Set 4-6 digit PIN'}
-                        className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs focus:outline-none"
+                        className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs focus:outline-none"
                       />
                       <button
                         type="button"
@@ -1469,7 +1861,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           setTwoStepDraft('');
                           flashSaved('2-step PIN saved');
                         }}
-                        className="px-3.5 py-2 rounded-xl bg-[#00A884] text-white text-xs font-semibold cursor-pointer"
+                        className="px-3.5 py-2 rounded-xl bg-[#1682FB] text-white text-xs font-semibold cursor-pointer"
                       >
                         Save
                       </button>
@@ -1477,16 +1869,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
 
                   {/* App Passcode Lock & Biometric */}
-                  <div className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2.5">
+                  <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                      <div className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                         App Passcode Lock {features.appPasscode ? '🔒 Active' : ''}
                       </div>
                       {features.appPasscode && onLockNow && (
                         <button
                           type="button"
                           onClick={onLockNow}
-                          className="text-xs font-semibold text-[#008069] dark:text-[#25D366] cursor-pointer"
+                          className="text-xs font-semibold text-[#1668C7] dark:text-[#2AABEE] cursor-pointer"
                         >
                           Lock Now
                         </button>
@@ -1500,7 +1892,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         value={pinDraft}
                         onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, '').slice(0, 6))}
                         placeholder="4-6 digit App PIN"
-                        className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#2A3942] text-xs focus:outline-none"
+                        className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs focus:outline-none"
                       />
                       <button
                         type="button"
@@ -1510,7 +1902,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           setPinDraft('');
                           flashSaved('App lock enabled');
                         }}
-                        className="px-3.5 py-2 rounded-xl bg-[#00A884] text-white text-xs font-semibold cursor-pointer"
+                        className="px-3.5 py-2 rounded-xl bg-[#1682FB] text-white text-xs font-semibold cursor-pointer"
                       >
                         Set
                       </button>
@@ -1528,8 +1920,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       )}
                     </div>
                     <div className="flex items-center justify-between pt-1">
-                      <div className="flex items-center gap-2 text-xs text-[#54656F] dark:text-[#AEBAC1]">
-                        <Fingerprint className="w-4 h-4 text-[#00A884]" />
+                      <div className="flex items-center gap-2 text-xs text-[#4D627B] dark:text-[#9DB2CB]">
+                        <Fingerprint className="w-4 h-4 text-[#1682FB]" />
                         <span>
                           Fingerprint / Face Lock ({bioAvailable ? 'Supported' : 'Device check unavailable'})
                         </span>
@@ -1543,7 +1935,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           }))
                         }
                         className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 ${
-                          features.biometricLockEnabled ? 'bg-[#00A884]' : 'bg-[#8696A0]/40'
+                          features.biometricLockEnabled ? 'bg-[#1682FB]' : 'bg-[#7C92AD]/40'
                         }`}
                       >
                         <div
@@ -1569,7 +1961,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       });
                       flashSaved('Backup downloaded');
                     }}
-                    className="w-full px-4 py-3 rounded-2xl bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full px-4 py-3 rounded-2xl bg-[#1682FB]/15 text-[#1668C7] dark:text-[#2AABEE] text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Download className="w-4 h-4" />
                     <span>Export Encrypted Privacy Backup (JSON)</span>
@@ -1582,8 +1974,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {section === 'chats' && (
           <div className="p-4 space-y-5 max-w-lg mx-auto">
-            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-3">
-              <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+            <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-3">
+              <div className="text-xs font-semibold text-[#1668C7] dark:text-[#1682FB]">
                 Theme
               </div>
               <div className="grid grid-cols-2 gap-2.5">
@@ -1592,8 +1984,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onClick={() => onUpdateAccount({ theme: 'light' })}
                   className={`py-2.5 px-3 rounded-xl border text-sm font-medium flex items-center justify-center gap-2 cursor-pointer ${
                     account.theme === 'light'
-                      ? 'border-[#00A884] bg-[#00A884]/10 text-[#008069]'
-                      : 'border-black/10 dark:border-white/10 text-[#54656F] dark:text-[#AEBAC1]'
+                      ? 'border-[#1682FB] bg-[#1682FB]/10 text-[#1668C7]'
+                      : 'border-black/10 dark:border-white/10 text-[#4D627B] dark:text-[#9DB2CB]'
                   }`}
                 >
                   <Sun className="w-4 h-4" />
@@ -1604,8 +1996,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onClick={() => onUpdateAccount({ theme: 'dark' })}
                   className={`py-2.5 px-3 rounded-xl border text-sm font-medium flex items-center justify-center gap-2 cursor-pointer ${
                     account.theme === 'dark'
-                      ? 'border-[#00A884] bg-[#00A884]/15 text-[#00A884]'
-                      : 'border-black/10 dark:border-white/10 text-[#54656F] dark:text-[#AEBAC1]'
+                      ? 'border-[#1682FB] bg-[#1682FB]/15 text-[#1682FB]'
+                      : 'border-black/10 dark:border-white/10 text-[#4D627B] dark:text-[#9DB2CB]'
                   }`}
                 >
                   <Moon className="w-4 h-4" />
@@ -1614,8 +2006,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-3">
-              <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+            <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-3">
+              <div className="text-xs font-semibold text-[#1668C7] dark:text-[#1682FB]">
                 Chat Wallpaper
               </div>
               <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
@@ -1628,7 +2020,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       onClick={() => onUpdateAccount({ wallpaper: wp.id })}
                       className={`p-2 rounded-xl border text-center space-y-1.5 cursor-pointer ${
                         selected
-                          ? 'border-[#00A884] ring-2 ring-[#00A884]/30'
+                          ? 'border-[#1682FB] ring-2 ring-[#1682FB]/30'
                           : 'border-black/10 dark:border-white/10'
                       }`}
                     >
@@ -1639,9 +2031,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         }}
                         className="w-full h-10 rounded-lg border border-black/10 flex items-center justify-center"
                       >
-                        {selected && <Check className="w-4 h-4 text-[#00A884]" />}
+                        {selected && <Check className="w-4 h-4 text-[#1682FB]" />}
                       </div>
-                      <span className="block text-[11px] font-medium text-[#111B21] dark:text-[#E9EDEF] truncate">
+                      <span className="block text-[11px] font-medium text-[#0B1220] dark:text-[#EEF4FC] truncate">
                         {wp.label}
                       </span>
                     </button>
@@ -1650,13 +2042,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-4">
+            <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                  <div className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                     Enter is send
                   </div>
-                  <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                  <div className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                     Pressing Enter key sends your question
                   </div>
                 </div>
@@ -1666,7 +2058,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onUpdateAccount({ enterToSend: !account.enterToSend })
                   }
                   className={`w-12 h-7 rounded-full transition-colors p-1 cursor-pointer ${
-                    account.enterToSend ? 'bg-[#00A884]' : 'bg-[#8696A0]/40'
+                    account.enterToSend ? 'bg-[#1682FB]' : 'bg-[#7C92AD]/40'
                   }`}
                 >
                   <div
@@ -1679,10 +2071,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
               <div className="flex items-center justify-between pt-3 border-t border-black/5 dark:border-white/10">
                 <div>
-                  <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                  <div className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                     Read receipts (blue ticks)
                   </div>
-                  <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                  <div className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                     Send blue double ticks only when you open & read a chat
                   </div>
                 </div>
@@ -1692,7 +2084,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onUpdateAccount({ readReceipts: !account.readReceipts })
                   }
                   className={`w-12 h-7 rounded-full transition-colors p-1 cursor-pointer shrink-0 ${
-                    account.readReceipts ? 'bg-[#00A884]' : 'bg-[#8696A0]/40'
+                    account.readReceipts ? 'bg-[#1682FB]' : 'bg-[#7C92AD]/40'
                   }`}
                   aria-label="Toggle read receipts"
                 >
@@ -1707,10 +2099,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="pt-3 border-t border-black/5 dark:border-white/10 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div>
-                    <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                    <div className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                       App Font Style
                     </div>
-                    <div className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+                    <div className="text-[11px] text-[#657A94] dark:text-[#7C92AD]">
                       Choose a font family for chats & the whole app
                     </div>
                   </div>
@@ -1719,7 +2111,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) =>
                       onUpdateAccount({ fontSize: e.target.value as FontSizeOption })
                     }
-                    className="text-[11px] font-medium bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] rounded-lg px-2 py-1 border border-black/10 dark:border-white/10"
+                    className="text-[11px] font-medium bg-white dark:bg-[#233245] text-[#0B1220] dark:text-[#EEF4FC] rounded-lg px-2 py-1 border border-black/10 dark:border-white/10"
                     aria-label="Text scale"
                   >
                     <option value="small">Compact</option>
@@ -1740,26 +2132,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         }}
                         className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
                           selected
-                            ? 'border-[#00A884] bg-[#00A884]/12 shadow-sm'
-                            : 'border-black/10 dark:border-white/10 bg-white dark:bg-[#2A3942] hover:border-[#00A884]/50'
+                            ? 'border-[#1682FB] bg-[#1682FB]/12 shadow-sm'
+                            : 'border-black/10 dark:border-white/10 bg-white dark:bg-[#233245] hover:border-[#1682FB]/50'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span
-                            className="text-base font-bold text-[#111B21] dark:text-[#E9EDEF] leading-none"
+                            className="text-base font-bold text-[#0B1220] dark:text-[#EEF4FC] leading-none"
                             style={{ fontFamily: opt.css }}
                           >
                             Aa
                           </span>
-                          {selected && <Check className="w-3.5 h-3.5 text-[#00A884] shrink-0" />}
+                          {selected && <Check className="w-3.5 h-3.5 text-[#1682FB] shrink-0" />}
                         </div>
                         <div
-                          className="text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate mt-1"
+                          className="text-xs font-semibold text-[#0B1220] dark:text-[#EEF4FC] truncate mt-1"
                           style={{ fontFamily: opt.css }}
                         >
                           {opt.name}
                         </div>
-                        <div className="text-[10px] text-[#667781] dark:text-[#8696A0] truncate">
+                        <div className="text-[10px] text-[#657A94] dark:text-[#7C92AD] truncate">
                           {opt.vibe}
                         </div>
                       </button>
@@ -1776,9 +2168,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       onExportAllChats();
                       flashSaved('All chats exported (.json)');
                     }}
-                    className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-white dark:bg-[#2A3942] border border-black/10 dark:border-white/10 text-sm font-medium text-[#111B21] dark:text-[#E9EDEF] flex items-center justify-center gap-2 hover:border-[#00A884] cursor-pointer"
+                    className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-white dark:bg-[#233245] border border-black/10 dark:border-white/10 text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC] flex items-center justify-center gap-2 hover:border-[#1682FB] cursor-pointer"
                   >
-                    <Download className="w-4 h-4 text-[#00A884]" />
+                    <Download className="w-4 h-4 text-[#1682FB]" />
                     <span>Export All Chats Backup (.json)</span>
                   </button>
                 </div>
@@ -1789,8 +2181,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {section === 'notifications' && (
           <div className="p-4 max-w-lg mx-auto space-y-4">
-            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2.5">
-              <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+            <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2.5">
+              <div className="text-xs font-semibold text-[#1668C7] dark:text-[#1682FB]">
                 Comfortable Language (Kashmiri · Urdu · Hindi · English)
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -1812,8 +2204,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }}
                     className={`min-h-[44px] py-2 px-3 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
                       preferredLanguage === lang.id
-                        ? 'border-[#00A884] bg-[#00A884]/15 text-[#008069] dark:text-[#00A884]'
-                        : 'border-black/10 dark:border-white/10 text-[#54656F] dark:text-[#AEBAC1]'
+                        ? 'border-[#1682FB] bg-[#1682FB]/15 text-[#1668C7] dark:text-[#1682FB]'
+                        : 'border-black/10 dark:border-white/10 text-[#4D627B] dark:text-[#9DB2CB]'
                     }`}
                   >
                     {lang.label}
@@ -1822,13 +2214,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-3">
+            <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+                  <div className="text-xs font-semibold text-[#1668C7] dark:text-[#1682FB]">
                     MingleWaveChat Assistant Voice Type
                   </div>
-                  <div className="text-[11px] text-[#667781] dark:text-[#8696A0] mt-0.5">
+                  <div className="text-[11px] text-[#657A94] dark:text-[#7C92AD] mt-0.5">
                     Choose Kashmiri, Naat/Nasheed, Urdu, Hindi, or English voices
                   </div>
                 </div>
@@ -1853,7 +2245,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       flashSaved(result.error || 'Voice preview unavailable');
                     }
                   }}
-                  className="px-3 py-1.5 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  className="px-3 py-1.5 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
                   <Volume2 className="w-3.5 h-3.5" />
                   <span>{testingVoice ? 'Stop' : 'Test Voice'}</span>
@@ -1870,8 +2262,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }}
                     className={`min-h-[44px] py-2 px-3 rounded-xl border text-xs font-semibold cursor-pointer transition-colors text-left flex items-center justify-between gap-2 ${
                       assistantVoice === voice.id
-                        ? 'border-[#00A884] bg-[#00A884]/15 text-[#008069] dark:text-[#00A884]'
-                        : 'border-black/10 dark:border-white/10 text-[#54656F] dark:text-[#AEBAC1]'
+                        ? 'border-[#1682FB] bg-[#1682FB]/15 text-[#1668C7] dark:text-[#1682FB]'
+                        : 'border-black/10 dark:border-white/10 text-[#4D627B] dark:text-[#9DB2CB]'
                     }`}
                   >
                     <span>{voice.label}</span>
@@ -1881,14 +2273,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
+            <div className="flex items-center justify-between p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B]">
               <div className="flex items-start gap-3">
-                <Volume2 className="w-5 h-5 text-[#00A884] shrink-0 mt-0.5" />
+                <Volume2 className="w-5 h-5 text-[#1682FB] shrink-0 mt-0.5" />
                 <div>
-                  <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                  <div className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                     Auto-speak Assistant answers
                   </div>
-                  <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                  <div className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                     Automatically read MingleWaveChat Assistant replies aloud
                   </div>
                 </div>
@@ -1897,7 +2289,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="button"
                 onClick={onToggleAutoSpeak}
                 className={`w-12 h-7 rounded-full transition-colors p-1 cursor-pointer shrink-0 ${
-                  autoSpeak ? 'bg-[#00A884]' : 'bg-[#8696A0]/40'
+                  autoSpeak ? 'bg-[#1682FB]' : 'bg-[#7C92AD]/40'
                 }`}
               >
                 <div
@@ -1908,12 +2300,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center justify-between p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
+            <div className="flex items-center justify-between p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B]">
               <div>
-                <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                <div className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                   Conversation & Call tones
                 </div>
-                <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                <div className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                   Play sound for outgoing/incoming messages and calls
                 </div>
               </div>
@@ -1925,7 +2317,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   })
                 }
                 className={`w-12 h-7 rounded-full transition-colors p-1 cursor-pointer shrink-0 ${
-                  account.notificationsEnabled ? 'bg-[#00A884]' : 'bg-[#8696A0]/40'
+                  account.notificationsEnabled ? 'bg-[#1682FB]' : 'bg-[#7C92AD]/40'
                 }`}
               >
                 <div
@@ -1936,15 +2328,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#00A884]/10 dark:bg-[#00A884]/15 border border-[#00A884]/30 space-y-3">
+            <div className="p-4 rounded-2xl bg-[#1682FB]/10 dark:bg-[#1682FB]/15 border border-[#1682FB]/30 space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-2.5">
-                  <Bell className="w-5 h-5 text-[#008069] dark:text-[#25D366] shrink-0 mt-0.5" />
+                  <Bell className="w-5 h-5 text-[#1668C7] dark:text-[#2AABEE] shrink-0 mt-0.5" />
                   <div>
-                    <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                    <div className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                       Background Push & Lock-Screen Ring
                     </div>
-                    <p className="text-xs text-[#54656F] dark:text-[#AEBAC1] mt-0.5">
+                    <p className="text-xs text-[#4D627B] dark:text-[#9DB2CB] mt-0.5">
                       Receive incoming call ring alerts and message notifications even when MingleWaveChat is closed or your phone screen is off.
                     </p>
                   </div>
@@ -1952,10 +2344,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
                     pushSubscribed
-                      ? 'bg-[#25D366]/20 text-[#008069] dark:text-[#25D366]'
+                      ? 'bg-[#2AABEE]/20 text-[#1668C7] dark:text-[#2AABEE]'
                       : pushPermission === 'granted'
                         ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
-                        : 'bg-black/10 dark:bg-white/10 text-[#667781] dark:text-[#8696A0]'
+                        : 'bg-black/10 dark:bg-white/10 text-[#657A94] dark:text-[#7C92AD]'
                   }`}
                 >
                   {pushSubscribed
@@ -1969,7 +2361,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               {userPushMsg && (
-                <div className="p-2.5 rounded-xl bg-white/80 dark:bg-[#111B21]/70 text-xs text-[#111B21] dark:text-[#E9EDEF]">
+                <div className="p-2.5 rounded-xl bg-white/80 dark:bg-[#0B1220]/70 text-xs text-[#0B1220] dark:text-[#EEF4FC]">
                   {userPushMsg}
                 </div>
               )}
@@ -1982,8 +2374,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onClick={pushSubscribed ? handleDisableUserPush : handleEnableUserPush}
                     className={`px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
                       pushSubscribed
-                        ? 'bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] border border-black/10 dark:border-white/15'
-                        : 'bg-[#00A884] hover:bg-[#008F72] text-white'
+                        ? 'bg-white dark:bg-[#17212B] text-[#0B1220] dark:text-[#EEF4FC] border border-black/10 dark:border-white/15'
+                        : 'bg-[#1682FB] hover:bg-[#008F72] text-white'
                     }`}
                   >
                     {pushBusy ? (
@@ -2017,7 +2409,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       setTestingRing(false);
                     }, 3500);
                   }}
-                  className="px-3.5 py-2 rounded-full bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] border border-black/10 dark:border-white/15 text-xs font-semibold cursor-pointer"
+                  className="px-3.5 py-2 rounded-full bg-white dark:bg-[#17212B] text-[#0B1220] dark:text-[#EEF4FC] border border-black/10 dark:border-white/15 text-xs font-semibold cursor-pointer"
                 >
                   {testingRing ? 'Stop Ring Test' : 'Test Ring & Vibrate'}
                 </button>
@@ -2027,13 +2419,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     type="button"
                     disabled={pushBusy}
                     onClick={handleSendUserTestPush}
-                    className="px-3.5 py-2 rounded-full bg-white dark:bg-[#202C33] text-[#008069] dark:text-[#00A884] border border-[#00A884]/30 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    className="px-3.5 py-2 rounded-full bg-white dark:bg-[#17212B] text-[#1668C7] dark:text-[#1682FB] border border-[#1682FB]/30 text-xs font-semibold cursor-pointer disabled:opacity-50"
                   >
                     Test Ring & Push
                   </button>
                 )}
               </div>
-              <p className="text-[11px] text-[#667781] dark:text-[#8696A0] leading-relaxed">
+              <p className="text-[11px] text-[#657A94] dark:text-[#7C92AD] leading-relaxed">
                 Note: Closed-app / lock-screen push & ring alerts require HTTPS, allowed Notification permission, and the backend push server running with Web Push VAPID keys.
               </p>
             </div>
@@ -2049,24 +2441,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {section === 'storage' && (
           <div className="p-4 max-w-lg mx-auto space-y-4">
-            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2">
-              <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+            <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">
+              <div className="text-xs font-semibold text-[#1668C7] dark:text-[#1682FB]">
                 Storage Usage
               </div>
-              <div className="text-2xl font-bold text-[#111B21] dark:text-[#E9EDEF] tabular-nums">
+              <div className="text-2xl font-bold text-[#0B1220] dark:text-[#EEF4FC] tabular-nums">
                 {approxKb} KB
               </div>
-              <p className="text-xs text-[#667781] dark:text-[#8696A0] tabular-nums">
+              <p className="text-xs text-[#657A94] dark:text-[#7C92AD] tabular-nums">
                 {totalMessagesCount} messages · {callsCount} calls synced
               </p>
             </div>
 
-            <div className="flex items-center justify-between p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33]">
+            <div className="flex items-center justify-between p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B]">
               <div>
-                <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                <div className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                   Media auto-download
                 </div>
-                <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                <div className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                   Automatically load shared photos in chats
                 </div>
               </div>
@@ -2078,7 +2470,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   })
                 }
                 className={`w-12 h-7 rounded-full transition-colors p-1 cursor-pointer ${
-                  account.mediaAutoDownload ? 'bg-[#00A884]' : 'bg-[#8696A0]/40'
+                  account.mediaAutoDownload ? 'bg-[#1682FB]' : 'bg-[#7C92AD]/40'
                 }`}
               >
                 <div
@@ -2089,11 +2481,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2.5">
-              <div className="text-xs font-semibold text-[#008069] dark:text-[#00A884]">
+            <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2.5">
+              <div className="text-xs font-semibold text-[#1668C7] dark:text-[#1682FB]">
                 Local Cache & Drafts
               </div>
-              <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+              <p className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                 Clear unsent message drafts stored on this device without deleting any synced chats.
               </p>
               <button
@@ -2115,9 +2507,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     flashSaved('Cache cleared');
                   }
                 }}
-                className="w-full min-h-[44px] py-2 px-4 rounded-xl bg-white dark:bg-[#2A3942] border border-black/10 dark:border-white/10 text-xs font-semibold text-[#111B21] dark:text-[#E9EDEF] flex items-center justify-center gap-2 hover:border-[#00A884] cursor-pointer"
+                className="w-full min-h-[44px] py-2 px-4 rounded-xl bg-white dark:bg-[#233245] border border-black/10 dark:border-white/10 text-xs font-semibold text-[#0B1220] dark:text-[#EEF4FC] flex items-center justify-center gap-2 hover:border-[#1682FB] cursor-pointer"
               >
-                <Trash2 className="w-4 h-4 text-[#00A884]" />
+                <Trash2 className="w-4 h-4 text-[#1682FB]" />
                 <span>Clear Unsent Message Drafts</span>
               </button>
             </div>
@@ -2126,19 +2518,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {section === 'devices' && (
           <div className="p-4 max-w-lg mx-auto space-y-4">
-            <div className="p-5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] text-center space-y-3">
-              <Laptop className="w-12 h-12 text-[#00A884] mx-auto" />
-              <div className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+            <div className="p-5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] text-center space-y-3">
+              <Laptop className="w-12 h-12 text-[#1682FB] mx-auto" />
+              <div className="text-base font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                 Use MingleWaveChat on Phone & Tablet
               </div>
-              <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+              <p className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                 Show your QR code or scan another device QR code to sign into MingleWaveChat across phones, tablets, and desktops.
               </p>
               <div className="flex gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setQrTab('qr')}
-                  className="flex-1 min-h-[44px] py-2 px-3 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 min-h-[44px] py-2 px-3 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <QrCode className="w-4 h-4" />
                   <span>QR Code</span>
@@ -2146,21 +2538,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setQrTab('scan')}
-                  className="flex-1 min-h-[44px] py-2 px-3 rounded-full bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer border border-black/10 dark:border-white/10"
+                  className="flex-1 min-h-[44px] py-2 px-3 rounded-full bg-white dark:bg-[#233245] text-[#0B1220] dark:text-[#EEF4FC] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer border border-black/10 dark:border-white/10"
                 >
-                  <ScanLine className="w-4 h-4 text-[#00A884]" />
+                  <ScanLine className="w-4 h-4 text-[#1682FB]" />
                   <span>Scan QR Code</span>
                 </button>
               </div>
             </div>
             <div className="p-4 rounded-2xl border border-black/10 dark:border-white/10 flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <Laptop className="w-5 h-5 text-[#00A884]" />
+                <Laptop className="w-5 h-5 text-[#1682FB]" />
                 <div>
-                  <div className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                  <div className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                     Current Device Session
                   </div>
-                  <div className="text-xs text-[#00A884]">Active now</div>
+                  <div className="text-xs text-[#1682FB]">Active now</div>
                 </div>
               </div>
             </div>
@@ -2171,8 +2563,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="p-4 max-w-lg mx-auto space-y-2.5">
             {starredMessages.length === 0 ? (
               <div className="py-16 text-center space-y-2">
-                <Star className="w-10 h-10 text-[#8696A0] mx-auto" />
-                <p className="text-sm text-[#667781] dark:text-[#8696A0]">
+                <Star className="w-10 h-10 text-[#7C92AD] mx-auto" />
+                <p className="text-sm text-[#657A94] dark:text-[#7C92AD]">
                   Tap any message and choose Star to save important answers here.
                 </p>
               </div>
@@ -2185,17 +2577,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onClose();
                     onOpenChat(message.chatId);
                   }}
-                  className="w-full p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-[#E8ECEF] dark:hover:bg-[#2A3942] text-left space-y-1 cursor-pointer"
+                  className="w-full p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] hover:bg-[#E8ECEF] dark:hover:bg-[#233245] text-left space-y-1 cursor-pointer"
                 >
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-[#008069] dark:text-[#00A884]">
+                    <span className="font-semibold text-[#1668C7] dark:text-[#1682FB]">
                       {message.senderName} · {chatTitle}
                     </span>
-                    <span className="text-[#667781] dark:text-[#8696A0] tabular-nums">
+                    <span className="text-[#657A94] dark:text-[#7C92AD] tabular-nums">
                       {formatBubbleTime(message.createdAtMs)}
                     </span>
                   </div>
-                  <p className="text-sm text-[#111B21] dark:text-[#E9EDEF] line-clamp-2">
+                  <p className="text-sm text-[#0B1220] dark:text-[#EEF4FC] line-clamp-2">
                     {message.text}
                   </p>
                 </button>
@@ -2207,15 +2599,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {section === 'report_bug' && (
           <div className="p-4 max-w-lg mx-auto space-y-5">
             {isAdmin && (
-              <div className="p-4 rounded-2xl bg-[#00A884]/10 dark:bg-[#00A884]/15 border border-[#00A884]/30 space-y-3">
+              <div className="p-4 rounded-2xl bg-[#1682FB]/10 dark:bg-[#1682FB]/15 border border-[#1682FB]/30 space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-2.5">
-                    <Shield className="w-5 h-5 text-[#008069] dark:text-[#25D366] shrink-0 mt-0.5" />
+                    <Shield className="w-5 h-5 text-[#1668C7] dark:text-[#2AABEE] shrink-0 mt-0.5" />
                     <div>
-                      <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                      <div className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                         Admin Support · {account.email}
                       </div>
-                      <p className="text-xs text-[#54656F] dark:text-[#AEBAC1] mt-0.5">
+                      <p className="text-xs text-[#4D627B] dark:text-[#9DB2CB] mt-0.5">
                         Receive instant background push notifications whenever a user submits a bug report — even when MingleWaveChat is closed.
                       </p>
                     </div>
@@ -2223,10 +2615,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
                       pushSubscribed
-                        ? 'bg-[#25D366]/20 text-[#008069] dark:text-[#25D366]'
+                        ? 'bg-[#2AABEE]/20 text-[#1668C7] dark:text-[#2AABEE]'
                         : pushPermission === 'granted'
                           ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
-                          : 'bg-black/10 dark:bg-white/10 text-[#667781] dark:text-[#8696A0]'
+                          : 'bg-black/10 dark:bg-white/10 text-[#657A94] dark:text-[#7C92AD]'
                     }`}
                   >
                     {pushSubscribed
@@ -2240,7 +2632,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
 
                 {pushStatusMsg && (
-                  <div className="p-2.5 rounded-xl bg-white/80 dark:bg-[#111B21]/70 text-xs text-[#111B21] dark:text-[#E9EDEF]">
+                  <div className="p-2.5 rounded-xl bg-white/80 dark:bg-[#0B1220]/70 text-xs text-[#0B1220] dark:text-[#EEF4FC]">
                     {pushStatusMsg}
                   </div>
                 )}
@@ -2255,8 +2647,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       }
                       className={`px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
                         pushSubscribed
-                          ? 'bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] border border-black/10 dark:border-white/15'
-                          : 'bg-[#00A884] hover:bg-[#008F72] text-white'
+                          ? 'bg-white dark:bg-[#17212B] text-[#0B1220] dark:text-[#EEF4FC] border border-black/10 dark:border-white/15'
+                          : 'bg-[#1682FB] hover:bg-[#008F72] text-white'
                       }`}
                     >
                       {pushBusy ? (
@@ -2277,7 +2669,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       type="button"
                       disabled={pushBusy}
                       onClick={handleSendTestPush}
-                      className="px-3.5 py-2 rounded-full bg-white dark:bg-[#202C33] text-[#008069] dark:text-[#00A884] border border-[#00A884]/30 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      className="px-3.5 py-2 rounded-full bg-white dark:bg-[#17212B] text-[#1668C7] dark:text-[#1682FB] border border-[#1682FB]/30 text-xs font-semibold cursor-pointer disabled:opacity-50"
                     >
                       Send Test Notification
                     </button>
@@ -2288,17 +2680,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <form
               onSubmit={handleBugSubmit}
-              className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-4"
+              className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-4"
             >
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#00A884] flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-full bg-[#1682FB]/15 text-[#1668C7] dark:text-[#1682FB] flex items-center justify-center shrink-0">
                   <Bug className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                  <h2 className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                     Report a Bug
                   </h2>
-                  <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                  <p className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                     Facing an issue? Describe it below and attach an optional screenshot.
                   </p>
                 </div>
@@ -2311,13 +2703,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               )}
 
               <div>
-                <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
+                <label className="block text-xs font-medium text-[#1668C7] dark:text-[#1682FB] mb-1">
                   Category
                 </label>
                 <select
                   value={bugCategory}
                   onChange={(e) => setBugCategory(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-white dark:bg-[#233245] text-sm text-[#0B1220] dark:text-[#EEF4FC] border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
                 >
                   {BUG_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
@@ -2328,7 +2720,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
+                <label className="block text-xs font-medium text-[#1668C7] dark:text-[#1682FB] mb-1">
                   Issue Title
                 </label>
                 <input
@@ -2338,12 +2730,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={bugTitle}
                   onChange={(e) => setBugTitle(e.target.value)}
                   placeholder="Short summary of the bug"
-                  className="w-full px-3 py-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                  className="w-full px-3 py-2.5 rounded-xl bg-white dark:bg-[#233245] text-sm text-[#0B1220] dark:text-[#EEF4FC] border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
+                <label className="block text-xs font-medium text-[#1668C7] dark:text-[#1682FB] mb-1">
                   Description & Steps
                 </label>
                 <textarea
@@ -2353,7 +2745,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={bugDesc}
                   onChange={(e) => setBugDesc(e.target.value)}
                   placeholder="Explain what happened and what you expected..."
-                  className="w-full px-3 py-2.5 rounded-xl bg-white dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-[#00A884] resize-none"
+                  className="w-full px-3 py-2.5 rounded-xl bg-white dark:bg-[#233245] text-sm text-[#0B1220] dark:text-[#EEF4FC] border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-[#1682FB] resize-none"
                 />
               </div>
 
@@ -2385,9 +2777,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => bugImageInputRef.current?.click()}
-                    className="w-full py-2.5 px-3 rounded-xl border border-dashed border-black/20 dark:border-white/20 text-xs font-medium text-[#54656F] dark:text-[#AEBAC1] hover:border-[#00A884] flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full py-2.5 px-3 rounded-xl border border-dashed border-black/20 dark:border-white/20 text-xs font-medium text-[#4D627B] dark:text-[#9DB2CB] hover:border-[#1682FB] flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <ImagePlus className="w-4 h-4 text-[#00A884]" />
+                    <ImagePlus className="w-4 h-4 text-[#1682FB]" />
                     <span>Attach optional screenshot</span>
                   </button>
                 )}
@@ -2396,7 +2788,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="submit"
                 disabled={bugSubmitting || !bugTitle.trim() || !bugDesc.trim()}
-                className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
               >
                 {bugSubmitting ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -2409,13 +2801,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2 px-1">
-                <div className="text-xs font-semibold uppercase tracking-wide text-[#008069] dark:text-[#00A884]">
+                <div className="text-xs font-semibold uppercase tracking-wide text-[#1668C7] dark:text-[#1682FB]">
                   {isAdmin
                     ? `All User Bug Reports (${bugReports.length})`
                     : `Your Submitted Reports (${bugReports.length})`}
                 </div>
                 {isAdmin && (
-                  <div className="flex items-center gap-1 bg-[#F0F2F5] dark:bg-[#202C33] p-0.5 rounded-full">
+                  <div className="flex items-center gap-1 bg-[#EFF3F8] dark:bg-[#17212B] p-0.5 rounded-full">
                     {(['open', 'resolved', 'all'] as const).map((tab) => (
                       <button
                         key={tab}
@@ -2423,8 +2815,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         onClick={() => setBugFilter(tab)}
                         className={`px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase cursor-pointer ${
                           bugFilter === tab
-                            ? 'bg-[#00A884] text-white'
-                            : 'text-[#667781] dark:text-[#8696A0]'
+                            ? 'bg-[#1682FB] text-white'
+                            : 'text-[#657A94] dark:text-[#7C92AD]'
                         }`}
                       >
                         {tab}
@@ -2441,7 +2833,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                 if (visibleReports.length === 0) {
                   return (
-                    <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] text-xs text-[#667781] dark:text-[#8696A0] text-center">
+                    <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] text-xs text-[#657A94] dark:text-[#7C92AD] text-center">
                       {isAdmin
                         ? `No ${bugFilter === 'all' ? '' : `${bugFilter} `}bug reports right now.`
                         : 'No bug reports submitted yet.'}
@@ -2452,10 +2844,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 return visibleReports.map((rep) => (
                   <div
                     key={rep.reportId}
-                    className="p-3.5 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-2 border border-black/5 dark:border-white/5"
+                    className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2 border border-black/5 dark:border-white/5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                      <span className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC] truncate">
                         {rep.title}
                       </span>
                       <span
@@ -2469,18 +2861,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between text-[11px] text-[#667781] dark:text-[#8696A0]">
+                    <div className="flex items-center justify-between text-[11px] text-[#657A94] dark:text-[#7C92AD]">
                       <span>{rep.category}</span>
                       <span className="tabular-nums">{formatShortTime(rep.createdAtMs)}</span>
                     </div>
 
                     {isAdmin && (
-                      <div className="text-[11px] text-[#008069] dark:text-[#00A884] font-medium truncate">
+                      <div className="text-[11px] text-[#1668C7] dark:text-[#1682FB] font-medium truncate">
                         From: {rep.reporterName} ({rep.reporterEmail})
                       </div>
                     )}
 
-                    <p className="text-xs text-[#54656F] dark:text-[#AEBAC1] whitespace-pre-wrap">
+                    <p className="text-xs text-[#4D627B] dark:text-[#9DB2CB] whitespace-pre-wrap">
                       {rep.description}
                     </p>
 
@@ -2494,7 +2886,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                     {isAdmin && onUpdateBugStatus && (
                       <div className="pt-1 flex items-center justify-between gap-2 border-t border-black/5 dark:border-white/10">
-                        <span className="text-[10px] text-[#667781] dark:text-[#8696A0] truncate max-w-[180px]">
+                        <span className="text-[10px] text-[#657A94] dark:text-[#7C92AD] truncate max-w-[180px]">
                           {rep.deviceInfo || 'Web Browser'}
                         </span>
                         <button
@@ -2511,7 +2903,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               setUpdatingReportId(null);
                             }
                           }}
-                          className="px-3 py-1 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+                          className="px-3 py-1 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50 shrink-0"
                         >
                           {updatingReportId === rep.reportId
                             ? 'Updating...'
@@ -2530,18 +2922,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {section === 'help' && (
           <div className="p-4 max-w-lg mx-auto space-y-3">
-            <div className="p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] space-y-1.5">
-              <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+            <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-1.5">
+              <div className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                 MingleWaveChat Assistant
               </div>
-              <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+              <p className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                 Ask any question by text, photo, voice note, or live voice/video call. MingleWaveChat answers every question and speaks responses aloud.
               </p>
             </div>
             <button
               type="button"
               onClick={onOpenNexxoraSite}
-              className="w-full p-4 rounded-2xl bg-[#F0F2F5] dark:bg-[#202C33] hover:bg-[#E8ECEF] dark:hover:bg-[#2A3942] flex items-center justify-between text-left cursor-pointer"
+              className="w-full p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] hover:bg-[#E8ECEF] dark:hover:bg-[#233245] flex items-center justify-between text-left cursor-pointer"
             >
               <div className="flex items-center gap-3">
                 <img
@@ -2551,15 +2943,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="w-8 h-8 rounded-full object-cover border border-black/10 dark:border-white/15 shrink-0"
                 />
                 <div>
-                  <div className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                  <div className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                     NexxoraMSD Website
                   </div>
-                  <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                  <div className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                     Open NexxoraMSD showcase & inquiry page
                   </div>
                 </div>
               </div>
-              <ExternalLink className="w-4 h-4 text-[#00A884]" />
+              <ExternalLink className="w-4 h-4 text-[#1682FB]" />
             </button>
           </div>
         )}

@@ -47,7 +47,7 @@ export interface WallpaperOption {
 }
 
 export const WALLPAPERS: WallpaperOption[] = [
-  { id: 'default', label: 'Default Doodle', lightBg: '#EFEAE2', darkBg: '#0B141A', isPattern: true },
+  { id: 'default', label: 'Default Doodle', lightBg: '#D9E6F2', darkBg: '#0E1621', isPattern: true },
   { id: 'emerald', label: 'Sage Mist', lightBg: '#DCEEE5', darkBg: '#0C201B' },
   { id: 'slate', label: 'Cool Slate', lightBg: '#E4EAF0', darkBg: '#121B22' },
   { id: 'sand', label: 'Warm Sand', lightBg: '#F4EDE2', darkBg: '#1F1B16' },
@@ -74,7 +74,7 @@ export const QUICK_EMOJIS = [
 ];
 
 export const STATUS_BG_COLORS = [
-  '#008069',
+  '#1668C7',
   '#1E3A5F',
   '#6D28D9',
   '#B45309',
@@ -424,7 +424,7 @@ export async function seedInitialWorkspace(
     visibleToIds: [uid],
     type: 'text',
     text: 'Ask MingleWaveChat Assistant anything — text, photos, voice notes, or live voice calls!',
-    bgColor: '#008069',
+    bgColor: '#1668C7',
     mediaUrl: '',
     viewerIds: [],
     createdAtMs: now,

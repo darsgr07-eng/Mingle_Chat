@@ -54,10 +54,10 @@ export const AppLockModal: React.FC<AppLockModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] bg-[#0B141A] text-white flex flex-col items-center justify-center p-6">
+    <div className="fixed inset-0 z-[100] bg-[#0E1621] text-white flex flex-col items-center justify-center p-6">
       <div className="w-full max-w-xs text-center space-y-6">
-        <div className="w-16 h-16 rounded-full bg-[#00A884]/20 border border-[#00A884]/40 flex items-center justify-center mx-auto">
-          <Lock className="w-8 h-8 text-[#25D366]" />
+        <div className="w-16 h-16 rounded-full bg-[#1682FB]/20 border border-[#1682FB]/40 flex items-center justify-center mx-auto">
+          <Lock className="w-8 h-8 text-[#2AABEE]" />
         </div>
         <div className="space-y-1">
           <h2 className="text-xl font-bold">MingleWaveChat Locked</h2>
@@ -71,7 +71,7 @@ export const AppLockModal: React.FC<AppLockModalProps> = ({
             <span
               key={i}
               className={`w-3.5 h-3.5 rounded-full transition-colors ${
-                i < pin.length ? 'bg-[#25D366]' : 'bg-white/25'
+                i < pin.length ? 'bg-[#2AABEE]' : 'bg-white/25'
               }`}
             />
           ))}
@@ -96,7 +96,7 @@ export const AppLockModal: React.FC<AppLockModalProps> = ({
             <button
               type="button"
               onClick={handleBiometricUnlock}
-              className="h-14 rounded-2xl bg-[#00A884]/20 hover:bg-[#00A884]/35 text-[#25D366] flex items-center justify-center cursor-pointer"
+              className="h-14 rounded-2xl bg-[#1682FB]/20 hover:bg-[#1682FB]/35 text-[#2AABEE] flex items-center justify-center cursor-pointer"
               aria-label="Unlock with Fingerprint or Face"
             >
               <Fingerprint className="w-6 h-6" />

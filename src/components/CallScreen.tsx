@@ -1247,11 +1247,11 @@ export const CallScreen: React.FC<CallScreenProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#0B141A] text-white flex flex-col justify-between overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-[#0E1621] text-white flex flex-col justify-between overflow-hidden">
       <div
         className="absolute inset-0 opacity-30 pointer-events-none"
         style={{
-          background: 'radial-gradient(circle at 50% 25%, #008069 0%, #0B141A 70%)',
+          background: 'radial-gradient(circle at 50% 25%, #1668C7 0%, #0E1621 70%)',
         }}
       />
 
@@ -1267,7 +1267,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
             onClick={() => setShowEncryptionInfo((v) => !v)}
             className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-0.5 rounded-full bg-white/10 hover:bg-white/15 text-white/85 cursor-pointer"
           >
-            <Lock className="w-3 h-3 text-[#25D366]" />
+            <Lock className="w-3 h-3 text-[#2AABEE]" />
             <span>
               {isAssistantCall
                 ? 'AI Voice & Video Assistant'
@@ -1290,7 +1290,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
               onClick={handleToggleNoiseCancellation}
               className={`inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-full font-medium cursor-pointer transition-colors ${
                 noiseCancel
-                  ? 'bg-[#25D366]/20 text-[#25D366] border border-[#25D366]/30'
+                  ? 'bg-[#2AABEE]/20 text-[#2AABEE] border border-[#2AABEE]/30'
                   : 'bg-white/10 text-white/65 border border-white/10'
               }`}
               title="Toggle Voice / Noise Cancellation"
@@ -1309,8 +1309,8 @@ export const CallScreen: React.FC<CallScreenProps> = ({
         </div>
 
         {showEncryptionInfo && (
-          <div className="max-w-xs mx-auto mt-1 p-2.5 rounded-xl bg-[#202C33]/95 border border-white/15 text-[11px] text-white/85 flex items-center gap-2 text-left">
-            <ShieldCheck className="w-4 h-4 text-[#25D366] shrink-0" />
+          <div className="max-w-xs mx-auto mt-1 p-2.5 rounded-xl bg-[#17212B]/95 border border-white/15 text-[11px] text-white/85 flex items-center gap-2 text-left">
+            <ShieldCheck className="w-4 h-4 text-[#2AABEE] shrink-0" />
             <span>Audio & video streams are secured peer-to-peer with WebRTC DTLS-SRTP encryption.</span>
           </div>
         )}
@@ -1357,7 +1357,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
         {isAssistantCall && (
           <div className="pt-1 flex justify-center items-center gap-2 flex-wrap">
             <label className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-xs text-white/90">
-              <Volume2 className="w-3.5 h-3.5 text-[#25D366]" />
+              <Volume2 className="w-3.5 h-3.5 text-[#2AABEE]" />
               <select
                 aria-label="Call assistant voice type"
                 value={assistantVoice}
@@ -1365,7 +1365,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
                 className="bg-transparent text-xs font-medium text-white focus:outline-none cursor-pointer"
               >
                 {ASSISTANT_VOICES.map((voice) => (
-                  <option key={voice.id} value={voice.id} className="bg-[#202C33] text-white">
+                  <option key={voice.id} value={voice.id} className="bg-[#17212B] text-white">
                     {voice.label}
                   </option>
                 ))}
@@ -1375,7 +1375,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
               type="button"
               onClick={() => setAutoHandsFree((v) => !v)}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
-                autoHandsFree ? 'bg-[#00A884] text-white' : 'bg-white/10 text-white/75'
+                autoHandsFree ? 'bg-[#1682FB] text-white' : 'bg-white/10 text-white/75'
               }`}
             >
               <Sparkles className="w-3 h-3" />
@@ -1396,7 +1396,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
 
         {(call.callType === 'video' || cameraOn || hasRemoteVideo || screenSharing) &&
         call.status === 'connected' ? (
-          <div className="relative w-full max-w-xl h-[260px] sm:h-[360px] rounded-3xl overflow-hidden bg-[#182229] border border-white/10 flex flex-col items-center justify-center">
+          <div className="relative w-full max-w-xl h-[260px] sm:h-[360px] rounded-3xl overflow-hidden bg-[#111B2E] border border-white/10 flex flex-col items-center justify-center">
             {isAssistantCall ? (
               (cameraOn && cameraAvailable) || screenSharing ? (
                 <video
@@ -1452,14 +1452,14 @@ export const CallScreen: React.FC<CallScreenProps> = ({
                   </div>
                 )}
                 {peerScreenSharing && (
-                  <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-[#00A884] text-[10px] font-bold tracking-wide">
+                  <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-[#1682FB] text-[10px] font-bold tracking-wide">
                     {peerName} is sharing screen
                   </span>
                 )}
               </>
             )}
 
-            <div className="absolute bottom-3 right-3 z-20 w-24 h-32 rounded-2xl overflow-hidden bg-[#202C33] border border-white/20 shadow-xl flex items-center justify-center">
+            <div className="absolute bottom-3 right-3 z-20 w-24 h-32 rounded-2xl overflow-hidden bg-[#17212B] border border-white/20 shadow-xl flex items-center justify-center">
               {(cameraOn && cameraAvailable) || screenSharing ? (
                 <video
                   ref={(el) => {
@@ -1487,7 +1487,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
                 </div>
               )}
               {screenSharing && (
-                <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-[#00A884] text-[9px] font-bold">
+                <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-[#1682FB] text-[9px] font-bold">
                   SCREEN
                 </span>
               )}
@@ -1507,9 +1507,9 @@ export const CallScreen: React.FC<CallScreenProps> = ({
 
         {/* Saved Call Recording Card with Transcription & AI Summary */}
         {savedRecNotice && (
-          <div className="w-full max-w-md p-3 rounded-2xl bg-[#202C33]/95 border border-white/15 space-y-2 text-left">
+          <div className="w-full max-w-md p-3 rounded-2xl bg-[#17212B]/95 border border-white/15 space-y-2 text-left">
             <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-[#25D366]">
+              <div className="text-xs font-semibold text-[#2AABEE]">
                 Recording Saved ({formatDuration(savedRecNotice.item.durationSec)})
               </div>
               <button
@@ -1533,7 +1533,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
                 type="button"
                 disabled={transcribingRec}
                 onClick={handleTranscribeRecording}
-                className="px-2.5 py-1.5 rounded-lg bg-[#00A884] hover:bg-[#008F72] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                className="px-2.5 py-1.5 rounded-lg bg-[#1682FB] hover:bg-[#008F72] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
               >
                 {transcribingRec ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
                 <span>Transcribe</span>
@@ -1550,7 +1550,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
             </div>
             {savedRecNotice.item.transcript && (
               <div className="p-2 rounded-lg bg-black/25 text-[11px] text-white/90 max-h-20 overflow-y-auto">
-                <strong className="text-[#25D366]">Transcript:</strong> {savedRecNotice.item.transcript}
+                <strong className="text-[#2AABEE]">Transcript:</strong> {savedRecNotice.item.transcript}
               </div>
             )}
             {savedRecNotice.item.summary && (
@@ -1563,7 +1563,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
 
         {/* Effects Picker Drawer */}
         {showEffectsBar && call.status === 'connected' && (
-          <div className="w-full max-w-md p-2.5 rounded-2xl bg-[#202C33]/95 border border-white/15 flex items-center gap-1.5 overflow-x-auto">
+          <div className="w-full max-w-md p-2.5 rounded-2xl bg-[#17212B]/95 border border-white/15 flex items-center gap-1.5 overflow-x-auto">
             {VIDEO_EFFECTS.map((ef) => (
               <button
                 key={ef.id}
@@ -1571,7 +1571,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
                 onClick={() => setVideoEffect(ef.id)}
                 className={`px-3 py-1.5 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer ${
                   videoEffect === ef.id
-                    ? 'bg-[#00A884] text-white'
+                    ? 'bg-[#1682FB] text-white'
                     : 'bg-white/10 text-white/80 hover:bg-white/20'
                 }`}
               >
@@ -1591,7 +1591,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
 
         {/* Quick Reactions Bar */}
         {showReactionsBar && call.status === 'connected' && (
-          <div className="p-2 rounded-full bg-[#202C33]/95 border border-white/15 flex items-center gap-1.5">
+          <div className="p-2 rounded-full bg-[#17212B]/95 border border-white/15 flex items-center gap-1.5">
             {CALL_REACTIONS.map((em) => (
               <button
                 key={em}
@@ -1607,9 +1607,9 @@ export const CallScreen: React.FC<CallScreenProps> = ({
 
         {isAssistantCall && call.status === 'connected' && (
           <div className="w-full max-w-md space-y-2.5">
-            <div className="p-3.5 rounded-2xl bg-[#202C33]/90 border border-white/10 space-y-1.5 text-left">
+            <div className="p-3.5 rounded-2xl bg-[#17212B]/90 border border-white/10 space-y-1.5 text-left">
               {liveQuestion && (
-                <p dir="auto" className="text-xs text-[#25D366] font-medium">
+                <p dir="auto" className="text-xs text-[#2AABEE] font-medium">
                   You asked: “{liveQuestion}”
                 </p>
               )}
@@ -1625,7 +1625,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
               className={`w-full py-2.5 px-4 rounded-full font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer ${
                 listening
                   ? 'bg-red-500 hover:bg-red-600 text-white'
-                  : 'bg-[#00A884] hover:bg-[#008F72] text-white disabled:opacity-50'
+                  : 'bg-[#1682FB] hover:bg-[#008F72] text-white disabled:opacity-50'
               }`}
             >
               {thinking ? (
@@ -1661,12 +1661,12 @@ export const CallScreen: React.FC<CallScreenProps> = ({
                 value={typedQuestion}
                 onChange={(e) => setTypedQuestion(e.target.value)}
                 placeholder="Or type to talk with AI..."
-                className="flex-1 px-4 py-2 rounded-full bg-white/10 text-xs sm:text-sm text-white placeholder:text-white/50 focus:outline-none focus:ring-1 focus:ring-[#00A884]"
+                className="flex-1 px-4 py-2 rounded-full bg-white/10 text-xs sm:text-sm text-white placeholder:text-white/50 focus:outline-none focus:ring-1 focus:ring-[#1682FB]"
               />
               <button
                 type="submit"
                 disabled={!typedQuestion.trim() || thinking}
-                className="w-9 h-9 rounded-full bg-[#00A884] disabled:opacity-40 flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 rounded-full bg-[#1682FB] disabled:opacity-40 flex items-center justify-center cursor-pointer"
                 aria-label="Ask typed question"
               >
                 <Send className="w-4 h-4" />
@@ -1699,7 +1699,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
               <button
                 type="button"
                 onClick={onAccept}
-                className="w-16 h-16 rounded-full bg-[#25D366] hover:bg-[#1DAA61] active:scale-95 flex items-center justify-center shadow-lg transition-transform cursor-pointer"
+                className="w-16 h-16 rounded-full bg-[#2AABEE] hover:bg-[#1DAA61] active:scale-95 flex items-center justify-center shadow-lg transition-transform cursor-pointer"
                 aria-label="Accept call"
               >
                 <Phone className="w-7 h-7" />
@@ -1711,12 +1711,12 @@ export const CallScreen: React.FC<CallScreenProps> = ({
           <div className="max-w-md mx-auto space-y-2">
             {/* Extra Pro Call Toolbar: Noise Cancel, Screen Share, Effects, Hand Raise, Reactions, Record */}
             {call.status === 'connected' && (
-              <div className="grid grid-cols-6 gap-1.5 bg-[#182229]/90 backdrop-blur-md rounded-2xl p-2 border border-white/10">
+              <div className="grid grid-cols-6 gap-1.5 bg-[#111B2E]/90 backdrop-blur-md rounded-2xl p-2 border border-white/10">
                 <button
                   type="button"
                   onClick={handleToggleNoiseCancellation}
                   className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-[10px] font-medium cursor-pointer ${
-                    noiseCancel ? 'bg-[#00A884]/25 text-[#25D366]' : 'text-white/70 hover:bg-white/10'
+                    noiseCancel ? 'bg-[#1682FB]/25 text-[#2AABEE]' : 'text-white/70 hover:bg-white/10'
                   }`}
                   title="Voice / Noise Cancellation"
                 >
@@ -1727,7 +1727,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
                   type="button"
                   onClick={handleToggleScreenShare}
                   className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-[10px] font-medium cursor-pointer ${
-                    screenSharing ? 'bg-[#00A884] text-white' : 'text-white/70 hover:bg-white/10'
+                    screenSharing ? 'bg-[#1682FB] text-white' : 'text-white/70 hover:bg-white/10'
                   }`}
                   title="Share Screen"
                 >
@@ -1742,7 +1742,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
                   }}
                   className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-[10px] font-medium cursor-pointer ${
                     showEffectsBar || videoEffect !== 'none'
-                      ? 'bg-[#00A884]/25 text-[#25D366]'
+                      ? 'bg-[#1682FB]/25 text-[#2AABEE]'
                       : 'text-white/70 hover:bg-white/10'
                   }`}
                   title="Video Effects & Filters"
@@ -1754,7 +1754,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
                   type="button"
                   onClick={handleToggleHandRaise}
                   className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-[10px] font-medium cursor-pointer ${
-                    handRaised ? 'bg-amber-400 text-[#111B21]' : 'text-white/70 hover:bg-white/10'
+                    handRaised ? 'bg-amber-400 text-[#0B1220]' : 'text-white/70 hover:bg-white/10'
                   }`}
                   title="Raise Hand"
                 >
@@ -1768,7 +1768,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
                     setShowReactionsBar((v) => !v);
                   }}
                   className={`py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-[10px] font-medium cursor-pointer ${
-                    showReactionsBar ? 'bg-[#00A884]/25 text-[#25D366]' : 'text-white/70 hover:bg-white/10'
+                    showReactionsBar ? 'bg-[#1682FB]/25 text-[#2AABEE]' : 'text-white/70 hover:bg-white/10'
                   }`}
                   title="Reactions"
                 >
@@ -1790,7 +1790,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
             )}
 
             {/* Main Call Action Bar */}
-            <div className="bg-[#202C33]/95 backdrop-blur-md rounded-3xl px-5 py-3 flex items-center justify-between border border-white/10 shadow-xl">
+            <div className="bg-[#17212B]/95 backdrop-blur-md rounded-3xl px-5 py-3 flex items-center justify-between border border-white/10 shadow-xl">
               <button
                 type="button"
                 onClick={() => {
@@ -1798,7 +1798,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
                   setSpeaker((v) => !v);
                 }}
                 className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
-                  speaker ? 'bg-white text-[#111B21]' : 'bg-white/10 text-white hover:bg-white/20'
+                  speaker ? 'bg-white text-[#0B1220]' : 'bg-white/10 text-white hover:bg-white/20'
                 }`}
                 aria-label="Toggle speaker"
               >
@@ -1809,7 +1809,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
                 type="button"
                 onClick={() => void handleToggleCamera()}
                 className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
-                  cameraOn ? 'bg-white text-[#111B21]' : 'bg-white/10 text-white hover:bg-white/20'
+                  cameraOn ? 'bg-white text-[#0B1220]' : 'bg-white/10 text-white hover:bg-white/20'
                 }`}
                 aria-label="Toggle video"
               >
@@ -1820,7 +1820,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
                 type="button"
                 onClick={() => setMuted((v) => !v)}
                 className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
-                  muted ? 'bg-white text-[#111B21]' : 'bg-white/10 text-white hover:bg-white/20'
+                  muted ? 'bg-white text-[#0B1220]' : 'bg-white/10 text-white hover:bg-white/20'
                 }`}
                 aria-label="Toggle mute"
               >

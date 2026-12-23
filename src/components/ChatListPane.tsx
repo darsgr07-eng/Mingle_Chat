@@ -56,7 +56,11 @@ interface ChatListPaneProps {
   onOpenAiToolkit?: () => void;
   onOpenGlobalDiscovery?: () => void;
   onOpenSuperSuite?: () => void;
+  onOpenPowerHub?: () => void;
+  isAdmin?: boolean;
+  onOpenAdminPanel?: () => void;
   isPremium?: boolean;
+  showGoldenCrown?: boolean;
   onQuickCameraStatus: () => void;
   onTogglePin: (chat: ChatThread) => void;
   onToggleArchive: (chat: ChatThread) => void;
@@ -88,7 +92,11 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
   onOpenAiToolkit,
   onOpenGlobalDiscovery,
   onOpenSuperSuite,
+  onOpenPowerHub,
+  isAdmin = false,
+  onOpenAdminPanel,
   isPremium = false,
+  showGoldenCrown = true,
   onQuickCameraStatus,
   onTogglePin,
   onToggleArchive,
@@ -420,9 +428,9 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-[#111B21] relative select-none overflow-x-hidden">
+    <div className="flex flex-col h-full bg-white dark:bg-[#0B1220] relative select-none overflow-x-hidden">
       {/* Top App Bar (switches cleanly to Selection Header on Long-Press) */}
-      <header className="min-h-[56px] pt-safe px-3.5 flex items-center justify-between bg-[#008069] md:bg-white dark:bg-[#202C33] md:dark:bg-[#111B21] text-white md:text-[#111B21] md:dark:text-[#E9EDEF] border-b border-black/5 dark:border-white/10 shrink-0 gap-2">
+      <header className="min-h-[56px] pt-safe px-3.5 flex items-center justify-between bg-[#1668C7] md:bg-white dark:bg-[#17212B] md:dark:bg-[#0B1220] text-white md:text-[#0B1220] md:dark:text-[#EEF4FC] border-b border-black/5 dark:border-white/10 shrink-0 gap-2">
         {hasSelection ? (
           <div className="w-full flex items-center justify-between gap-2 py-1.5">
             <div className="flex items-center gap-2 min-w-0">
@@ -449,7 +457,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
               <button
                 type="button"
                 onClick={handleToggleSelectAllVisible}
-                className="min-h-[36px] px-3 py-1.5 rounded-full bg-black/15 md:bg-[#F0F2F5] md:dark:bg-[#2A3942] text-xs font-semibold cursor-pointer"
+                className="min-h-[36px] px-3 py-1.5 rounded-full bg-black/15 md:bg-[#EFF3F8] md:dark:bg-[#233245] text-xs font-semibold cursor-pointer"
               >
                 {visibleChats.length > 0 &&
                 visibleChats.every((c) => selectedChatIds.includes(c.chatId))
@@ -469,7 +477,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
               <ArrowLeft className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-1.5">
-              <Lock className="w-4 h-4 text-white md:text-[#00A884]" />
+              <Lock className="w-4 h-4 text-white md:text-[#1682FB]" />
               <h1 className="text-lg font-semibold">Locked chats</h1>
             </div>
           </div>
@@ -487,12 +495,20 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
           </div>
         ) : (
           <div className="flex items-center gap-2 min-w-0">
-            <span className="w-7 h-7 rounded-xl bg-gradient-to-tr from-[#008069] via-[#00A884] to-[#25D366] text-white hidden md:flex items-center justify-center shadow-sm shrink-0">
+            <span className="w-7 h-7 rounded-xl bg-gradient-to-tr from-[#1668C7] via-[#1682FB] to-[#2AABEE] text-white hidden md:flex items-center justify-center shadow-sm shrink-0">
               <Sparkles className="w-3.5 h-3.5" />
             </span>
-            <h1 className="text-xl font-bold tracking-tight text-white md:text-[#0B141A] md:dark:text-[#F2F5F7] truncate">
+            <h1 className="text-[17px] lg:text-[18px] font-bold tracking-tight text-white md:text-[#0E1621] md:dark:text-[#F2F5F7] whitespace-nowrap">
               MingleWaveChat
             </h1>
+            {isPremium && showGoldenCrown && (
+              <span
+                className="inline-flex items-center justify-center shrink-0"
+                title="Premium Member — Golden Crown"
+              >
+                <Crown className="w-4 h-4 text-amber-300 md:text-amber-500 fill-amber-400" />
+              </span>
+            )}
           </div>
         )}
 
@@ -502,46 +518,46 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
               <button
                 type="button"
                 onClick={onOpenPremium}
-                className={`min-w-[40px] min-h-[40px] px-2 flex items-center justify-center gap-1 rounded-full transition-colors cursor-pointer ${
+                className={`relative w-9 h-9 md:w-9 md:h-9 flex items-center justify-center rounded-full transition-colors cursor-pointer ${
                   isPremium
-                    ? 'bg-amber-400/25 text-amber-200 md:text-amber-600 md:dark:text-amber-300'
+                    ? 'bg-amber-400/20 text-amber-200 md:text-amber-600 md:dark:text-amber-300 ring-1 ring-amber-400/40'
                     : 'hover:bg-black/10 dark:hover:bg-white/10 text-amber-300 md:text-amber-500'
                 }`}
-                title="MingleWaveChat Premium"
+                title={isPremium ? 'MingleWaveChat Premium (Active)' : 'Upgrade to MingleWaveChat Premium'}
                 aria-label="Open MingleWaveChat Premium"
               >
-                <Crown className="w-5 h-5" />
-                <span className="hidden sm:inline text-[11px] font-bold">
-                  {isPremium ? 'PRO' : 'Premium'}
-                </span>
+                <Crown className={`w-[18px] h-[18px] ${isPremium ? 'fill-amber-400' : ''}`} />
+                {isPremium && (
+                  <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 border-2 border-[#1668C7] md:border-white md:dark:border-[#0B1220]" />
+                )}
               </button>
             )}
             <button
               type="button"
               onClick={onOpenNewChat}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+              className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
               title="New chat (search by phone or email)"
               aria-label="New chat"
             >
-              <MessageSquarePlus className="w-5 h-5" />
+              <MessageSquarePlus className="w-[19px] h-[19px]" />
             </button>
             <button
               type="button"
               onClick={onQuickCameraStatus}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+              className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
               title="Add status update"
               aria-label="Add status update"
             >
-              <Camera className="w-5 h-5" />
+              <Camera className="w-[19px] h-[19px]" />
             </button>
             <button
               type="button"
               onClick={() => setMenuOpen((v) => !v)}
-              className="min-w-[44px] min-h-[44px] -mr-1.5 flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+              className="w-9 h-9 -mr-1 flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
               title="More options"
               aria-label="More options"
             >
-              <MoreVertical className="w-5 h-5" />
+              <MoreVertical className="w-[19px] h-[19px]" />
             </button>
 
             {menuOpen && (
@@ -550,16 +566,16 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                   className="fixed inset-0 z-30"
                   onClick={() => setMenuOpen(false)}
                 />
-                <div className="absolute right-0 top-12 z-40 w-52 bg-white dark:bg-[#233138] text-[#111B21] dark:text-[#E9EDEF] rounded-xl shadow-lg border border-black/10 dark:border-white/10 py-1.5 text-sm">
+                <div className="absolute right-0 top-12 z-40 w-52 bg-white dark:bg-[#1B2838] text-[#0B1220] dark:text-[#EEF4FC] rounded-xl shadow-lg border border-black/10 dark:border-white/10 py-1.5 text-sm">
                   <button
                     type="button"
                     onClick={() => {
                       setMenuOpen(false);
                       onOpenNewChat();
                     }}
-                    className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer"
+                    className="w-full px-4 py-2.5 text-left hover:bg-[#EFF3F8] dark:hover:bg-[#111B2E] flex items-center gap-3 cursor-pointer"
                   >
-                    <MessageSquarePlus className="w-4 h-4 text-[#00A884]" />
+                    <MessageSquarePlus className="w-4 h-4 text-[#1682FB]" />
                     <span>New chat</span>
                   </button>
                   <button
@@ -568,9 +584,9 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                       setMenuOpen(false);
                       onOpenNewGroup();
                     }}
-                    className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer"
+                    className="w-full px-4 py-2.5 text-left hover:bg-[#EFF3F8] dark:hover:bg-[#111B2E] flex items-center gap-3 cursor-pointer"
                   >
-                    <Users className="w-4 h-4 text-[#00A884]" />
+                    <Users className="w-4 h-4 text-[#1682FB]" />
                     <span>New group</span>
                   </button>
                   <button
@@ -579,9 +595,9 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                       setMenuOpen(false);
                       onOpenStarred();
                     }}
-                    className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer"
+                    className="w-full px-4 py-2.5 text-left hover:bg-[#EFF3F8] dark:hover:bg-[#111B2E] flex items-center gap-3 cursor-pointer"
                   >
-                    <Star className="w-4 h-4 text-[#54656F] dark:text-[#8696A0]" />
+                    <Star className="w-4 h-4 text-[#4D627B] dark:text-[#7C92AD]" />
                     <span>Starred messages</span>
                   </button>
                   <button
@@ -590,9 +606,9 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                       setMenuOpen(false);
                       onOpenLinkedDevices();
                     }}
-                    className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer"
+                    className="w-full px-4 py-2.5 text-left hover:bg-[#EFF3F8] dark:hover:bg-[#111B2E] flex items-center gap-3 cursor-pointer"
                   >
-                    <Laptop className="w-4 h-4 text-[#54656F] dark:text-[#8696A0]" />
+                    <Laptop className="w-4 h-4 text-[#4D627B] dark:text-[#7C92AD]" />
                     <span>Linked devices</span>
                   </button>
                   {onOpenPremium && (
@@ -602,7 +618,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                         setMenuOpen(false);
                         onOpenPremium();
                       }}
-                      className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer text-amber-600 dark:text-amber-300 font-semibold"
+                      className="w-full px-4 py-2.5 text-left hover:bg-[#EFF3F8] dark:hover:bg-[#111B2E] flex items-center gap-3 cursor-pointer text-amber-600 dark:text-amber-300 font-semibold"
                     >
                       <Crown className="w-4 h-4" />
                       <span>{isPremium ? 'Premium (Active)' : 'MingleWaveChat Premium'}</span>
@@ -614,9 +630,9 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                       setMenuOpen(false);
                       onOpenPermissions?.();
                     }}
-                    className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer text-[#00A884]"
+                    className="w-full px-4 py-2.5 text-left hover:bg-[#EFF3F8] dark:hover:bg-[#111B2E] flex items-center gap-3 cursor-pointer text-[#1682FB]"
                   >
-                    <ShieldCheck className="w-4 h-4 text-[#00A884]" />
+                    <ShieldCheck className="w-4 h-4 text-[#1682FB]" />
                     <span>Permissions & APK</span>
                   </button>
                   {onOpenGlobalDiscovery && (
@@ -626,9 +642,9 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                         setMenuOpen(false);
                         onOpenGlobalDiscovery();
                       }}
-                      className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer"
+                      className="w-full px-4 py-2.5 text-left hover:bg-[#EFF3F8] dark:hover:bg-[#111B2E] flex items-center gap-3 cursor-pointer"
                     >
-                      <Search className="w-4 h-4 text-[#00A884]" />
+                      <Search className="w-4 h-4 text-[#1682FB]" />
                       <span>Global Search & Discover</span>
                     </button>
                   )}
@@ -639,10 +655,23 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                         setMenuOpen(false);
                         onOpenAiToolkit();
                       }}
-                      className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer"
+                      className="w-full px-4 py-2.5 text-left hover:bg-[#EFF3F8] dark:hover:bg-[#111B2E] flex items-center gap-3 cursor-pointer"
                     >
-                      <Sparkles className="w-4 h-4 text-[#00A884]" />
+                      <Sparkles className="w-4 h-4 text-[#1682FB]" />
                       <span>AI Smart Toolkit</span>
+                    </button>
+                  )}
+                  {onOpenPowerHub && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenPowerHub();
+                      }}
+                      className="w-full px-4 py-2.5 text-left hover:bg-[#EFF3F8] dark:hover:bg-[#111B2E] flex items-center gap-3 cursor-pointer text-amber-600 dark:text-amber-300 font-semibold"
+                    >
+                      <Crown className="w-4 h-4 fill-amber-400/30" />
+                      <span>Pro Power Hub</span>
                     </button>
                   )}
                   {onOpenSuperSuite && (
@@ -652,10 +681,23 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                         setMenuOpen(false);
                         onOpenSuperSuite();
                       }}
-                      className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer"
+                      className="w-full px-4 py-2.5 text-left hover:bg-[#EFF3F8] dark:hover:bg-[#111B2E] flex items-center gap-3 cursor-pointer"
                     >
                       <Star className="w-4 h-4 text-amber-500" />
                       <span>Business, Pay & Suite</span>
+                    </button>
+                  )}
+                  {isAdmin && onOpenAdminPanel && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenAdminPanel();
+                      }}
+                      className="w-full px-4 py-2.5 text-left hover:bg-[#EFF3F8] dark:hover:bg-[#111B2E] flex items-center gap-3 cursor-pointer text-[#1682FB] font-semibold"
+                    >
+                      <ShieldCheck className="w-4 h-4 text-[#1682FB]" />
+                      <span>Super Admin Panel</span>
                     </button>
                   )}
                   <button
@@ -664,9 +706,9 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                       setMenuOpen(false);
                       onOpenSettings();
                     }}
-                    className="w-full px-4 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-3 cursor-pointer"
+                    className="w-full px-4 py-2.5 text-left hover:bg-[#EFF3F8] dark:hover:bg-[#111B2E] flex items-center gap-3 cursor-pointer"
                   >
-                    <Settings className="w-4 h-4 text-[#54656F] dark:text-[#8696A0]" />
+                    <Settings className="w-4 h-4 text-[#4D627B] dark:text-[#7C92AD]" />
                     <span>Settings</span>
                   </button>
                 </div>
@@ -678,7 +720,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
 
       {/* Long-Press Multi-Select Action Bar (Cancel, Delete, Archive, Lock chat) */}
       {hasSelection && (
-        <div className="bg-[#F0F2F5] dark:bg-[#182229] border-b border-black/10 dark:border-white/10 px-2.5 py-2 space-y-2 shrink-0">
+        <div className="bg-[#EFF3F8] dark:bg-[#111B2E] border-b border-black/10 dark:border-white/10 px-2.5 py-2 space-y-2 shrink-0">
           {selectionNotice && (
             <div className="px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-800 dark:text-amber-300 text-xs font-medium">
               {selectionNotice}
@@ -709,7 +751,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                 <button
                   type="button"
                   onClick={() => setConfirmDeleteSelected(false)}
-                  className="min-h-[44px] rounded-xl bg-white dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] text-xs font-semibold cursor-pointer"
+                  className="min-h-[44px] rounded-xl bg-white dark:bg-[#233245] text-[#0B1220] dark:text-[#EEF4FC] text-xs font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -720,7 +762,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
               <button
                 type="button"
                 onClick={clearSelection}
-                className="min-h-[54px] px-1 rounded-xl bg-white dark:bg-[#202C33] border border-black/5 dark:border-white/10 text-[#54656F] dark:text-[#E9EDEF] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold active:scale-95 transition-transform cursor-pointer"
+                className="min-h-[54px] px-1 rounded-xl bg-white dark:bg-[#17212B] border border-black/5 dark:border-white/10 text-[#4D627B] dark:text-[#EEF4FC] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold active:scale-95 transition-transform cursor-pointer"
               >
                 <X className="w-4 h-4" />
                 <span className="truncate">Cancel</span>
@@ -738,10 +780,10 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                   setSelectionNotice('');
                   setConfirmDeleteSelected(true);
                 }}
-                className={`min-h-[54px] px-1 rounded-xl bg-white dark:bg-[#202C33] border border-black/5 dark:border-white/10 flex flex-col items-center justify-center gap-1 text-[11px] font-semibold active:scale-95 transition-transform cursor-pointer ${
+                className={`min-h-[54px] px-1 rounded-xl bg-white dark:bg-[#17212B] border border-black/5 dark:border-white/10 flex flex-col items-center justify-center gap-1 text-[11px] font-semibold active:scale-95 transition-transform cursor-pointer ${
                   deletableSelectedChats.length > 0
                     ? 'text-red-600 dark:text-red-400'
-                    : 'text-[#8696A0] opacity-70'
+                    : 'text-[#7C92AD] opacity-70'
                 }`}
               >
                 <Trash2 className="w-4 h-4" />
@@ -755,7 +797,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
               <button
                 type="button"
                 onClick={handleBatchArchiveAction}
-                className="min-h-[54px] px-1 rounded-xl bg-white dark:bg-[#202C33] border border-black/5 dark:border-white/10 text-[#008069] dark:text-[#00A884] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold active:scale-95 transition-transform cursor-pointer"
+                className="min-h-[54px] px-1 rounded-xl bg-white dark:bg-[#17212B] border border-black/5 dark:border-white/10 text-[#1668C7] dark:text-[#1682FB] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold active:scale-95 transition-transform cursor-pointer"
               >
                 <Archive className="w-4 h-4" />
                 <span className="truncate">
@@ -766,7 +808,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
               <button
                 type="button"
                 onClick={() => handleLockAction(selectedChats)}
-                className="min-h-[54px] px-1 rounded-xl bg-white dark:bg-[#202C33] border border-black/5 dark:border-white/10 text-[#008069] dark:text-[#25D366] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold active:scale-95 transition-transform cursor-pointer"
+                className="min-h-[54px] px-1 rounded-xl bg-white dark:bg-[#17212B] border border-black/5 dark:border-white/10 text-[#1668C7] dark:text-[#2AABEE] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold active:scale-95 transition-transform cursor-pointer"
               >
                 {allSelectedAreLocked ? (
                   <Unlock className="w-4 h-4" />
@@ -786,19 +828,19 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
       {!hasSelection && (
         <div className="px-3 pt-2.5 pb-2 space-y-2 border-b border-black/5 dark:border-white/5 shrink-0">
           <div className="relative flex items-center">
-            <Search className="w-4 h-4 text-[#54656F] dark:text-[#8696A0] absolute left-3.5 pointer-events-none" />
+            <Search className="w-4 h-4 text-[#4D627B] dark:text-[#7C92AD] absolute left-3.5 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search chats, groups, or messages"
-              className="w-full pl-10 pr-9 py-2.5 rounded-full bg-[#F0F2F5] dark:bg-[#202C33] text-sm text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none focus:ring-1 focus:ring-[#00A884]"
+              className="w-full pl-10 pr-9 py-2.5 rounded-full bg-[#EFF3F8] dark:bg-[#17212B] text-sm text-[#0B1220] dark:text-[#EEF4FC] placeholder:text-[#657A94] dark:placeholder:text-[#7C92AD] focus:outline-none focus:ring-1 focus:ring-[#1682FB]"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
-                className="absolute right-2.5 p-1 text-[#667781] hover:text-[#111B21] dark:hover:text-white cursor-pointer"
+                className="absolute right-2.5 p-1 text-[#657A94] hover:text-[#0B1220] dark:hover:text-white cursor-pointer"
                 aria-label="Clear search"
               >
                 <X className="w-4 h-4" />
@@ -822,8 +864,8 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                   onClick={() => setFilter(tab.id)}
                   className={`px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     filter === tab.id
-                      ? 'bg-[#D9FDD3] text-[#008069] dark:bg-[#00A884]/20 dark:text-[#00A884]'
-                      : 'bg-[#F0F2F5] text-[#54656F] dark:bg-[#202C33] dark:text-[#8696A0] hover:bg-[#E4E7EA] dark:hover:bg-[#2A3942]'
+                      ? 'bg-[#E3F1FF] text-[#1668C7] dark:bg-[#1682FB]/20 dark:text-[#1682FB]'
+                      : 'bg-[#EFF3F8] text-[#4D627B] dark:bg-[#17212B] dark:text-[#7C92AD] hover:bg-[#E4E7EA] dark:hover:bg-[#233245]'
                   }`}
                 >
                   {tab.label}
@@ -842,25 +884,25 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
             <button
               type="button"
               onClick={onOpenPermissions}
-              className="w-full px-3 py-2 rounded-xl bg-gradient-to-r from-[#00A884]/15 to-[#00A884]/5 dark:from-[#00A884]/25 dark:to-transparent border border-[#00A884]/30 hover:border-[#00A884]/50 flex items-center justify-between text-left cursor-pointer transition-all group"
+              className="w-full px-3 py-2 rounded-xl bg-gradient-to-r from-[#1682FB]/15 to-[#1682FB]/5 dark:from-[#1682FB]/25 dark:to-transparent border border-[#1682FB]/30 hover:border-[#1682FB]/50 flex items-center justify-between text-left cursor-pointer transition-all group"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-7 h-7 rounded-lg bg-[#00A884] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <span className="w-7 h-7 rounded-lg bg-[#1682FB] text-white flex items-center justify-center shrink-0 shadow-xs">
                   <ShieldCheck className="w-4 h-4" />
                 </span>
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-[#111B21] dark:text-[#E9EDEF] flex items-center gap-1.5">
+                  <div className="text-xs font-bold text-[#0B1220] dark:text-[#EEF4FC] flex items-center gap-1.5">
                     <span>Mobile Permissions & APK</span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-[#00A884]/20 text-[#008069] dark:text-[#00A884] font-semibold">
+                    <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-[#1682FB]/20 text-[#1668C7] dark:text-[#1682FB] font-semibold">
                       Setup
                     </span>
                   </div>
-                  <div className="text-[11px] text-[#54656F] dark:text-[#8696A0] truncate">
+                  <div className="text-[11px] text-[#4D627B] dark:text-[#7C92AD] truncate">
                     Mic, Camera, Notifications & 1-tap APK
                   </div>
                 </div>
               </div>
-              <ArrowDownToLine className="w-4 h-4 text-[#00A884] shrink-0 group-hover:translate-y-0.5 transition-transform" />
+              <ArrowDownToLine className="w-4 h-4 text-[#1682FB] shrink-0 group-hover:translate-y-0.5 transition-transform" />
             </button>
           </div>
         )}
@@ -870,17 +912,17 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
           <button
             type="button"
             onClick={handleOpenLockedFolder}
-            className="w-full px-4 py-3 flex items-center justify-between hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] border-b border-black/5 dark:border-white/5 cursor-pointer"
+            className="w-full px-4 py-3 flex items-center justify-between hover:bg-[#EDF2F8] dark:hover:bg-[#17212B] border-b border-black/5 dark:border-white/5 cursor-pointer"
           >
             <div className="flex items-center gap-4">
-              <div className="w-10 h-10 rounded-full flex items-center justify-center text-[#00A884]">
+              <div className="w-10 h-10 rounded-full flex items-center justify-center text-[#1682FB]">
                 <Lock className="w-5 h-5" />
               </div>
-              <span className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+              <span className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                 Locked chats
               </span>
             </div>
-            <span className="text-xs font-medium text-[#00A884] tabular-nums">
+            <span className="text-xs font-medium text-[#1682FB] tabular-nums">
               {lockedChats.length}
             </span>
           </button>
@@ -891,17 +933,17 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
           <button
             type="button"
             onClick={() => setShowArchived(true)}
-            className="w-full px-4 py-3 flex items-center justify-between hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] border-b border-black/5 dark:border-white/5 cursor-pointer"
+            className="w-full px-4 py-3 flex items-center justify-between hover:bg-[#EDF2F8] dark:hover:bg-[#17212B] border-b border-black/5 dark:border-white/5 cursor-pointer"
           >
             <div className="flex items-center gap-4">
-              <div className="w-10 h-10 rounded-full flex items-center justify-center text-[#00A884]">
+              <div className="w-10 h-10 rounded-full flex items-center justify-center text-[#1682FB]">
                 <Archive className="w-5 h-5" />
               </div>
-              <span className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+              <span className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                 Archived
               </span>
             </div>
-            <span className="text-xs font-medium text-[#00A884] tabular-nums">
+            <span className="text-xs font-medium text-[#1682FB] tabular-nums">
               {archivedChats.length}
             </span>
           </button>
@@ -909,7 +951,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
 
         {visibleChats.length === 0 ? (
           <div className="py-16 px-6 text-center space-y-1">
-            <p className="text-sm font-medium text-[#54656F] dark:text-[#AEBAC1]">
+            <p className="text-sm font-medium text-[#4D627B] dark:text-[#9DB2CB]">
               {showLocked
                 ? 'No locked chats'
                 : showArchived
@@ -917,7 +959,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                   : 'No matching messages'}
             </p>
             {!showLocked && !showArchived && (
-              <p className="text-xs text-[#8696A0]">
+              <p className="text-xs text-[#7C92AD]">
                 Long-press any chat to Delete, Archive, or Lock it.
               </p>
             )}
@@ -986,10 +1028,10 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                   }}
                   className={`w-full px-3.5 py-3 flex items-center gap-3.5 transition-colors cursor-pointer border-b border-black/[0.04] dark:border-white/[0.04] select-none touch-manipulation [-webkit-touch-callout:none] ${
                     isLongSelected
-                      ? 'bg-[#D9FDD3]/80 dark:bg-[#00A884]/25 ring-1 ring-inset ring-[#00A884]/40'
+                      ? 'bg-[#E3F1FF]/80 dark:bg-[#1682FB]/25 ring-1 ring-inset ring-[#1682FB]/40'
                       : isSelected
-                        ? 'bg-[#F0F2F5] dark:bg-[#2A3942]'
-                        : 'hover:bg-[#F5F6F6] dark:hover:bg-[#202C33]'
+                        ? 'bg-[#EFF3F8] dark:bg-[#233245]'
+                        : 'hover:bg-[#EDF2F8] dark:hover:bg-[#17212B]'
                   }`}
                 >
                   <div className="relative shrink-0">
@@ -1002,7 +1044,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                       statusRing={hasStatus && !isLongSelected ? 'unseen' : 'none'}
                     />
                     {isLongSelected && (
-                      <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#00A884] text-white flex items-center justify-center border-2 border-white dark:border-[#111B21] shadow-xs">
+                      <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#1682FB] text-white flex items-center justify-center border-2 border-white dark:border-[#0B1220] shadow-xs">
                         <Check className="w-3 h-3 stroke-[3]" />
                       </span>
                     )}
@@ -1011,27 +1053,32 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                        <span className="text-[15px] font-semibold text-[#0B1220] dark:text-[#EEF4FC] truncate">
                           {displayTitle}
                         </span>
+                        {isPremium && showGoldenCrown && isAssistant && (
+                          <Crown
+                            className="w-3.5 h-3.5 text-amber-500 fill-amber-400 shrink-0"
+                          />
+                        )}
                         {chat.type === 'group' && (
-                          <Users className="w-3.5 h-3.5 text-[#00A884] shrink-0" />
+                          <Users className="w-3.5 h-3.5 text-[#1682FB] shrink-0" />
                         )}
                         {chat.type === 'community' && (
-                          <Megaphone className="w-3.5 h-3.5 text-[#00A884] shrink-0" />
+                          <Megaphone className="w-3.5 h-3.5 text-[#1682FB] shrink-0" />
                         )}
                         {isLocked && (
-                          <Lock className="w-3 h-3 text-[#00A884] shrink-0" />
+                          <Lock className="w-3 h-3 text-[#1682FB] shrink-0" />
                         )}
                         {chat.disappearingMode !== 'off' && (
-                          <Timer className="w-3.5 h-3.5 text-[#00A884] shrink-0" />
+                          <Timer className="w-3.5 h-3.5 text-[#1682FB] shrink-0" />
                         )}
                       </div>
                       <span
                         className={`text-[11px] tabular-nums shrink-0 ${
                           chat.unreadCount > 0
-                            ? 'text-[#00A884] font-semibold'
-                            : 'text-[#667781] dark:text-[#8696A0]'
+                            ? 'text-[#1682FB] font-semibold'
+                            : 'text-[#657A94] dark:text-[#7C92AD]'
                         }`}
                       >
                         {formatShortTime(chat.lastMessageAtMs)}
@@ -1041,11 +1088,11 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                     <div className="flex items-center justify-between gap-2 mt-0.5">
                       <div className="flex items-center gap-1 min-w-0 flex-1">
                         {isTyping ? (
-                          <span className="text-[13px] font-medium text-[#00A884] truncate">
+                          <span className="text-[13px] font-medium text-[#1682FB] truncate">
                             thinking & typing...
                           </span>
                         ) : activity ? (
-                          <span className="text-[13px] font-medium text-[#00A884] truncate">
+                          <span className="text-[13px] font-medium text-[#1682FB] truncate">
                             {chat.type === 'direct'
                               ? activity.type === 'recording'
                                 ? 'recording audio...'
@@ -1061,13 +1108,13 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                                 {chat.lastMessageStatus === 'read' ? (
                                   <CheckCheck className="w-4 h-4 text-[#53BDEB]" />
                                 ) : chat.lastMessageStatus === 'delivered' ? (
-                                  <CheckCheck className="w-4 h-4 text-[#667781] dark:text-[#8696A0]" />
+                                  <CheckCheck className="w-4 h-4 text-[#657A94] dark:text-[#7C92AD]" />
                                 ) : (
-                                  <Check className="w-4 h-4 text-[#667781] dark:text-[#8696A0]" />
+                                  <Check className="w-4 h-4 text-[#657A94] dark:text-[#7C92AD]" />
                                 )}
                               </span>
                             )}
-                            <span className="text-[13px] text-[#667781] dark:text-[#8696A0] truncate">
+                            <span className="text-[13px] text-[#657A94] dark:text-[#7C92AD] truncate">
                               {stripFormattingMarkers(chat.lastMessageText) || 'Ask me anything'}
                             </span>
                           </>
@@ -1076,13 +1123,13 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
 
                       <div className="flex items-center gap-1.5 shrink-0">
                         {isMuted && (
-                          <BellOff className="w-3.5 h-3.5 text-[#8696A0]" />
+                          <BellOff className="w-3.5 h-3.5 text-[#7C92AD]" />
                         )}
                         {isPinned && (
-                          <Pin className="w-3.5 h-3.5 text-[#8696A0] rotate-45" />
+                          <Pin className="w-3.5 h-3.5 text-[#7C92AD] rotate-45" />
                         )}
                         {chat.unreadCount > 0 && (
-                          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#25D366] text-white text-[11px] font-semibold flex items-center justify-center tabular-nums">
+                          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#2AABEE] text-white text-[11px] font-semibold flex items-center justify-center tabular-nums">
                             {chat.unreadCount}
                           </span>
                         )}
@@ -1095,7 +1142,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                                 contextChatId === chat.chatId ? null : chat.chatId
                               );
                             }}
-                            className="p-1.5 rounded-full text-[#8696A0] hover:bg-black/10 dark:hover:bg-white/10 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
+                            className="p-1.5 rounded-full text-[#7C92AD] hover:bg-black/10 dark:hover:bg-white/10 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
                             aria-label="Chat options"
                           >
                             <MoreVertical className="w-4 h-4" />
@@ -1112,14 +1159,14 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                       className="fixed inset-0 z-30"
                       onClick={() => setContextChatId(null)}
                     />
-                    <div className="absolute right-4 top-12 z-40 w-48 bg-white dark:bg-[#233138] rounded-xl shadow-lg border border-black/10 dark:border-white/10 py-1 text-xs font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                    <div className="absolute right-4 top-12 z-40 w-48 bg-white dark:bg-[#1B2838] rounded-xl shadow-lg border border-black/10 dark:border-white/10 py-1 text-xs font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                       <button
                         type="button"
                         onClick={() => {
                           setContextChatId(null);
                           onTogglePin(chat);
                         }}
-                        className="w-full px-3.5 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-2.5 cursor-pointer"
+                        className="w-full px-3.5 py-2.5 text-left hover:bg-[#EFF3F8] dark:hover:bg-[#111B2E] flex items-center gap-2.5 cursor-pointer"
                       >
                         <Pin className="w-3.5 h-3.5" />
                         <span>{isPinned ? 'Unpin chat' : 'Pin chat'}</span>
@@ -1130,7 +1177,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                           setContextChatId(null);
                           onToggleMute(chat);
                         }}
-                        className="w-full px-3.5 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-2.5 cursor-pointer"
+                        className="w-full px-3.5 py-2.5 text-left hover:bg-[#EFF3F8] dark:hover:bg-[#111B2E] flex items-center gap-2.5 cursor-pointer"
                       >
                         <BellOff className="w-3.5 h-3.5" />
                         <span>{isMuted ? 'Unmute notifications' : 'Mute notifications'}</span>
@@ -1141,7 +1188,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                           setContextChatId(null);
                           onToggleArchive(chat);
                         }}
-                        className="w-full px-3.5 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-2.5 cursor-pointer"
+                        className="w-full px-3.5 py-2.5 text-left hover:bg-[#EFF3F8] dark:hover:bg-[#111B2E] flex items-center gap-2.5 cursor-pointer"
                       >
                         <Archive className="w-3.5 h-3.5" />
                         <span>{showArchived ? 'Unarchive chat' : 'Archive chat'}</span>
@@ -1152,12 +1199,12 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                           setContextChatId(null);
                           handleLockAction([chat]);
                         }}
-                        className="w-full px-3.5 py-2.5 text-left hover:bg-[#F0F2F5] dark:hover:bg-[#182229] flex items-center gap-2.5 cursor-pointer"
+                        className="w-full px-3.5 py-2.5 text-left hover:bg-[#EFF3F8] dark:hover:bg-[#111B2E] flex items-center gap-2.5 cursor-pointer"
                       >
                         {isLocked ? (
-                          <Unlock className="w-3.5 h-3.5 text-[#00A884]" />
+                          <Unlock className="w-3.5 h-3.5 text-[#1682FB]" />
                         ) : (
-                          <Lock className="w-3.5 h-3.5 text-[#00A884]" />
+                          <Lock className="w-3.5 h-3.5 text-[#1682FB]" />
                         )}
                         <span>{isLocked ? 'Unlock chat' : 'Lock chat'}</span>
                       </button>
@@ -1207,7 +1254,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
         <button
           type="button"
           onClick={onOpenNewChat}
-          className="md:hidden fixed bottom-20 right-4 z-20 w-14 h-14 rounded-2xl bg-[#00A884] hover:bg-[#008F72] text-white shadow-lg flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+          className="md:hidden fixed bottom-20 right-4 z-20 w-14 h-14 rounded-2xl bg-[#1682FB] hover:bg-[#008F72] text-white shadow-lg flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
           aria-label="Start new chat"
         >
           <MessageSquarePlus className="w-6 h-6" />
@@ -1217,11 +1264,11 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
       {/* Chat Lock PIN Modal (Create or Unlock) */}
       {pinModalMode !== 'none' && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
-          <div className="w-full max-w-sm bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-2xl shadow-xl border border-black/10 dark:border-white/10 p-5 pb-safe space-y-4">
+          <div className="w-full max-w-sm bg-white dark:bg-[#17212B] rounded-t-3xl sm:rounded-2xl shadow-xl border border-black/10 dark:border-white/10 p-5 pb-safe space-y-4">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-[#008069] dark:text-[#00A884]">
+              <div className="flex items-center gap-2 text-[#1668C7] dark:text-[#1682FB]">
                 <Lock className="w-5 h-5" />
-                <h2 className="text-base font-bold text-[#111B21] dark:text-[#E9EDEF]">
+                <h2 className="text-base font-bold text-[#0B1220] dark:text-[#EEF4FC]">
                   {pinModalMode === 'create'
                     ? 'Set Chat Lock PIN'
                     : 'Enter Chat Lock PIN'}
@@ -1235,14 +1282,14 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                   setPinError('');
                   setConfirmResetPin(false);
                 }}
-                className="min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-[#667781] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-[#657A94] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
                 aria-label="Close PIN dialog"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+            <p className="text-xs text-[#657A94] dark:text-[#7C92AD]">
               {pinModalMode === 'create'
                 ? 'Create a 4-digit PIN to hide and unlock your locked chats on this device.'
                 : 'Enter your 4-digit PIN to open Locked chats.'}
@@ -1273,7 +1320,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                   setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4));
                 }}
                 placeholder="4-digit PIN"
-                className="w-full px-4 py-3 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-center text-xl tracking-[0.6em] font-bold text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                className="w-full px-4 py-3 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-center text-xl tracking-[0.6em] font-bold text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
               />
 
               {pinModalMode === 'create' && (
@@ -1287,13 +1334,13 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                     setPinConfirm(e.target.value.replace(/\D/g, '').slice(0, 4));
                   }}
                   placeholder="Confirm PIN"
-                  className="w-full px-4 py-3 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-center text-xl tracking-[0.6em] font-bold text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                  className="w-full px-4 py-3 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-center text-xl tracking-[0.6em] font-bold text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
                 />
               )}
 
               <button
                 type="submit"
-                className="w-full min-h-[46px] rounded-full bg-[#00A884] hover:bg-[#008F72] text-white text-sm font-semibold cursor-pointer"
+                className="w-full min-h-[46px] rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white text-sm font-semibold cursor-pointer"
               >
                 {pinModalMode === 'create' ? 'Save PIN & Lock Chat' : 'Unlock'}
               </button>
@@ -1322,7 +1369,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                     <button
                       type="button"
                       onClick={() => setConfirmResetPin(false)}
-                      className="flex-1 py-2 rounded-lg bg-[#F0F2F5] dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF] font-semibold cursor-pointer"
+                      className="flex-1 py-2 rounded-lg bg-[#EFF3F8] dark:bg-[#233245] text-[#0B1220] dark:text-[#EEF4FC] font-semibold cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -1332,7 +1379,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                 <button
                   type="button"
                   onClick={() => setConfirmResetPin(true)}
-                  className="w-full text-center text-xs font-medium text-[#667781] dark:text-[#8696A0] hover:text-[#00A884] cursor-pointer"
+                  className="w-full text-center text-xs font-medium text-[#657A94] dark:text-[#7C92AD] hover:text-[#1682FB] cursor-pointer"
                 >
                   Forgot PIN? Reset
                 </button>

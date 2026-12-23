@@ -36,7 +36,17 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn()
         && request.auth.token.email_verified == true
-        && request.auth.token.email == 'support.nexxora.msd@gmail.com';
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'support.nexxora.msd@gmail.com';
+    }
+
+    function isNotBlocked() {
+      return isAdmin()
+        || !exists(/databases/$(database)/documents/userModeration/$(request.auth.uid))
+        || get(/databases/$(database)/documents/userModeration/$(request.auth.uid)).data.status == 'active'
+        || (get(/databases/$(database)/documents/userModeration/$(request.auth.uid)).data.status == 'restricted'
+            && get(/databases/$(database)/documents/userModeration/$(request.auth.uid)).data.restrictedUntilMs > 0
+            && request.time.toMillis() >= get(/databases/$(database)/documents/userModeration/$(request.auth.uid)).data.restrictedUntilMs);
     }
 
     function isStringBounded(val, minLen, maxLen) {
@@ -548,6 +558,7 @@ service cloud.firestore {
 
       allow create: if isValidId(chatId)
         && isVerifiedUser()
+        && isNotBlocked()
         && isValidChatThread(incoming())
         && incoming().chatId == chatId
         && incoming().ownerId == request.auth.uid
@@ -628,6 +639,7 @@ service cloud.firestore {
 
         allow create: if isValidId(chatId) && isValidId(messageId)
           && isVerifiedUser()
+          && isNotBlocked()
           && isValidChatMessage(incoming())
           && incoming().messageId == messageId
           && incoming().chatId == chatId
@@ -699,6 +711,7 @@ service cloud.firestore {
 
       allow create: if isValidId(callId)
         && isVerifiedUser()
+        && isNotBlocked()
         && isValidCallLog(incoming())
         && incoming().callId == callId
         && (incoming().callerId == request.auth.uid || incoming().calleeId == request.auth.uid)
@@ -765,6 +778,7 @@ service cloud.firestore {
 
       allow create: if isValidId(statusId)
         && isVerifiedUser()
+        && isNotBlocked()
         && isValidStatusUpdate(incoming())
         && incoming().statusId == statusId
         && incoming().ownerId == request.auth.uid
@@ -834,6 +848,7 @@ service cloud.firestore {
 
       allow create: if isValidId(channelId)
         && isVerifiedUser()
+        && isNotBlocked()
         && isValidChannel(incoming())
         && incoming().channelId == channelId
         && incoming().ownerId == request.auth.uid
@@ -895,6 +910,7 @@ service cloud.firestore {
 
         allow create: if isValidId(channelId) && isValidId(postId)
           && isVerifiedUser()
+          && isNotBlocked()
           && isValidChannelPost(incoming())
           && incoming().postId == postId
           && incoming().channelId == channelId
@@ -948,6 +964,7 @@ service cloud.firestore {
 
       allow create: if isValidId(communityId)
         && isVerifiedUser()
+        && isNotBlocked()
         && isValidCommunity(incoming())
         && incoming().communityId == communityId
         && incoming().ownerId == request.auth.uid
@@ -1182,6 +1199,49 @@ service cloud.firestore {
                     + 600000)
               ))
         );
+
+      allow delete: if false;
+    }
+
+    // --- User Moderation (Server-Enforced Ban / Suspend / Restrict / Verify) ---
+    function isValidUserModeration(data) {
+      return data.keys().hasAll([
+        'uid', 'status', 'verified', 'reason', 'restrictedUntilMs',
+        'updatedByEmail', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'uid', 'status', 'verified', 'reason', 'restrictedUntilMs',
+        'updatedByEmail', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && data.status in ['active', 'suspended', 'restricted', 'banned']
+      && data.verified is bool
+      && isStringBounded(data.reason, 0, 500)
+      && data.restrictedUntilMs is number && data.restrictedUntilMs >= 0
+      && isStringBounded(data.updatedByEmail, 0, 200)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    match /userModeration/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isAdmin()
+        && isValidUserModeration(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isAdmin()
+        && isValidUserModeration(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'verified', 'reason', 'restrictedUntilMs', 'updatedByEmail', 'updatedAt'
+        ]);
 
       allow delete: if false;
     }

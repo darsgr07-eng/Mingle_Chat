@@ -386,6 +386,14 @@ export interface MingleFeatureState {
   biometricLockEnabled: boolean;
   incognitoMode: boolean;
   ghostCallEnabled: boolean;
+  ghostCallerName: string;
+  ghostHideNumber: boolean;
+  showGoldenCrown: boolean;
+  undoSendEnabled: boolean;
+  hideTypingStatus: boolean;
+  screenPrivacyBlur: boolean;
+  disableLinkPreviews: boolean;
+  blockUnknownMessages: boolean;
   encryptedBackupsEnabled: boolean;
   autoBlockSpam: boolean;
   familyProtectionEnabled: boolean;
@@ -409,6 +417,20 @@ export interface MingleFeatureState {
   groupExtrasByChat: Record<string, GroupExtras>;
   channelExtrasById: Record<string, ChannelExtras>;
   callLinks: { id: string; label: string; url: string; createdAtMs: number }[];
+  messageEditHistory: Record<string, { text: string; editedAtMs: number }[]>;
+  messageReminders: {
+    id: string;
+    chatId: string;
+    messageId: string;
+    text: string;
+    dueLabel: string;
+    kind: 'reminder' | 'followup';
+    done: boolean;
+    createdAtMs: number;
+  }[];
+  snoozedMessageIds: string[];
+  conversationNotes: Record<string, string>;
+  conversationLabels: Record<string, string[]>;
 }
 
 export const DEFAULT_GROUP_EXTRAS: GroupExtras = {
@@ -457,6 +479,14 @@ export const DEFAULT_FEATURE_STATE: MingleFeatureState = {
   biometricLockEnabled: false,
   incognitoMode: false,
   ghostCallEnabled: false,
+  ghostCallerName: 'Anonymous Caller',
+  ghostHideNumber: true,
+  showGoldenCrown: true,
+  undoSendEnabled: true,
+  hideTypingStatus: false,
+  screenPrivacyBlur: false,
+  disableLinkPreviews: false,
+  blockUnknownMessages: false,
   encryptedBackupsEnabled: true,
   autoBlockSpam: true,
   familyProtectionEnabled: false,
@@ -478,6 +508,11 @@ export const DEFAULT_FEATURE_STATE: MingleFeatureState = {
   groupExtrasByChat: {},
   channelExtrasById: {},
   callLinks: [],
+  messageEditHistory: {},
+  messageReminders: [],
+  snoozedMessageIds: [],
+  conversationNotes: {},
+  conversationLabels: {},
 };
 
 function getStorageKey(uid: string): string {
@@ -510,6 +545,20 @@ export function loadFeatureState(uid: string): MingleFeatureState {
       savedAccounts: Array.isArray(parsed.savedAccounts) ? parsed.savedAccounts : [],
       openedViewOnceIds: Array.isArray(parsed.openedViewOnceIds) ? parsed.openedViewOnceIds : [],
       callLinks: Array.isArray(parsed.callLinks) ? parsed.callLinks : [],
+      messageReminders: Array.isArray(parsed.messageReminders) ? parsed.messageReminders : [],
+      snoozedMessageIds: Array.isArray(parsed.snoozedMessageIds) ? parsed.snoozedMessageIds : [],
+      messageEditHistory:
+        parsed.messageEditHistory && typeof parsed.messageEditHistory === 'object'
+          ? parsed.messageEditHistory
+          : {},
+      conversationNotes:
+        parsed.conversationNotes && typeof parsed.conversationNotes === 'object'
+          ? parsed.conversationNotes
+          : {},
+      conversationLabels:
+        parsed.conversationLabels && typeof parsed.conversationLabels === 'object'
+          ? parsed.conversationLabels
+          : {},
       pinnedMessageByChat:
         parsed.pinnedMessageByChat && typeof parsed.pinnedMessageByChat === 'object'
           ? parsed.pinnedMessageByChat
@@ -730,7 +779,7 @@ export function generateCustomStickerDataUrl(
 }
 
 export const BUILTIN_STICKERS: { id: string; emoji: string; label: string; bg: string }[] = [
-  { id: 'st_hi', emoji: '👋', label: 'Hii!', bg: '#00A884' },
+  { id: 'st_hi', emoji: '👋', label: 'Hii!', bg: '#1682FB' },
   { id: 'st_love', emoji: '❤️', label: 'Love it', bg: '#E11D48' },
   { id: 'st_lol', emoji: '😂', label: 'HAHA!', bg: '#F59E0B' },
   { id: 'st_fire', emoji: '🔥', label: 'Super!', bg: '#EA580C' },

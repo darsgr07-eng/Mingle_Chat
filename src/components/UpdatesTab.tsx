@@ -289,7 +289,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
       await onCreateStatus({
         type: 'image',
         text: file.name.replace(/\.[^.]+$/, ''),
-        bgColor: '#0B141A',
+        bgColor: '#0E1621',
         mediaUrl: dataUrl,
       });
     } catch (err) {
@@ -440,9 +440,9 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
   );
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-[#111B21] relative">
+    <div className="flex flex-col h-full bg-white dark:bg-[#0B1220] relative">
       {/* Header */}
-      <header className="min-h-[56px] pt-safe px-4 flex items-center justify-between bg-[#008069] md:bg-white dark:bg-[#202C33] md:dark:bg-[#111B21] text-white md:text-[#111B21] md:dark:text-[#E9EDEF] border-b border-black/5 dark:border-white/10 shrink-0">
+      <header className="min-h-[56px] pt-safe px-4 flex items-center justify-between bg-[#1668C7] md:bg-white dark:bg-[#17212B] md:dark:bg-[#0B1220] text-white md:text-[#0B1220] md:dark:text-[#EEF4FC] border-b border-black/5 dark:border-white/10 shrink-0">
         <h1 className="text-xl font-bold tracking-tight">Updates</h1>
         <div className="flex items-center gap-0.5">
           <button
@@ -493,9 +493,9 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
       {/* Scrollable Content */}
       <div className="flex-1 overflow-y-auto pb-24 md:pb-6">
         {(statusUploadBusy || statusError) && (
-          <div className="mx-4 mt-3 p-3 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33] text-xs flex items-center justify-between gap-2">
+          <div className="mx-4 mt-3 p-3 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] text-xs flex items-center justify-between gap-2">
             {statusUploadBusy ? (
-              <span className="flex items-center gap-2 text-[#008069] dark:text-[#00A884] font-medium">
+              <span className="flex items-center gap-2 text-[#1668C7] dark:text-[#1682FB] font-medium">
                 <Loader2 className="w-4 h-4 animate-spin" />
                 Uploading status...
               </span>
@@ -516,10 +516,10 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
 
         <div className="px-4 pt-4 pb-2 flex items-center justify-between">
           <div>
-            <h2 className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+            <h2 className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
               Status
             </h2>
-            <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+            <p className="text-[11px] text-[#657A94] dark:text-[#7C92AD]">
               Visible to your contacts only · 24 hours
             </p>
           </div>
@@ -527,7 +527,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
             <button
               type="button"
               onClick={() => videoInputRef.current?.click()}
-              className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#F0F2F5] dark:bg-[#202C33] text-[#008069] dark:text-[#00A884] flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#EFF3F8] dark:bg-[#17212B] text-[#1668C7] dark:text-[#1682FB] flex items-center gap-1 cursor-pointer"
             >
               <Video className="w-3 h-3" />
               <span>Video</span>
@@ -535,7 +535,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
             <button
               type="button"
               onClick={() => imageInputRef.current?.click()}
-              className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#F0F2F5] dark:bg-[#202C33] text-[#008069] dark:text-[#00A884] flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#EFF3F8] dark:bg-[#17212B] text-[#1668C7] dark:text-[#1682FB] flex items-center gap-1 cursor-pointer"
             >
               <Camera className="w-3 h-3" />
               <span>Photo</span>
@@ -544,7 +544,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
         </div>
 
         {/* My Status Row */}
-        <div className="px-4 py-2.5 flex items-center justify-between hover:bg-[#F5F6F6] dark:hover:bg-[#202C33]">
+        <div className="px-4 py-2.5 flex items-center justify-between hover:bg-[#EDF2F8] dark:hover:bg-[#17212B]">
           <button
             type="button"
             onClick={() => {
@@ -564,16 +564,16 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                 statusRing={myStatuses.length > 0 ? 'unseen' : 'none'}
               />
               {myStatuses.length === 0 && (
-                <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#25D366] text-white border-2 border-white dark:border-[#111B21] flex items-center justify-center">
+                <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#2AABEE] text-white border-2 border-white dark:border-[#0B1220] flex items-center justify-center">
                   <Plus className="w-3 h-3" />
                 </span>
               )}
             </div>
             <div>
-              <div className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+              <div className="text-[15px] font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                 My status
               </div>
-              <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+              <div className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                 {myStatuses.length > 0
                   ? `${myStatuses.length} update${myStatuses.length > 1 ? 's' : ''} · ${formatShortTime(myStatuses[0].createdAtMs)} · ${formatStatusExpiryRemaining(myStatuses[0].createdAtMs)}`
                   : 'Tap to add text, photo, or video status (24h)'}
@@ -584,7 +584,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
           <button
             type="button"
             onClick={() => setComposerMode('text')}
-            className="px-3 py-1.5 rounded-full text-xs font-medium bg-[#F0F2F5] dark:bg-[#202C33] text-[#008069] dark:text-[#00A884] hover:bg-[#E4E7EA] dark:hover:bg-[#2A3942] cursor-pointer"
+            className="px-3 py-1.5 rounded-full text-xs font-medium bg-[#EFF3F8] dark:bg-[#17212B] text-[#1668C7] dark:text-[#1682FB] hover:bg-[#E4E7EA] dark:hover:bg-[#233245] cursor-pointer"
           >
             Add
           </button>
@@ -593,7 +593,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
         {/* Other / Assistant Updates */}
         {otherStatuses.length > 0 && (
           <div className="mt-2">
-            <div className="px-4 py-2 text-xs font-semibold text-[#667781] dark:text-[#8696A0]">
+            <div className="px-4 py-2 text-xs font-semibold text-[#657A94] dark:text-[#7C92AD]">
               Recent updates
             </div>
             {otherStatuses.map((st) => {
@@ -603,7 +603,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                   key={st.statusId}
                   type="button"
                   onClick={() => openViewer(st)}
-                  className="w-full px-4 py-3 flex items-center gap-3.5 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] text-left cursor-pointer"
+                  className="w-full px-4 py-3 flex items-center gap-3.5 hover:bg-[#EDF2F8] dark:hover:bg-[#17212B] text-left cursor-pointer"
                 >
                   <Avatar
                     src={st.authorAvatar}
@@ -612,10 +612,10 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                     statusRing={seen ? 'seen' : 'unseen'}
                   />
                   <div className="flex-1 min-w-0">
-                    <div className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                    <div className="text-[15px] font-semibold text-[#0B1220] dark:text-[#EEF4FC] truncate">
                       {st.authorName}
                     </div>
-                    <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+                    <div className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                       {st.type === 'video' ? 'Video · ' : ''}
                       {formatShortTime(st.createdAtMs)} · {formatStatusExpiryRemaining(st.createdAtMs)}
                     </div>
@@ -630,10 +630,10 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
         <div className="mt-4 pt-3 border-t border-black/5 dark:border-white/10">
           <div className="px-4 py-2 flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+              <h2 className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                 Channels
               </h2>
-              <p className="text-[11px] text-[#667781] dark:text-[#8696A0]">
+              <p className="text-[11px] text-[#657A94] dark:text-[#7C92AD]">
                 Tap any channel to read posts or tap its photo for followers
               </p>
             </div>
@@ -643,7 +643,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                 setChannelError('');
                 setShowCreateChannel(true);
               }}
-              className="px-3 py-1.5 rounded-full bg-[#00A884] hover:bg-[#008F72] text-white text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+              className="px-3 py-1.5 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Create channel</span>
@@ -652,20 +652,20 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
 
           {allChannels.length > 0 && (
             <div className="px-4 pb-2">
-              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#F0F2F5] dark:bg-[#202C33]">
-                <Search className="w-4 h-4 text-[#667781] dark:text-[#8696A0] shrink-0" />
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B]">
+                <Search className="w-4 h-4 text-[#657A94] dark:text-[#7C92AD] shrink-0" />
                 <input
                   type="text"
                   value={channelSearch}
                   onChange={(e) => setChannelSearch(e.target.value)}
                   placeholder="Search channels..."
-                  className="flex-1 bg-transparent text-xs text-[#111B21] dark:text-[#E9EDEF] placeholder:text-[#667781] dark:placeholder:text-[#8696A0] focus:outline-none"
+                  className="flex-1 bg-transparent text-xs text-[#0B1220] dark:text-[#EEF4FC] placeholder:text-[#657A94] dark:placeholder:text-[#7C92AD] focus:outline-none"
                 />
                 {channelSearch && (
                   <button
                     type="button"
                     onClick={() => setChannelSearch('')}
-                    className="text-[#667781] hover:text-[#111B21] cursor-pointer"
+                    className="text-[#657A94] hover:text-[#0B1220] cursor-pointer"
                     aria-label="Clear channel search"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -677,13 +677,13 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
 
           {allChannels.length === 0 ? (
             <div className="px-6 py-8 text-center space-y-2">
-              <div className="w-12 h-12 rounded-2xl bg-[#00A884]/15 text-[#00A884] flex items-center justify-center mx-auto">
+              <div className="w-12 h-12 rounded-2xl bg-[#1682FB]/15 text-[#1682FB] flex items-center justify-center mx-auto">
                 <Megaphone className="w-6 h-6" />
               </div>
-              <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+              <p className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                 No channels yet
               </p>
-              <p className="text-xs text-[#667781] dark:text-[#8696A0] max-w-xs mx-auto">
+              <p className="text-xs text-[#657A94] dark:text-[#7C92AD] max-w-xs mx-auto">
                 Create your own channel to broadcast updates, photos, and videos to followers.
               </p>
             </div>
@@ -711,7 +711,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                       setActiveChannelId(ch.channelId);
                     }
                   }}
-                  className="px-4 py-3 flex items-start gap-3.5 hover:bg-[#F5F6F6] dark:hover:bg-[#202C33] cursor-pointer transition-colors"
+                  className="px-4 py-3 flex items-start gap-3.5 hover:bg-[#EDF2F8] dark:hover:bg-[#17212B] cursor-pointer transition-colors"
                 >
                   <button
                     type="button"
@@ -726,7 +726,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                   </button>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[15px] font-semibold text-[#111B21] dark:text-[#E9EDEF] truncate">
+                      <span className="text-[15px] font-semibold text-[#0B1220] dark:text-[#EEF4FC] truncate">
                         {ch.name}
                       </span>
                       <button
@@ -737,8 +737,8 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                         }}
                         className={`px-3 py-1 rounded-full text-xs font-medium shrink-0 cursor-pointer transition-colors ${
                           isFollowing
-                            ? 'bg-[#F0F2F5] dark:bg-[#202C33] text-[#54656F] dark:text-[#AEBAC1]'
-                            : 'bg-[#D9FDD3] dark:bg-[#00A884]/20 text-[#008069] dark:text-[#00A884]'
+                            ? 'bg-[#EFF3F8] dark:bg-[#17212B] text-[#4D627B] dark:text-[#9DB2CB]'
+                            : 'bg-[#E3F1FF] dark:bg-[#1682FB]/20 text-[#1668C7] dark:text-[#1682FB]'
                         }`}
                       >
                         {isFollowing ? (
@@ -750,10 +750,10 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                         )}
                       </button>
                     </div>
-                    <p className="text-xs text-[#667781] dark:text-[#8696A0] mt-0.5 line-clamp-1">
+                    <p className="text-xs text-[#657A94] dark:text-[#7C92AD] mt-0.5 line-clamp-1">
                       {ch.lastPostText || ch.description || 'Tap to view channel posts'}
                     </p>
-                    <p className="text-[11px] text-[#008069] dark:text-[#00A884] mt-0.5 tabular-nums">
+                    <p className="text-[11px] text-[#1668C7] dark:text-[#1682FB] mt-0.5 tabular-nums">
                       {ch.followerCount.toLocaleString()} followers
                     </p>
                   </div>
@@ -769,16 +769,16 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
           <form
             onSubmit={handleCreateChannelSubmit}
-            className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-2xl p-5 space-y-4 shadow-xl border border-black/10 dark:border-white/10"
+            className="w-full max-w-md bg-white dark:bg-[#17212B] rounded-t-3xl sm:rounded-2xl p-5 space-y-4 shadow-xl border border-black/10 dark:border-white/10"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+              <h2 className="text-base font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                 Create Channel
               </h2>
               <button
                 type="button"
                 onClick={() => setShowCreateChannel(false)}
-                className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-[#667781] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-[#657A94] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -798,7 +798,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                   size="xl"
                   isCommunity
                 />
-                <span className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-[#00A884] text-white flex items-center justify-center shadow">
+                <span className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-[#1682FB] text-white flex items-center justify-center shadow">
                   <Camera className="w-4 h-4" />
                 </span>
                 <input
@@ -812,7 +812,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
+                <label className="block text-xs font-medium text-[#1668C7] dark:text-[#1682FB] mb-1">
                   Channel Name
                 </label>
                 <input
@@ -822,12 +822,12 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                   value={newChannelName}
                   onChange={(e) => setNewChannelName(e.target.value)}
                   placeholder="e.g. Tech News Daily"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-sm text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#008069] dark:text-[#00A884] mb-1">
+                <label className="block text-xs font-medium text-[#1668C7] dark:text-[#1682FB] mb-1">
                   Description
                 </label>
                 <textarea
@@ -836,7 +836,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                   value={newChannelDesc}
                   onChange={(e) => setNewChannelDesc(e.target.value)}
                   placeholder="Describe your channel for followers..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none focus:ring-2 focus:ring-[#00A884] resize-none"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-sm text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#1682FB] resize-none"
                 />
               </div>
             </div>
@@ -844,7 +844,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
             <button
               type="submit"
               disabled={!newChannelName.trim() || creatingChannel}
-              className="w-full min-h-[46px] py-2.5 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full min-h-[46px] py-2.5 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
             >
               {creatingChannel && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>{creatingChannel ? 'Creating...' : 'Create Channel'}</span>
@@ -857,9 +857,9 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
       {activeChannel && (
         <div
           style={{ height: 'var(--visual-viewport-height, 100dvh)' }}
-          className="fixed inset-0 z-40 md:absolute md:inset-0 md:h-full bg-[#EFEAE2] dark:bg-[#0B141A] flex flex-col min-h-0"
+          className="fixed inset-0 z-40 md:absolute md:inset-0 md:h-full bg-[#D9E6F2] dark:bg-[#0E1621] flex flex-col min-h-0"
         >
-          <header className="min-h-[56px] pt-safe px-2 sm:px-4 flex items-center justify-between bg-[#008069] dark:bg-[#202C33] text-white shrink-0">
+          <header className="min-h-[56px] pt-safe px-2 sm:px-4 flex items-center justify-between bg-[#1668C7] dark:bg-[#17212B] text-white shrink-0">
             <div className="flex items-center gap-2 min-w-0 flex-1">
               <button
                 type="button"
@@ -932,7 +932,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                 aria-label="Copy channel link"
               >
                 {copiedChannelId === activeChannel.channelId ? (
-                  <Check className="w-4 h-4 text-[#D9FDD3]" />
+                  <Check className="w-4 h-4 text-[#E3F1FF]" />
                 ) : (
                   <Copy className="w-4 h-4" />
                 )}
@@ -943,7 +943,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                 className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer ${
                   isFollowingChannel(activeChannel)
                     ? 'bg-white/15 text-white'
-                    : 'bg-[#25D366] text-white'
+                    : 'bg-[#2AABEE] text-white'
                 }`}
               >
                 {isFollowingChannel(activeChannel) ? 'Following' : 'Follow'}
@@ -990,10 +990,10 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
               };
               const isChannelOwner = activeChannel.ownerId === currentUser.uid;
               return (
-                <div className="max-w-lg mx-auto rounded-2xl bg-white dark:bg-[#202C33] border border-black/5 dark:border-white/10 p-3 space-y-2.5">
+                <div className="max-w-lg mx-auto rounded-2xl bg-white dark:bg-[#17212B] border border-black/5 dark:border-white/10 p-3 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex flex-wrap items-center gap-2 text-[#54656F] dark:text-[#AEBAC1]">
-                      <span className="px-2 py-0.5 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#25D366] font-semibold">
+                    <div className="flex flex-wrap items-center gap-2 text-[#4D627B] dark:text-[#9DB2CB]">
+                      <span className="px-2 py-0.5 rounded-full bg-[#1682FB]/15 text-[#1668C7] dark:text-[#2AABEE] font-semibold">
                         {cx.isPrivate ? 'Private' : 'Public'}
                       </span>
                       <span className="tabular-nums">
@@ -1007,7 +1007,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowChannelTools((v) => !v)}
-                      className="text-xs font-semibold text-[#008069] dark:text-[#25D366] cursor-pointer"
+                      className="text-xs font-semibold text-[#1668C7] dark:text-[#2AABEE] cursor-pointer"
                     >
                       {showChannelTools ? 'Hide Tools' : 'Channel Tools'}
                     </button>
@@ -1034,7 +1034,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                           <button
                             type="button"
                             onClick={() => patchExtras({ isPrivate: !cx.isPrivate })}
-                            className="py-1.5 rounded-lg bg-[#F0F2F5] dark:bg-[#2A3942] font-semibold cursor-pointer"
+                            className="py-1.5 rounded-lg bg-[#EFF3F8] dark:bg-[#233245] font-semibold cursor-pointer"
                           >
                             {cx.isPrivate ? 'Make Public' : 'Make Private'}
                           </button>
@@ -1044,7 +1044,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                             className={`py-1.5 rounded-lg font-semibold cursor-pointer ${
                               cx.monetizationEnabled
                                 ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
-                                : 'bg-[#F0F2F5] dark:bg-[#2A3942]'
+                                : 'bg-[#EFF3F8] dark:bg-[#233245]'
                             }`}
                           >
                             Monetize: {cx.monetizationEnabled ? 'ON' : 'OFF'}
@@ -1054,8 +1054,8 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                             onClick={() => patchExtras({ subscriptionsEnabled: !cx.subscriptionsEnabled })}
                             className={`py-1.5 rounded-lg font-semibold cursor-pointer ${
                               cx.subscriptionsEnabled
-                                ? 'bg-[#00A884]/20 text-[#008069] dark:text-[#25D366]'
-                                : 'bg-[#F0F2F5] dark:bg-[#2A3942]'
+                                ? 'bg-[#1682FB]/20 text-[#1668C7] dark:text-[#2AABEE]'
+                                : 'bg-[#EFF3F8] dark:bg-[#233245]'
                             }`}
                           >
                             Subs: {cx.subscriptionsEnabled ? 'ON' : 'OFF'}
@@ -1077,7 +1077,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                             value={storyDraft}
                             onChange={(e) => setStoryDraft(e.target.value)}
                             placeholder="Add channel story..."
-                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#F0F2F5] dark:bg-[#2A3942] focus:outline-none"
+                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#EFF3F8] dark:bg-[#233245] focus:outline-none"
                           />
                           <button
                             type="button"
@@ -1096,7 +1096,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                               });
                               setStoryDraft('');
                             }}
-                            className="px-3 py-1.5 rounded-lg bg-[#00A884] text-white font-semibold cursor-pointer"
+                            className="px-3 py-1.5 rounded-lg bg-[#1682FB] text-white font-semibold cursor-pointer"
                           >
                             + Story
                           </button>
@@ -1104,8 +1104,8 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                       )}
 
                       {/* Giveaway */}
-                      <div className="space-y-1.5 p-2 rounded-xl bg-[#F0F2F5] dark:bg-[#2A3942]">
-                        <div className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                      <div className="space-y-1.5 p-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245]">
+                        <div className="font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                           🎁 Giveaway {cx.giveawayTitle ? `· ${cx.giveawayTitle}` : ''}
                         </div>
                         {isChannelOwner && !cx.giveawayTitle && (
@@ -1115,7 +1115,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                               value={giveawayDraft}
                               onChange={(e) => setGiveawayDraft(e.target.value)}
                               placeholder="Prize name..."
-                              className="flex-1 px-2 py-1 rounded bg-white dark:bg-[#202C33] focus:outline-none"
+                              className="flex-1 px-2 py-1 rounded bg-white dark:bg-[#17212B] focus:outline-none"
                             />
                             <button
                               type="button"
@@ -1124,7 +1124,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                                 patchExtras({ giveawayTitle: giveawayDraft.trim() });
                                 setGiveawayDraft('');
                               }}
-                              className="px-2.5 py-1 rounded bg-[#00A884] text-white font-semibold cursor-pointer"
+                              className="px-2.5 py-1 rounded bg-[#1682FB] text-white font-semibold cursor-pointer"
                             >
                               Start
                             </button>
@@ -1141,7 +1141,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                                   giveawayEntries: [...cx.giveawayEntries, currentUser.displayName],
                                 })
                               }
-                              className="px-2.5 py-1 rounded bg-[#00A884] disabled:opacity-50 text-white font-semibold cursor-pointer"
+                              className="px-2.5 py-1 rounded bg-[#1682FB] disabled:opacity-50 text-white font-semibold cursor-pointer"
                             >
                               {cx.giveawayEntries.includes(currentUser.displayName) ? 'Joined ✓' : 'Join Giveaway'}
                             </button>
@@ -1151,16 +1151,16 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
 
                       {/* Discussion Comments */}
                       <div className="space-y-1.5">
-                        <div className="font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+                        <div className="font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                           Discussion ({cx.comments.length})
                         </div>
                         <div className="space-y-1 max-h-28 overflow-y-auto">
                           {cx.comments.map((cm) => (
                             <div
                               key={cm.id}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#F0F2F5] dark:bg-[#2A3942]"
+                              className="px-2.5 py-1.5 rounded-lg bg-[#EFF3F8] dark:bg-[#233245]"
                             >
-                              <span className="font-semibold text-[#008069] dark:text-[#25D366]">
+                              <span className="font-semibold text-[#1668C7] dark:text-[#2AABEE]">
                                 {cm.author}:{' '}
                               </span>
                               <span>{cm.text}</span>
@@ -1173,7 +1173,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                             value={commentDraft}
                             onChange={(e) => setCommentDraft(e.target.value)}
                             placeholder="Add a comment..."
-                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#F0F2F5] dark:bg-[#2A3942] focus:outline-none"
+                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#EFF3F8] dark:bg-[#233245] focus:outline-none"
                           />
                           <button
                             type="button"
@@ -1192,7 +1192,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                               });
                               setCommentDraft('');
                             }}
-                            className="px-3 py-1.5 rounded-lg bg-[#00A884] text-white font-semibold cursor-pointer"
+                            className="px-3 py-1.5 rounded-lg bg-[#1682FB] text-white font-semibold cursor-pointer"
                           >
                             Post
                           </button>
@@ -1205,17 +1205,17 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
             })()}
 
             {postsLoading ? (
-              <div className="py-12 flex items-center justify-center text-xs text-[#667781] dark:text-[#8696A0] gap-2">
-                <Loader2 className="w-4 h-4 animate-spin text-[#00A884]" />
+              <div className="py-12 flex items-center justify-center text-xs text-[#657A94] dark:text-[#7C92AD] gap-2">
+                <Loader2 className="w-4 h-4 animate-spin text-[#1682FB]" />
                 <span>Loading channel posts...</span>
               </div>
             ) : channelPosts.length === 0 ? (
               <div className="py-16 text-center space-y-2 max-w-xs mx-auto">
-                <Megaphone className="w-10 h-10 text-[#00A884] mx-auto" />
-                <p className="text-sm font-medium text-[#111B21] dark:text-[#E9EDEF]">
+                <Megaphone className="w-10 h-10 text-[#1682FB] mx-auto" />
+                <p className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
                   No posts yet
                 </p>
-                <p className="text-xs text-[#667781] dark:text-[#8696A0]">
+                <p className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                   {activeChannel.ownerId === currentUser.uid
                     ? 'Write an announcement, photo, or video update below for your followers.'
                     : 'Only the channel admin can publish updates here.'}
@@ -1228,14 +1228,14 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                 return (
                   <div
                     key={post.postId}
-                    className="max-w-lg mx-auto bg-white dark:bg-[#202C33] rounded-2xl p-3.5 shadow-xs space-y-2 border border-black/5 dark:border-white/5"
+                    className="max-w-lg mx-auto bg-white dark:bg-[#17212B] rounded-2xl p-3.5 shadow-xs space-y-2 border border-black/5 dark:border-white/5"
                   >
                     <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-[#008069] dark:text-[#00A884]">
+                      <span className="font-semibold text-[#1668C7] dark:text-[#1682FB]">
                         {post.authorName}
                       </span>
                       <div className="flex items-center gap-2">
-                        <span className="text-[#667781] dark:text-[#8696A0] tabular-nums">
+                        <span className="text-[#657A94] dark:text-[#7C92AD] tabular-nums">
                           {formatShortTime(post.createdAtMs)}
                         </span>
                         {isAdmin && (
@@ -1283,7 +1283,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                     {post.text && (
                       <p
                         dir="auto"
-                        className="text-sm text-[#111B21] dark:text-[#E9EDEF] whitespace-pre-wrap leading-snug"
+                        className="text-sm text-[#0B1220] dark:text-[#EEF4FC] whitespace-pre-wrap leading-snug"
                       >
                         {post.text}
                       </p>
@@ -1324,7 +1324,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
                           liked
                             ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                            : 'bg-[#F0F2F5] dark:bg-[#2A3942] text-[#54656F] dark:text-[#AEBAC1]'
+                            : 'bg-[#EFF3F8] dark:bg-[#233245] text-[#4D627B] dark:text-[#9DB2CB]'
                         }`}
                       >
                         <Heart className={`w-3.5 h-3.5 ${liked ? 'fill-current' : ''}`} />
@@ -1338,12 +1338,12 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
           </div>
 
           {activeChannel.ownerId === currentUser.uid ? (
-            <div className="px-3 py-2.5 bg-[#F0F2F5] dark:bg-[#202C33] border-t border-black/10 dark:border-white/10 flex items-center gap-2 shrink-0">
+            <div className="px-3 py-2.5 bg-[#EFF3F8] dark:bg-[#17212B] border-t border-black/10 dark:border-white/10 flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 disabled={postSubmitting}
                 onClick={() => channelPostImageRef.current?.click()}
-                className="min-w-[40px] min-h-[40px] rounded-full bg-white dark:bg-[#2A3942] text-[#00A884] flex items-center justify-center cursor-pointer shrink-0"
+                className="min-w-[40px] min-h-[40px] rounded-full bg-white dark:bg-[#233245] text-[#1682FB] flex items-center justify-center cursor-pointer shrink-0"
                 title="Post photo"
               >
                 <ImageIcon className="w-5 h-5" />
@@ -1352,7 +1352,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                 type="button"
                 disabled={postSubmitting}
                 onClick={() => channelPostVideoRef.current?.click()}
-                className="min-w-[40px] min-h-[40px] rounded-full bg-white dark:bg-[#2A3942] text-[#00A884] flex items-center justify-center cursor-pointer shrink-0"
+                className="min-w-[40px] min-h-[40px] rounded-full bg-white dark:bg-[#233245] text-[#1682FB] flex items-center justify-center cursor-pointer shrink-0"
                 title="Post video"
               >
                 <Video className="w-5 h-5" />
@@ -1368,13 +1368,13 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                   }
                 }}
                 placeholder="Write a channel update..."
-                className="flex-1 min-w-0 px-3.5 py-2.5 rounded-full bg-white dark:bg-[#2A3942] text-sm text-[#111B21] dark:text-[#E9EDEF] focus:outline-none"
+                className="flex-1 min-w-0 px-3.5 py-2.5 rounded-full bg-white dark:bg-[#233245] text-sm text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none"
               />
               <button
                 type="button"
                 disabled={!postText.trim() || postSubmitting}
                 onClick={handlePublishChannelText}
-                className="w-11 h-11 rounded-full bg-[#00A884] hover:bg-[#008F72] disabled:opacity-50 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                className="w-11 h-11 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white flex items-center justify-center shrink-0 cursor-pointer"
                 aria-label="Send channel post"
               >
                 {postSubmitting ? (
@@ -1385,7 +1385,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
               </button>
             </div>
           ) : (
-            <div className="px-4 py-3 bg-[#F0F2F5] dark:bg-[#202C33] border-t border-black/10 dark:border-white/10 text-center text-xs text-[#667781] dark:text-[#8696A0]">
+            <div className="px-4 py-3 bg-[#EFF3F8] dark:bg-[#17212B] border-t border-black/10 dark:border-white/10 text-center text-xs text-[#657A94] dark:text-[#7C92AD]">
               Only the channel admin ({activeChannel.ownerName}) can send updates here.
             </div>
           )}
@@ -1395,15 +1395,15 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
       {/* Channel Profile Info Modal (Shows Followers Count & Info when tapping channel photo) */}
       {channelInfoTarget && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
-          <div className="w-full max-w-md bg-white dark:bg-[#202C33] rounded-t-3xl sm:rounded-2xl overflow-hidden shadow-xl border border-black/10 dark:border-white/10">
+          <div className="w-full max-w-md bg-white dark:bg-[#17212B] rounded-t-3xl sm:rounded-2xl overflow-hidden shadow-xl border border-black/10 dark:border-white/10">
             <div className="px-4 py-3 flex items-center justify-between border-b border-black/10 dark:border-white/10">
-              <h2 className="text-base font-semibold text-[#111B21] dark:text-[#E9EDEF]">
+              <h2 className="text-base font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                 Channel Info
               </h2>
               <button
                 type="button"
                 onClick={() => setChannelInfoTarget(null)}
-                className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-[#667781] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-[#657A94] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1419,22 +1419,22 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                 />
               </div>
               <div>
-                <h3 className="text-xl font-bold text-[#111B21] dark:text-[#E9EDEF]">
+                <h3 className="text-xl font-bold text-[#0B1220] dark:text-[#EEF4FC]">
                   {channelInfoTarget.name}
                 </h3>
-                <div className="mt-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#00A884] text-xs font-semibold tabular-nums">
+                <div className="mt-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#1682FB]/15 text-[#1668C7] dark:text-[#1682FB] text-xs font-semibold tabular-nums">
                   <Users className="w-3.5 h-3.5" />
                   <span>{channelInfoTarget.followerCount.toLocaleString()} followers</span>
                 </div>
               </div>
 
               {channelInfoTarget.description && (
-                <p className="text-sm text-[#54656F] dark:text-[#AEBAC1] px-2">
+                <p className="text-sm text-[#4D627B] dark:text-[#9DB2CB] px-2">
                   {channelInfoTarget.description}
                 </p>
               )}
 
-              <div className="text-xs text-[#667781] dark:text-[#8696A0]">
+              <div className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                 Admin: {channelInfoTarget.ownerName}
               </div>
 
@@ -1444,8 +1444,8 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                   onClick={() => handleFollowToggle(channelInfoTarget)}
                   className={`flex-1 min-h-[44px] py-2.5 rounded-full text-sm font-semibold cursor-pointer ${
                     isFollowingChannel(channelInfoTarget)
-                      ? 'bg-[#F0F2F5] dark:bg-[#2A3942] text-[#111B21] dark:text-[#E9EDEF]'
-                      : 'bg-[#00A884] hover:bg-[#008F72] text-white'
+                      ? 'bg-[#EFF3F8] dark:bg-[#233245] text-[#0B1220] dark:text-[#EEF4FC]'
+                      : 'bg-[#1682FB] hover:bg-[#008F72] text-white'
                   }`}
                 >
                   {isFollowingChannel(channelInfoTarget) ? 'Following' : 'Follow Channel'}
@@ -1457,7 +1457,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                     setChannelInfoTarget(null);
                     setActiveChannelId(id);
                   }}
-                  className="flex-1 min-h-[44px] py-2.5 rounded-full bg-[#00A884]/15 text-[#008069] dark:text-[#00A884] text-sm font-semibold cursor-pointer"
+                  className="flex-1 min-h-[44px] py-2.5 rounded-full bg-[#1682FB]/15 text-[#1668C7] dark:text-[#1682FB] text-sm font-semibold cursor-pointer"
                 >
                   Open Posts
                 </button>
@@ -1552,7 +1552,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
               type="button"
               onClick={handlePublishText}
               disabled={!statusText.trim()}
-              className="w-14 h-14 rounded-full bg-[#25D366] disabled:opacity-40 text-white flex items-center justify-center shadow-lg cursor-pointer"
+              className="w-14 h-14 rounded-full bg-[#2AABEE] disabled:opacity-40 text-white flex items-center justify-center shadow-lg cursor-pointer"
               aria-label="Publish status"
             >
               <Send className="w-6 h-6 ml-0.5" />
@@ -1786,7 +1786,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
               )}
 
             {replySentToast && (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#00A884] text-white text-xs font-semibold">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#1682FB] text-white text-xs font-semibold">
                 <Check className="w-3.5 h-3.5" />
                 <span>Reply sent to {activeViewing.authorName}</span>
               </div>
@@ -1860,7 +1860,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                   value={statusReplyText}
                   onChange={(e) => setStatusReplyText(e.target.value)}
                   placeholder="Reply to status..."
-                  className="flex-1 min-w-0 px-4 py-2.5 rounded-full bg-white/15 backdrop-blur-md text-sm text-white placeholder:text-white/70 border border-white/20 focus:outline-none focus:ring-2 focus:ring-[#25D366]"
+                  className="flex-1 min-w-0 px-4 py-2.5 rounded-full bg-white/15 backdrop-blur-md text-sm text-white placeholder:text-white/70 border border-white/20 focus:outline-none focus:ring-2 focus:ring-[#2AABEE]"
                 />
                 <button
                   type="button"
@@ -1892,7 +1892,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                   type="submit"
                   disabled={!statusReplyText.trim() || replySending}
                   aria-label="Send status reply"
-                  className="w-11 h-11 rounded-full bg-[#25D366] hover:bg-[#1DAA61] disabled:opacity-40 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                  className="w-11 h-11 rounded-full bg-[#2AABEE] hover:bg-[#1DAA61] disabled:opacity-40 text-white flex items-center justify-center shrink-0 cursor-pointer"
                 >
                   {replySending ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -1907,8 +1907,8 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
 
           {/* Owner-Only Status Views Drawer */}
           {showViewsDrawer && canViewStatusReaders && (
-            <div className="fixed inset-x-0 bottom-0 z-50 bg-white dark:bg-[#202C33] text-[#111B21] dark:text-[#E9EDEF] rounded-t-3xl max-h-[55vh] flex flex-col shadow-2xl border-t border-black/10 dark:border-white/10">
-              <div className="px-4 py-3 bg-[#008069] text-white rounded-t-3xl flex items-center justify-between">
+            <div className="fixed inset-x-0 bottom-0 z-50 bg-white dark:bg-[#17212B] text-[#0B1220] dark:text-[#EEF4FC] rounded-t-3xl max-h-[55vh] flex flex-col shadow-2xl border-t border-black/10 dark:border-white/10">
+              <div className="px-4 py-3 bg-[#1668C7] text-white rounded-t-3xl flex items-center justify-between">
                 <div className="text-sm font-semibold tabular-nums">
                   Viewed by {statusViews.length || activeViewing.viewerIds.length}
                 </div>
@@ -1923,19 +1923,19 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
               </div>
               <div className="flex-1 overflow-y-auto p-3 space-y-2">
                 {viewsLoading ? (
-                  <div className="py-8 flex items-center justify-center gap-2 text-xs text-[#667781]">
-                    <Loader2 className="w-4 h-4 animate-spin text-[#00A884]" />
+                  <div className="py-8 flex items-center justify-center gap-2 text-xs text-[#657A94]">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#1682FB]" />
                     <span>Loading viewers...</span>
                   </div>
                 ) : statusViews.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-[#667781] dark:text-[#8696A0]">
+                  <div className="py-8 text-center text-xs text-[#657A94] dark:text-[#7C92AD]">
                     No views yet.
                   </div>
                 ) : (
                   statusViews.map((vr) => (
                     <div
                       key={vr.viewerId}
-                      className="flex items-center justify-between gap-3 px-2 py-2 rounded-xl hover:bg-[#F0F2F5] dark:hover:bg-[#2A3942]"
+                      className="flex items-center justify-between gap-3 px-2 py-2 rounded-xl hover:bg-[#EFF3F8] dark:hover:bg-[#233245]"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <Avatar src={vr.viewerAvatar} name={vr.viewerName} size="sm" />
@@ -1946,7 +1946,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                           )}
                         </span>
                       </div>
-                      <span className="text-xs text-[#667781] dark:text-[#8696A0] tabular-nums shrink-0">
+                      <span className="text-xs text-[#657A94] dark:text-[#7C92AD] tabular-nums shrink-0">
                         {formatShortTime(vr.viewedAtMs)}
                       </span>
                     </div>

@@ -350,7 +350,7 @@ export const DEFAULT_SUITE_STATE: MingleSuiteState = {
     reactions: true,
     soundName: 'Chime',
     vibration: 'default',
-    ledColor: '#00A884',
+    ledColor: '#1682FB',
     previewMode: 'full',
     lockScreenPrivacy: false,
     priority: 'normal',
@@ -380,7 +380,7 @@ export const DEFAULT_SUITE_STATE: MingleSuiteState = {
   },
   appearance: {
     themeMode: 'dark',
-    accentColor: '#00A884',
+    accentColor: '#1682FB',
     fontFamily: 'default',
     appIcon: 'classic',
     splashStyle: 'wave',
@@ -576,7 +576,7 @@ export function applyAppearanceToDocument(
 ): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  root.style.setProperty('--mw-accent', appearance.accentColor || '#00A884');
+  root.style.setProperty('--mw-accent', appearance.accentColor || '#1682FB');
   root.dir = appearance.rtlEnabled ? 'rtl' : 'ltr';
   const fontMap: Record<AppearanceSettings['fontFamily'], string> = {
     default: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif",
@@ -608,7 +608,7 @@ export function formatBytes(bytes: number): string {
 }
 
 export const ACCENT_PRESETS: { name: string; color: string }[] = [
-  { name: 'Wave Green', color: '#00A884' },
+  { name: 'Wave Green', color: '#1682FB' },
   { name: 'Ocean Blue', color: '#0284C7' },
   { name: 'Royal Violet', color: '#7C3AED' },
   { name: 'Sunset Rose', color: '#E11D48' },

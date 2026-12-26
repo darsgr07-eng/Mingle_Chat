@@ -27,7 +27,19 @@ import {
   X,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
-import { apiFetch, formatApiHttpError } from '../lib/api';
+import {
+  apiFetch,
+  formatApiHttpError,
+  isStaticMissingBackendResponse,
+  markStaticBackendMissing,
+  shouldBypassMissingBackend,
+} from '../lib/api';
+import {
+  generateGeminiAssistantReply,
+  generateGeminiSummarizeCall,
+  generateGeminiTranscribe,
+  getStoredGeminiApiKey,
+} from '../lib/geminiClient';
 import type { CallRecordingItem } from '../lib/features';
 import {
   createNoiseFilteredMicStream,
@@ -1050,21 +1062,48 @@ export const CallScreen: React.FC<CallScreenProps> = ({
     }
     setTranscribingRec(true);
     try {
-      const res = await apiFetch('/api/ai/transcribe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ audioDataUrl: savedRecNotice.item.audioDataUrl }),
-      });
-      const data = (await res.json()) as { transcript?: string; error?: string };
-      if (!res.ok || !data.transcript) {
-        showNotice(data.error || 'Could not transcribe recording right now.');
+      let transcript = '';
+      if (!shouldBypassMissingBackend()) {
+        const res = await apiFetch('/api/ai/transcribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ audioDataUrl: savedRecNotice.item.audioDataUrl }),
+        });
+        const raw = await res.text();
+        const data = (() => {
+          try {
+            return JSON.parse(raw) as { transcript?: string; error?: string };
+          } catch {
+            return {};
+          }
+        })();
+        if (res.ok && data.transcript) {
+          transcript = data.transcript;
+        } else if (isStaticMissingBackendResponse(res, raw)) {
+          markStaticBackendMissing();
+          if (getStoredGeminiApiKey()) {
+            transcript = await generateGeminiTranscribe(savedRecNotice.item.audioDataUrl);
+          }
+        } else {
+          showNotice(data.error || 'Could not transcribe recording right now.');
+          return;
+        }
+      } else if (getStoredGeminiApiKey()) {
+        transcript = await generateGeminiTranscribe(savedRecNotice.item.audioDataUrl);
+      } else {
+        showNotice('Enter your free Gemini API key in Settings → Help to transcribe calls here.');
         return;
       }
-      const updated = { ...savedRecNotice.item, transcript: data.transcript };
+
+      if (!transcript) {
+        showNotice('Could not transcribe recording right now.');
+        return;
+      }
+      const updated = { ...savedRecNotice.item, transcript };
       setSavedRecNotice({ ...savedRecNotice, item: updated });
       onSaveRecording?.(updated);
-    } catch {
-      showNotice('Transcription service unavailable right now.');
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Transcription service unavailable right now.');
     } finally {
       setTranscribingRec(false);
     }
@@ -1083,25 +1122,60 @@ export const CallScreen: React.FC<CallScreenProps> = ({
     }
     setSummarizingRec(true);
     try {
-      const res = await apiFetch('/api/ai/summarize-call', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      let summary = '';
+      if (!shouldBypassMissingBackend()) {
+        const res = await apiFetch('/api/ai/summarize-call', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            transcript,
+            peerName: savedRecNotice.item.peerName,
+            durationSec: savedRecNotice.item.durationSec,
+          }),
+        });
+        const raw = await res.text();
+        const data = (() => {
+          try {
+            return JSON.parse(raw) as { summary?: string; error?: string };
+          } catch {
+            return {};
+          }
+        })();
+        if (res.ok && data.summary) {
+          summary = data.summary;
+        } else if (isStaticMissingBackendResponse(res, raw)) {
+          markStaticBackendMissing();
+          if (getStoredGeminiApiKey()) {
+            summary = await generateGeminiSummarizeCall({
+              transcript,
+              peerName: savedRecNotice.item.peerName,
+              durationSec: savedRecNotice.item.durationSec,
+            });
+          }
+        } else {
+          showNotice(data.error || 'Could not generate summary.');
+          return;
+        }
+      } else if (getStoredGeminiApiKey()) {
+        summary = await generateGeminiSummarizeCall({
           transcript,
           peerName: savedRecNotice.item.peerName,
           durationSec: savedRecNotice.item.durationSec,
-        }),
-      });
-      const data = (await res.json()) as { summary?: string; error?: string };
-      if (!res.ok || !data.summary) {
-        showNotice(data.error || 'Could not generate summary.');
+        });
+      } else {
+        showNotice('Enter your free Gemini API key in Settings → Help to summarize calls here.');
         return;
       }
-      const updated = { ...savedRecNotice.item, summary: data.summary };
+
+      if (!summary) {
+        showNotice('Could not generate summary.');
+        return;
+      }
+      const updated = { ...savedRecNotice.item, summary };
       setSavedRecNotice({ ...savedRecNotice, item: updated });
       onSaveRecording?.(updated);
-    } catch {
-      showNotice('Summary service unavailable right now.');
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Summary service unavailable right now.');
     } finally {
       setSummarizingRec(false);
     }
@@ -1113,28 +1187,59 @@ export const CallScreen: React.FC<CallScreenProps> = ({
   }) => {
     setThinking(true);
     try {
-      const res = await apiFetch('/api/assistant/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: payload.message || '',
-          audioDataUrl: payload.audioDataUrl || '',
+      let data: { reply?: string; transcript?: string; error?: string } = {};
+      let ok = false;
+
+      if (!shouldBypassMissingBackend()) {
+        const res = await apiFetch('/api/assistant/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: payload.message || '',
+            audioDataUrl: payload.audioDataUrl || '',
+            userName,
+            preferredLanguage,
+            voiceType: assistantVoice,
+            history: [],
+          }),
+        });
+        const rawText = await res.text();
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          data = {
+            error: res.ok ? rawText : formatApiHttpError(res.status, rawText),
+          };
+        }
+        if (res.ok) {
+          ok = true;
+        } else if (isStaticMissingBackendResponse(res, rawText)) {
+          markStaticBackendMissing();
+          if (getStoredGeminiApiKey()) {
+            const direct = await generateGeminiAssistantReply({
+              prompt: payload.message || 'Voice question',
+              audioDataUrl: payload.audioDataUrl || undefined,
+              userName,
+              preferredLanguage,
+            });
+            data = { reply: direct.reply, transcript: direct.transcript };
+            ok = true;
+          }
+        }
+      } else if (getStoredGeminiApiKey()) {
+        const direct = await generateGeminiAssistantReply({
+          prompt: payload.message || 'Voice question',
+          audioDataUrl: payload.audioDataUrl || undefined,
           userName,
           preferredLanguage,
-          voiceType: assistantVoice,
-          history: [],
-        }),
-      });
-      const rawText = await res.text();
-      let data: { reply?: string; transcript?: string; error?: string } = {};
-      try {
-        data = JSON.parse(rawText);
-      } catch {
-        data = {
-          error: res.ok ? rawText : formatApiHttpError(res.status, rawText),
-        };
+        });
+        data = { reply: direct.reply, transcript: direct.transcript };
+        ok = true;
+      } else {
+        data.error = 'Enter your free Google AI Studio Gemini API key in Settings → Help to use AI Voice Call here.';
       }
-      if (!res.ok) {
+
+      if (!ok) {
         setLiveAnswer(data.error || 'Could not reach MingleWaveChat Assistant.');
         return;
       }

@@ -1,5 +1,10 @@
 // Pure Web Audio API sound effects + Gemini TTS speech playback with Kashmiri/Urdu/Hindi/English support
-import { apiFetch } from './api';
+import {
+  apiFetch,
+  isStaticMissingBackendResponse,
+  markStaticBackendMissing,
+  shouldBypassMissingBackend,
+} from './api';
 
 let audioCtx: AudioContext | null = null;
 let currentSpeechAudio: HTMLAudioElement | null = null;
@@ -299,7 +304,7 @@ export async function speakAssistantText(
   };
 
   let ttsError = '';
-  if (Date.now() >= serverTtsBlockedUntil) {
+  if (!shouldBypassMissingBackend() && Date.now() >= serverTtsBlockedUntil) {
     const controller = new AbortController();
     currentFetchController = controller;
 
@@ -364,6 +369,10 @@ export async function speakAssistantText(
           ttsError = data.notice;
         }
       } else {
+        if (isStaticMissingBackendResponse(res)) {
+          markStaticBackendMissing();
+          serverTtsBlockedUntil = Date.now() + 30 * 60 * 1000;
+        }
         const errData = (await res.json().catch(() => ({}))) as { error?: string };
         ttsError = errData.error || `TTS service error (${res.status})`;
       }

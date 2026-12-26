@@ -25,7 +25,17 @@ import {
   X,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
-import { apiFetch } from '../lib/api';
+import {
+  apiFetch,
+  isStaticMissingBackendResponse,
+  markStaticBackendMissing,
+  shouldBypassMissingBackend,
+} from '../lib/api';
+import {
+  generateGeminiSummarizeCall,
+  generateGeminiTranscribe,
+  getStoredGeminiApiKey,
+} from '../lib/geminiClient';
 import {
   assessPhoneSpamRisk,
   getPlanSpecById,
@@ -194,24 +204,51 @@ export const CallsTab: React.FC<CallsTabProps> = ({
     setBusyRecId(rec.id);
     setRecNotice('');
     try {
-      const res = await apiFetch('/api/ai/transcribe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ audioDataUrl: rec.audioDataUrl }),
-      });
-      const data = (await res.json()) as { transcript?: string; error?: string };
-      if (!res.ok || !data.transcript) {
-        setRecNotice(data.error || 'Transcription failed.');
+      let transcript = '';
+      if (!shouldBypassMissingBackend()) {
+        const res = await apiFetch('/api/ai/transcribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ audioDataUrl: rec.audioDataUrl }),
+        });
+        const raw = await res.text();
+        const data = (() => {
+          try {
+            return JSON.parse(raw) as { transcript?: string; error?: string };
+          } catch {
+            return {};
+          }
+        })();
+        if (res.ok && data.transcript) {
+          transcript = data.transcript;
+        } else if (isStaticMissingBackendResponse(res, raw)) {
+          markStaticBackendMissing();
+          if (getStoredGeminiApiKey()) {
+            transcript = await generateGeminiTranscribe(rec.audioDataUrl);
+          }
+        } else {
+          setRecNotice(data.error || 'Transcription failed.');
+          return;
+        }
+      } else if (getStoredGeminiApiKey()) {
+        transcript = await generateGeminiTranscribe(rec.audioDataUrl);
+      } else {
+        setRecNotice('Enter your free Gemini API key in Settings → Help to transcribe calls here.');
+        return;
+      }
+
+      if (!transcript) {
+        setRecNotice('Transcription failed.');
         return;
       }
       onUpdateFeatures((prev) => ({
         ...prev,
         callRecordings: prev.callRecordings.map((r) =>
-          r.id === rec.id ? { ...r, transcript: data.transcript! } : r
+          r.id === rec.id ? { ...r, transcript } : r
         ),
       }));
-    } catch {
-      setRecNotice('Network error while transcribing.');
+    } catch (err) {
+      setRecNotice(err instanceof Error ? err.message : 'Network error while transcribing.');
     } finally {
       setBusyRecId(null);
     }
@@ -229,28 +266,63 @@ export const CallsTab: React.FC<CallsTabProps> = ({
     setBusyRecId(rec.id);
     setRecNotice('');
     try {
-      const res = await apiFetch('/api/ai/summarize-call', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      let summary = '';
+      if (!shouldBypassMissingBackend()) {
+        const res = await apiFetch('/api/ai/summarize-call', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            transcript: rec.transcript,
+            peerName: rec.peerName,
+            durationSec: rec.durationSec,
+          }),
+        });
+        const raw = await res.text();
+        const data = (() => {
+          try {
+            return JSON.parse(raw) as { summary?: string; error?: string };
+          } catch {
+            return {};
+          }
+        })();
+        if (res.ok && data.summary) {
+          summary = data.summary;
+        } else if (isStaticMissingBackendResponse(res, raw)) {
+          markStaticBackendMissing();
+          if (getStoredGeminiApiKey()) {
+            summary = await generateGeminiSummarizeCall({
+              transcript: rec.transcript,
+              peerName: rec.peerName,
+              durationSec: rec.durationSec,
+            });
+          }
+        } else {
+          setRecNotice(data.error || 'AI summary failed.');
+          return;
+        }
+      } else if (getStoredGeminiApiKey()) {
+        summary = await generateGeminiSummarizeCall({
           transcript: rec.transcript,
           peerName: rec.peerName,
           durationSec: rec.durationSec,
-        }),
-      });
-      const data = (await res.json()) as { summary?: string; error?: string };
-      if (!res.ok || !data.summary) {
-        setRecNotice(data.error || 'AI summary failed.');
+        });
+      } else {
+        setRecNotice('Enter your free Gemini API key in Settings → Help to summarize calls here.');
+        return;
+      }
+
+      if (!summary) {
+        setRecNotice('AI summary failed.');
         return;
       }
       onUpdateFeatures((prev) => ({
         ...prev,
         callRecordings: prev.callRecordings.map((r) =>
-          r.id === rec.id ? { ...r, summary: data.summary! } : r
+          r.id === rec.id ? { ...r, summary } : r
         ),
       }));
-    } catch {
-      setRecNotice('Network error while summarizing.');
+    } catch (err) {
+      setRecNotice(err instanceof Error ? err.message : 'Network error while summarizing.');
     } finally {
       setBusyRecId(null);
     }

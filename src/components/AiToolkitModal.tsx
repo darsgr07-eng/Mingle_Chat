@@ -15,7 +15,18 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import { apiFetch } from '../lib/api';
+import {
+  apiFetch,
+  isStaticMissingBackendResponse,
+  markStaticBackendMissing,
+  shouldBypassMissingBackend,
+} from '../lib/api';
+import {
+  generateGeminiImageSvg,
+  generateGeminiOcr,
+  generateGeminiToolkit,
+  getStoredGeminiApiKey,
+} from '../lib/geminiClient';
 import type { MingleSuiteState } from '../lib/suiteStore';
 import type { ChatMessage, ChatThread } from '../types/whatsapp';
 
@@ -82,32 +93,58 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
     }
     setLoading(true);
     try {
-      const resp = await apiFetch('/api/ai/toolkit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: runMode,
-          text: textValue.trim(),
-          context: extraContext.trim(),
-          tone,
-          targetLanguage: targetLang,
-        }),
-      });
-      const data = (await resp.json().catch(() => ({}))) as {
-        result?: string;
-        suggestions?: string[];
-        error?: string;
-      };
-      if (!resp.ok) {
-        setError(data.error || 'AI request failed.');
+      if (!shouldBypassMissingBackend()) {
+        const resp = await apiFetch('/api/ai/toolkit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mode: runMode,
+            text: textValue.trim(),
+            context: extraContext.trim(),
+            tone,
+            targetLanguage: targetLang,
+          }),
+        });
+        const raw = await resp.text();
+        const data = (() => {
+          try {
+            return JSON.parse(raw) as { result?: string; suggestions?: string[]; error?: string };
+          } catch {
+            return {};
+          }
+        })();
+        if (resp.ok) {
+          setOutput(data.result || '');
+          if (Array.isArray(data.suggestions)) {
+            setSuggestions(data.suggestions);
+          }
+          return;
+        }
+        if (isStaticMissingBackendResponse(resp, raw)) {
+          markStaticBackendMissing();
+        } else {
+          setError(data.error || 'AI request failed.');
+          return;
+        }
+      }
+
+      if (!getStoredGeminiApiKey()) {
+        setError('Enter your free Google AI Studio Gemini API key in Settings → Help to use AI Toolkit here.');
         return;
       }
-      setOutput(data.result || '');
-      if (Array.isArray(data.suggestions)) {
-        setSuggestions(data.suggestions);
+      const direct = await generateGeminiToolkit({
+        mode: runMode,
+        text: textValue.trim(),
+        context: extraContext.trim(),
+        tone,
+        targetLanguage: targetLang,
+      });
+      setOutput(direct.result || '');
+      if (Array.isArray(direct.suggestions)) {
+        setSuggestions(direct.suggestions);
       }
-    } catch {
-      setError('Could not reach AI service.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not reach AI service.');
     } finally {
       setLoading(false);
     }
@@ -138,22 +175,42 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
         reader.onerror = () => reject(new Error('File read failed'));
         reader.readAsDataURL(file);
       });
-      const resp = await apiFetch('/api/ai/ocr', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: dataUrl,
-          mimeType: file.type || 'image/png',
-        }),
-      });
-      const data = (await resp.json().catch(() => ({}))) as { text?: string; error?: string };
-      if (!resp.ok) {
-        setError(data.error || 'OCR failed.');
+      if (!shouldBypassMissingBackend()) {
+        const resp = await apiFetch('/api/ai/ocr', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imageBase64: dataUrl,
+            mimeType: file.type || 'image/png',
+          }),
+        });
+        const raw = await resp.text();
+        const data = (() => {
+          try {
+            return JSON.parse(raw) as { text?: string; error?: string };
+          } catch {
+            return {};
+          }
+        })();
+        if (resp.ok) {
+          setOutput(data.text || 'No readable text found.');
+          return;
+        }
+        if (isStaticMissingBackendResponse(resp, raw)) {
+          markStaticBackendMissing();
+        } else {
+          setError(data.error || 'OCR failed.');
+          return;
+        }
+      }
+      if (!getStoredGeminiApiKey()) {
+        setError('Enter your free Google AI Studio Gemini API key in Settings → Help to run OCR here.');
         return;
       }
-      setOutput(data.text || 'No readable text found.');
-    } catch {
-      setError('Could not run OCR on that image.');
+      const ocrText = await generateGeminiOcr(dataUrl, file.type || 'image/png');
+      setOutput(ocrText || 'No readable text found.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not run OCR on that image.');
     } finally {
       setLoading(false);
       e.target.value = '';
@@ -178,28 +235,51 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
       background: 'Atmospheric minimalist chat wallpaper background, soft aesthetic gradients: ',
       edit: 'Enhanced reimagined digital artwork edited with cinematic lighting: ',
     };
+    const finalPrompt = `${prefixMap[createKind]}${createPrompt.trim()}`;
     setLoading(true);
     try {
-      const resp = await apiFetch('/api/ai/image', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: `${prefixMap[createKind]}${createPrompt.trim()}` }),
-      });
-      const data = (await resp.json().catch(() => ({}))) as {
-        imageDataUrl?: string;
-        dataUrl?: string;
-        title?: string;
-        caption?: string;
-        error?: string;
-      };
-      if (!resp.ok) {
-        setError(data.error || 'Could not generate artwork.');
+      if (!shouldBypassMissingBackend()) {
+        const resp = await apiFetch('/api/ai/image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt: finalPrompt }),
+        });
+        const raw = await resp.text();
+        const data = (() => {
+          try {
+            return JSON.parse(raw) as {
+              imageUrl?: string;
+              imageDataUrl?: string;
+              dataUrl?: string;
+              title?: string;
+              caption?: string;
+              error?: string;
+            };
+          } catch {
+            return {};
+          }
+        })();
+        if (resp.ok) {
+          setGeneratedImg(data.imageUrl || data.imageDataUrl || data.dataUrl || '');
+          setOutput(`${data.title || 'Generated Artwork'}\n${data.caption || ''}`.trim());
+          return;
+        }
+        if (isStaticMissingBackendResponse(resp, raw)) {
+          markStaticBackendMissing();
+        } else {
+          setError(data.error || 'Could not generate artwork.');
+          return;
+        }
+      }
+      if (!getStoredGeminiApiKey()) {
+        setError('Enter your free Google AI Studio Gemini API key in Settings → Help to generate artwork here.');
         return;
       }
-      setGeneratedImg(data.imageDataUrl || data.dataUrl || '');
-      setOutput(`${data.title || 'Generated Artwork'}\n${data.caption || ''}`.trim());
-    } catch {
-      setError('Network error while generating artwork.');
+      const directImg = await generateGeminiImageSvg(finalPrompt);
+      setGeneratedImg(directImg.imageUrl);
+      setOutput(`${directImg.title}\n${directImg.caption}`.trim());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error while generating artwork.');
     } finally {
       setLoading(false);
     }

@@ -4,6 +4,34 @@ export function getApiUrl(path: string): string {
   return base ? `${base}${normalized}` : normalized;
 }
 
+let sessionStaticBackendMissing = false;
+
+export function markStaticBackendMissing(): void {
+  sessionStaticBackendMissing = true;
+}
+
+export function shouldBypassMissingBackend(): boolean {
+  const base = ((import.meta as unknown as { env?: { VITE_API_BASE_URL?: string } }).env?.VITE_API_BASE_URL || '').trim();
+  if (base) return false;
+  if (sessionStaticBackendMissing) return true;
+  if (typeof window !== 'undefined') {
+    const host = (window.location.hostname || '').toLowerCase();
+    if (host.endsWith('.github.io') || window.location.protocol === 'file:') {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isStaticMissingBackendResponse(res: Response, rawText?: string): boolean {
+  if (res.status === 405 || res.status === 501) return true;
+  if (res.status === 404) {
+    if (!rawText) return true;
+    return /<!doctype|<html|cannot post|not found/i.test(rawText);
+  }
+  return false;
+}
+
 function isTransientNetworkError(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
   if (err.name === 'AbortError') return false;
@@ -15,10 +43,10 @@ function isTransientNetworkError(err: unknown): boolean {
 
 export function formatApiHttpError(status: number, fallbackMessage?: string): string {
   if (status === 405) {
-    return 'AI backend does not run on static builds like GitHub Pages (HTTP 405). Full AI runs on the server build — chats, groups, communities, calls, status, and basic helper work here without any extra link.';
+    return 'AI backend does not run on static builds like GitHub Pages (HTTP 405). Add your free Google AI Studio Gemini API key in Settings → Help to run full Gemini AI directly here.';
   }
   if (status === 404 && fallbackMessage && /<!doctype|<html/i.test(fallbackMessage)) {
-    return 'AI backend endpoint was not found on this build (404). Full AI is available on the server build.';
+    return 'AI backend endpoint was not found on this build (404). Add your free Gemini API key in Settings → Help to run full Gemini AI directly here.';
   }
   const cleanFallback = (fallbackMessage || '').trim();
   if (cleanFallback && !/<!doctype|<html/i.test(cleanFallback)) {

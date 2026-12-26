@@ -61,7 +61,14 @@ import {
   sanitizeUsernameLookupKey,
 } from './lib/firebase';
 import firebaseConfig from '../firebase-applet-config.json';
-import { apiFetch, formatApiHttpError, getLocalAssistantReply } from './lib/api';
+import {
+  apiFetch,
+  formatApiHttpError,
+  getLocalAssistantReply,
+  isStaticMissingBackendResponse,
+  markStaticBackendMissing,
+  shouldBypassMissingBackend,
+} from './lib/api';
 import {
   closeIncomingCallNotification,
   notifyServerOfBugReport,
@@ -213,7 +220,13 @@ import {
   type ProfileViewDoc,
   type ProfileViewSource,
 } from './lib/profileViewsFirestore';
-import { generateGeminiAssistantReply, getStoredGeminiApiKey } from './lib/geminiClient';
+import {
+  generateGeminiAssistantReply,
+  generateGeminiAudioCompose,
+  generateGeminiImageSvg,
+  generateGeminiWebsite,
+  getStoredGeminiApiKey,
+} from './lib/geminiClient';
 
 type MingleTab = 'chats' | 'updates' | 'communities' | 'calls' | 'settings';
 
@@ -3133,51 +3146,80 @@ export default function App() {
         playReceivePop(account.notificationsEnabled);
       };
 
+      const storedApiKey = getStoredGeminiApiKey();
+
       if (effectiveMode === 'image') {
-        const res = await apiFetch('/api/ai/image', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt: payload.text }),
-        });
-        const data = (await res.json().catch(() => ({}))) as {
+        let imgData: {
           ok?: boolean;
           title?: string;
           caption?: string;
           imageUrl?: string;
           error?: string;
-        };
-        if (!res.ok || !data.imageUrl) {
+        } = {};
+        let usedClientImg = false;
+
+        if (!shouldBypassMissingBackend()) {
+          try {
+            const res = await apiFetch('/api/ai/image', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ prompt: payload.text }),
+            });
+            const rawImg = await res.text();
+            try {
+              imgData = JSON.parse(rawImg);
+            } catch {
+              imgData = {
+                error: res.ok ? rawImg : formatApiHttpError(res.status, rawImg),
+              };
+            }
+            if (!res.ok && isStaticMissingBackendResponse(res, rawImg)) {
+              markStaticBackendMissing();
+              if (storedApiKey) {
+                const directImg = await generateGeminiImageSvg(payload.text);
+                imgData = { ok: true, ...directImg };
+                usedClientImg = true;
+              }
+            } else if (!res.ok || !imgData.imageUrl) {
+              throw new Error(
+                imgData.error || formatApiHttpError(res.status, `Image studio error (${res.status})`)
+              );
+            }
+          } catch (err) {
+            if (!usedClientImg && storedApiKey && shouldBypassMissingBackend()) {
+              const directImg = await generateGeminiImageSvg(payload.text);
+              imgData = { ok: true, ...directImg };
+            } else {
+              throw err;
+            }
+          }
+        } else if (storedApiKey) {
+          const directImg = await generateGeminiImageSvg(payload.text);
+          imgData = { ok: true, ...directImg };
+        } else {
           throw new Error(
-            data.error || formatApiHttpError(res.status, `Image studio error (${res.status})`)
+            'Enter your free Google AI Studio Gemini API key in Settings → Help to generate AI images here.'
           );
         }
-        const safeImageUrl = await ensureFitImageDataUrl(data.imageUrl, 190000);
-        const caption = data.title
-          ? `${data.title}\n${data.caption || ''}`.trim()
-          : data.caption || payload.text;
+
+        if (!imgData.imageUrl) {
+          throw new Error(imgData.error || 'Could not generate artwork.');
+        }
+        const safeImageUrl = await ensureFitImageDataUrl(imgData.imageUrl, 190000);
+        const caption = imgData.title
+          ? `${imgData.title}\n${imgData.caption || ''}`.trim()
+          : imgData.caption || payload.text;
         await writeAssistantReply({
           type: 'image',
           text: caption,
           mediaUrl: safeImageUrl,
-          lastPreview: `🎨 ${data.title || 'AI Image created'}`,
+          lastPreview: `🎨 ${imgData.title || 'AI Image created'}`,
         });
         return;
       }
 
       if (effectiveMode === 'audio') {
-        const res = await apiFetch('/api/ai/audio-compose', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            topic: payload.text,
-            style: inferredStyle,
-            withMusic: inferredWithMusic,
-            preferredLanguage,
-            voiceType: assistantVoice,
-            targetDurationSec: inferredDurationSec,
-          }),
-        });
-        const data = (await res.json().catch(() => ({}))) as {
+        let data: {
           ok?: boolean;
           title?: string;
           lyrics?: string;
@@ -3194,11 +3236,83 @@ export default function App() {
           keyScale?: string;
           tempoBpm?: number;
           error?: string;
-        };
-        if (!res.ok || !data.lyrics) {
+        } = {};
+        let usedClientAudio = false;
+
+        if (!shouldBypassMissingBackend()) {
+          try {
+            const res = await apiFetch('/api/ai/audio-compose', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                topic: payload.text,
+                style: inferredStyle,
+                withMusic: inferredWithMusic,
+                preferredLanguage,
+                voiceType: assistantVoice,
+                targetDurationSec: inferredDurationSec,
+              }),
+            });
+            const rawAudio = await res.text();
+            try {
+              data = JSON.parse(rawAudio);
+            } catch {
+              data = {
+                error: res.ok ? rawAudio : formatApiHttpError(res.status, rawAudio),
+              };
+            }
+            if (!res.ok && isStaticMissingBackendResponse(res, rawAudio)) {
+              markStaticBackendMissing();
+              if (storedApiKey) {
+                const directAudio = await generateGeminiAudioCompose({
+                  topic: payload.text,
+                  style: inferredStyle,
+                  withMusic: inferredWithMusic,
+                  preferredLanguage,
+                  voiceType: assistantVoice,
+                  targetDurationSec: inferredDurationSec,
+                });
+                data = { ok: true, ...directAudio, ttsQuotaExhausted: true };
+                usedClientAudio = true;
+              }
+            } else if (!res.ok || !data.lyrics) {
+              throw new Error(
+                data.error || formatApiHttpError(res.status, `Audio studio error (${res.status})`)
+              );
+            }
+          } catch (err) {
+            if (!usedClientAudio && storedApiKey && shouldBypassMissingBackend()) {
+              const directAudio = await generateGeminiAudioCompose({
+                topic: payload.text,
+                style: inferredStyle,
+                withMusic: inferredWithMusic,
+                preferredLanguage,
+                voiceType: assistantVoice,
+                targetDurationSec: inferredDurationSec,
+              });
+              data = { ok: true, ...directAudio, ttsQuotaExhausted: true };
+            } else {
+              throw err;
+            }
+          }
+        } else if (storedApiKey) {
+          const directAudio = await generateGeminiAudioCompose({
+            topic: payload.text,
+            style: inferredStyle,
+            withMusic: inferredWithMusic,
+            preferredLanguage,
+            voiceType: assistantVoice,
+            targetDurationSec: inferredDurationSec,
+          });
+          data = { ok: true, ...directAudio, ttsQuotaExhausted: true };
+        } else {
           throw new Error(
-            data.error || formatApiHttpError(res.status, `Audio studio error (${res.status})`)
+            'Enter your free Google AI Studio Gemini API key in Settings → Help to compose songs & audio here.'
           );
+        }
+
+        if (!data.lyrics) {
+          throw new Error(data.error || 'Audio composition failed.');
         }
 
         const replyId = generateId('msg');
@@ -3206,7 +3320,7 @@ export default function App() {
         const isInstrumentalTrack = !data.audioBase64 && (Boolean(data.withMusic) || /^ai\s*music$/i.test(resolvedStyle));
         let durationSec = data.targetDurationSec || inferredDurationSec;
 
-        if (data.audioBase64 || isInstrumentalTrack) {
+        if (data.audioBase64 || isInstrumentalTrack || data.withMusic) {
           const studioResult = await buildStudioAudioBlob({
             vocalBase64: data.audioBase64 || '',
             mimeType: data.mimeType || 'audio/wav',
@@ -3258,32 +3372,71 @@ export default function App() {
             text: m.text.slice(0, 600),
           }));
 
-        const res = await apiFetch('/api/ai/code-website', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt: payload.text, history: siteHistory }),
-        });
-        const data = (await res.json().catch(() => ({}))) as {
+        let siteData: {
           ok?: boolean;
           title?: string;
           description?: string;
           htmlCode?: string;
           error?: string;
-        };
-        if (!res.ok || !data.htmlCode) {
+        } = {};
+        let usedClientSite = false;
+
+        if (!shouldBypassMissingBackend()) {
+          try {
+            const res = await apiFetch('/api/ai/code-website', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ prompt: payload.text, history: siteHistory }),
+            });
+            const rawSite = await res.text();
+            try {
+              siteData = JSON.parse(rawSite);
+            } catch {
+              siteData = {
+                error: res.ok ? rawSite : formatApiHttpError(res.status, rawSite),
+              };
+            }
+            if (!res.ok && isStaticMissingBackendResponse(res, rawSite)) {
+              markStaticBackendMissing();
+              if (storedApiKey) {
+                const directSite = await generateGeminiWebsite(payload.text, siteHistory);
+                siteData = { ok: true, ...directSite };
+                usedClientSite = true;
+              }
+            } else if (!res.ok || !siteData.htmlCode) {
+              throw new Error(
+                siteData.error || formatApiHttpError(res.status, `Website builder error (${res.status})`)
+              );
+            }
+          } catch (err) {
+            if (!usedClientSite && storedApiKey && shouldBypassMissingBackend()) {
+              const directSite = await generateGeminiWebsite(payload.text, siteHistory);
+              siteData = { ok: true, ...directSite };
+            } else {
+              throw err;
+            }
+          }
+        } else if (storedApiKey) {
+          const directSite = await generateGeminiWebsite(payload.text, siteHistory);
+          siteData = { ok: true, ...directSite };
+        } else {
           throw new Error(
-            data.error || formatApiHttpError(res.status, `Website builder error (${res.status})`)
+            'Enter your free Google AI Studio Gemini API key in Settings → Help to build websites here.'
           );
         }
 
-        let htmlDataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(data.htmlCode)}`;
-        if (htmlDataUrl.length > 199000) {
-          htmlDataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(data.htmlCode.slice(0, 62000))}`;
+        if (!siteData.htmlCode) {
+          throw new Error(siteData.error || 'Could not generate website HTML.');
         }
 
-        const siteTitle = (data.title || 'Custom AI Website').trim();
+        let htmlDataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(siteData.htmlCode)}`;
+        if (htmlDataUrl.length > 199000) {
+          htmlDataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(siteData.htmlCode.slice(0, 62000))}`;
+        }
+
+        const siteTitle = (siteData.title || 'Custom AI Website').trim();
         const siteDesc = (
-          data.description || 'Responsive standalone HTML & Tailwind CSS site.'
+          siteData.description || 'Responsive standalone HTML & Tailwind CSS site.'
         ).trim();
         await writeAssistantReply({
           type: 'document',
@@ -3302,68 +3455,109 @@ export default function App() {
           text: m.text,
         }));
 
-      const res = await apiFetch('/api/assistant/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: payload.replyTo?.text
-            ? `(Replying to "${payload.replyTo.text}") ${payload.text}`
-            : payload.text,
+      const promptWithReply = payload.replyTo?.text
+        ? `(Replying to "${payload.replyTo.text}") ${payload.text}`
+        : payload.text;
+
+      let data: { reply?: string; transcript?: string; error?: string } = {};
+      let replyText = '';
+      let isOkRes = false;
+      let directGeminiError = '';
+
+      const runDirectGeminiChat = async () => {
+        const directRes = await generateGeminiAssistantReply({
+          prompt: promptWithReply,
           history,
           imageDataUrl: payload.type === 'image' ? payload.mediaUrl : undefined,
           audioDataUrl: isAudioQuestion ? payload.mediaUrl : undefined,
           userName: safeSenderName,
           preferredLanguage,
-          voiceType: assistantVoice,
-        }),
-      });
-
-      const rawText = await res.text();
-      let data: { reply?: string; transcript?: string; error?: string } = {};
-      try {
-        data = JSON.parse(rawText);
-      } catch {
-        data = {
-          error: res.ok ? rawText : formatApiHttpError(res.status, rawText),
-        };
-      }
-
-      const isStaticHostMissingBackend =
-        res.status === 405 ||
-        (res.status === 404 && /<!doctype|<html/i.test(rawText));
-      const localReply =
-        !res.ok && isStaticHostMissingBackend && !isAudioQuestion && payload.type !== 'image'
-          ? getLocalAssistantReply(payload.text, safeSenderName)
-          : null;
-
-      let replyText = '';
-      let isOkRes = res.ok;
-
-      if (res.ok) {
-        replyText = (data.reply || 'Here is my answer!').trim();
-      } else if (isStaticHostMissingBackend && getStoredGeminiApiKey()) {
-        try {
-          const directGeminiReply = await generateGeminiAssistantReply(
-            payload.replyTo?.text ? `(Replying to "${payload.replyTo.text}") ${payload.text}` : payload.text,
-            history
-          );
-          if (directGeminiReply) {
-            replyText = directGeminiReply.trim();
-            isOkRes = true;
+        });
+        if (directRes.reply) {
+          replyText = directRes.reply.trim();
+          if (directRes.transcript) {
+            data.transcript = directRes.transcript;
           }
-        } catch (directErr) {
-          console.warn('Direct Gemini API call failed:', directErr);
+          isOkRes = true;
+        }
+      };
+
+      if (shouldBypassMissingBackend()) {
+        if (storedApiKey) {
+          try {
+            await runDirectGeminiChat();
+          } catch (directErr) {
+            directGeminiError =
+              directErr instanceof Error ? directErr.message : 'Gemini API call failed.';
+          }
+        }
+      } else {
+        try {
+          const res = await apiFetch('/api/assistant/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              message: promptWithReply,
+              history,
+              imageDataUrl: payload.type === 'image' ? payload.mediaUrl : undefined,
+              audioDataUrl: isAudioQuestion ? payload.mediaUrl : undefined,
+              userName: safeSenderName,
+              preferredLanguage,
+              voiceType: assistantVoice,
+            }),
+          });
+
+          const rawText = await res.text();
+          try {
+            data = JSON.parse(rawText);
+          } catch {
+            data = {
+              error: res.ok ? rawText : formatApiHttpError(res.status, rawText),
+            };
+          }
+
+          if (res.ok) {
+            replyText = (data.reply || 'Here is my answer!').trim();
+            isOkRes = true;
+          } else {
+            if (isStaticMissingBackendResponse(res, rawText)) {
+              markStaticBackendMissing();
+            }
+            if (storedApiKey && (isStaticMissingBackendResponse(res, rawText) || res.status >= 500 || res.status === 404)) {
+              try {
+                await runDirectGeminiChat();
+              } catch (directErr) {
+                directGeminiError =
+                  directErr instanceof Error ? directErr.message : 'Gemini API call failed.';
+              }
+            }
+          }
+        } catch (netErr) {
+          if (storedApiKey) {
+            try {
+              await runDirectGeminiChat();
+            } catch (directErr) {
+              directGeminiError =
+                directErr instanceof Error ? directErr.message : 'Gemini API call failed.';
+            }
+          } else {
+            data.error = netErr instanceof Error ? netErr.message : 'Network error';
+          }
         }
       }
 
       if (!isOkRes) {
-        const localReply =
-          !isAudioQuestion && payload.type !== 'image'
-            ? getLocalAssistantReply(payload.text, safeSenderName)
-            : null;
-        replyText = localReply
-          ? localReply
-          : `Assistant notice: ${data.error || 'Unable to generate answer right now. Please enter your Google AI Studio API key in Settings → Help to enable live Gemini AI.'}`;
+        if (directGeminiError) {
+          replyText = `Gemini API Error: ${directGeminiError}`;
+        } else {
+          const localReply =
+            !isAudioQuestion && payload.type !== 'image'
+              ? getLocalAssistantReply(payload.text, safeSenderName)
+              : null;
+          replyText = localReply
+            ? `${localReply}${!storedApiKey ? '\n\n💡 Tip: Add your free Google AI Studio Gemini API key in Settings → Help to unlock full Gemini AI responses.' : ''}`
+            : `Assistant notice: ${data.error || 'Please enter your free Google AI Studio Gemini API key in Settings → Help to enable full live Gemini AI.'}`;
+        }
       }
 
       const finalReply =
@@ -3377,7 +3571,7 @@ export default function App() {
         lastPreview: replyText,
       });
 
-      if (res.ok && (autoSpeak || isAudioQuestion)) {
+      if (isOkRes && (autoSpeak || isAudioQuestion)) {
         speakAssistantText(replyText, undefined, preferredLanguage, assistantVoice);
       }
     } catch (err) {

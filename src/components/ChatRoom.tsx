@@ -89,7 +89,17 @@ import {
   getStudioAudio,
   saveStudioAudio,
 } from '../lib/audioStudio';
-import { apiFetch } from '../lib/api';
+import {
+  apiFetch,
+  isStaticMissingBackendResponse,
+  markStaticBackendMissing,
+  shouldBypassMissingBackend,
+} from '../lib/api';
+import {
+  generateGeminiTranscribe,
+  generateGeminiTranslate,
+  getStoredGeminiApiKey,
+} from '../lib/geminiClient';
 import {
   BUILTIN_GIFS,
   BUILTIN_STICKERS,
@@ -904,22 +914,49 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
     setTranslatingMsgId(msg.messageId);
     setActiveMsgId(null);
     try {
-      const res = await apiFetch('/api/ai/translate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: stripViewOncePrefix(msg.text), targetLanguage }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { translated?: string; error?: string };
-      if (!res.ok || !data.translated) {
-        showToast(data.error || 'Translation unavailable right now.');
+      let translated = '';
+      if (!shouldBypassMissingBackend()) {
+        const res = await apiFetch('/api/ai/translate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: stripViewOncePrefix(msg.text), targetLanguage }),
+        });
+        const raw = await res.text();
+        const data = (() => {
+          try {
+            return JSON.parse(raw) as { translated?: string; error?: string };
+          } catch {
+            return {};
+          }
+        })();
+        if (res.ok && data.translated) {
+          translated = data.translated;
+        } else if (isStaticMissingBackendResponse(res, raw)) {
+          markStaticBackendMissing();
+          if (getStoredGeminiApiKey()) {
+            translated = await generateGeminiTranslate(stripViewOncePrefix(msg.text), targetLanguage);
+          }
+        } else {
+          showToast(data.error || 'Translation unavailable right now.');
+          return;
+        }
+      } else if (getStoredGeminiApiKey()) {
+        translated = await generateGeminiTranslate(stripViewOncePrefix(msg.text), targetLanguage);
+      } else {
+        showToast('Enter your free Gemini API key in Settings → Help to translate messages here.');
+        return;
+      }
+
+      if (!translated) {
+        showToast('Translation unavailable right now.');
         return;
       }
       setTranslatedByMsgId((prev) => ({
         ...prev,
-        [msg.messageId]: { lang: targetLanguage, text: data.translated || '' },
+        [msg.messageId]: { lang: targetLanguage, text: translated },
       }));
-    } catch {
-      showToast('Translation failed. Check connection.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Translation failed. Check connection.');
     } finally {
       setTranslatingMsgId(null);
     }
@@ -934,19 +971,46 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
     try {
       const [header, base64Data] = msg.mediaUrl.split(',');
       const mimeType = header.match(/data:([^;]+)/)?.[1] || 'audio/webm';
-      const res = await apiFetch('/api/ai/transcribe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ audioBase64: base64Data, mimeType }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { transcript?: string; error?: string };
-      if (!res.ok || !data.transcript) {
-        showToast(data.error || 'Transcription unavailable right now.');
+      let transcript = '';
+      if (!shouldBypassMissingBackend()) {
+        const res = await apiFetch('/api/ai/transcribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ audioBase64: base64Data, mimeType }),
+        });
+        const raw = await res.text();
+        const data = (() => {
+          try {
+            return JSON.parse(raw) as { transcript?: string; error?: string };
+          } catch {
+            return {};
+          }
+        })();
+        if (res.ok && data.transcript) {
+          transcript = data.transcript;
+        } else if (isStaticMissingBackendResponse(res, raw)) {
+          markStaticBackendMissing();
+          if (getStoredGeminiApiKey()) {
+            transcript = await generateGeminiTranscribe(base64Data, mimeType);
+          }
+        } else {
+          showToast(data.error || 'Transcription unavailable right now.');
+          return;
+        }
+      } else if (getStoredGeminiApiKey()) {
+        transcript = await generateGeminiTranscribe(base64Data, mimeType);
+      } else {
+        showToast('Enter your free Gemini API key in Settings → Help to transcribe voice notes here.');
         return;
       }
-      setTranscriptByMsgId((prev) => ({ ...prev, [msg.messageId]: data.transcript || '' }));
-    } catch {
-      showToast('Transcription failed. Try again.');
+
+      if (!transcript) {
+        showToast('Transcription unavailable right now.');
+        return;
+      }
+      setTranscriptByMsgId((prev) => ({ ...prev, [msg.messageId]: transcript }));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Transcription failed. Try again.');
     } finally {
       setTranscribingMsgId(null);
     }
@@ -1225,19 +1289,26 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         return null;
       }
 
-      const ttsRes = await apiFetch('/api/assistant/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: meta.lyrics,
-          voiceType: meta.voiceType || assistantVoice,
-        }),
-      });
-      const ttsData = (await ttsRes.json().catch(() => ({}))) as {
+      let ttsData: {
         audioBase64?: string;
         mimeType?: string;
         quotaExhausted?: boolean;
-      };
+      } = {};
+      if (!shouldBypassMissingBackend()) {
+        const ttsRes = await apiFetch('/api/assistant/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: meta.lyrics,
+            voiceType: meta.voiceType || assistantVoice,
+          }),
+        });
+        if (!ttsRes.ok && isStaticMissingBackendResponse(ttsRes)) {
+          markStaticBackendMissing();
+        } else {
+          ttsData = (await ttsRes.json().catch(() => ({}))) as typeof ttsData;
+        }
+      }
       if (ttsData.audioBase64) {
         const built = await buildStudioAudioBlob({
           vocalBase64: ttsData.audioBase64,

@@ -23,6 +23,12 @@ export interface UserModerationDoc {
   blockCalls?: boolean;
   blockMessages?: boolean;
   blockStatus?: boolean;
+  blockCommunities?: boolean;
+  blockGroups?: boolean;
+  blockChannels?: boolean;
+  blockMedia?: boolean;
+  blockNewChats?: boolean;
+  blockProfileEdit?: boolean;
   warningMessage?: string;
   updatedByEmail: string;
   createdAt?: unknown;
@@ -93,6 +99,12 @@ export function subscribeMyModeration(
         blockCalls: Boolean(data.blockCalls),
         blockMessages: Boolean(data.blockMessages),
         blockStatus: Boolean(data.blockStatus),
+        blockCommunities: Boolean(data.blockCommunities),
+        blockGroups: Boolean(data.blockGroups),
+        blockChannels: Boolean(data.blockChannels),
+        blockMedia: Boolean(data.blockMedia),
+        blockNewChats: Boolean(data.blockNewChats),
+        blockProfileEdit: Boolean(data.blockProfileEdit),
         warningMessage:
           typeof data.warningMessage === 'string' ? data.warningMessage : '',
         updatedByEmail:
@@ -151,6 +163,12 @@ export async function listAllModerationDocs(): Promise<Record<string, UserModera
       blockCalls: Boolean(data.blockCalls),
       blockMessages: Boolean(data.blockMessages),
       blockStatus: Boolean(data.blockStatus),
+      blockCommunities: Boolean(data.blockCommunities),
+      blockGroups: Boolean(data.blockGroups),
+      blockChannels: Boolean(data.blockChannels),
+      blockMedia: Boolean(data.blockMedia),
+      blockNewChats: Boolean(data.blockNewChats),
+      blockProfileEdit: Boolean(data.blockProfileEdit),
       warningMessage:
         typeof data.warningMessage === 'string' ? data.warningMessage : '',
       updatedByEmail:
@@ -171,6 +189,12 @@ export async function setUserModerationInFirestore(params: {
   blockCalls?: boolean;
   blockMessages?: boolean;
   blockStatus?: boolean;
+  blockCommunities?: boolean;
+  blockGroups?: boolean;
+  blockChannels?: boolean;
+  blockMedia?: boolean;
+  blockNewChats?: boolean;
+  blockProfileEdit?: boolean;
   warningMessage?: string;
   updatedByEmail: string;
 }): Promise<UserModerationDoc> {
@@ -214,12 +238,37 @@ export async function setUserModerationInFirestore(params: {
     params.blockMessages !== undefined ? Boolean(params.blockMessages) : Boolean(prev?.blockMessages);
   const cleanBlockStatus =
     params.blockStatus !== undefined ? Boolean(params.blockStatus) : Boolean(prev?.blockStatus);
+  const cleanBlockCommunities =
+    params.blockCommunities !== undefined ? Boolean(params.blockCommunities) : Boolean(prev?.blockCommunities);
+  const cleanBlockGroups =
+    params.blockGroups !== undefined ? Boolean(params.blockGroups) : Boolean(prev?.blockGroups);
+  const cleanBlockChannels =
+    params.blockChannels !== undefined ? Boolean(params.blockChannels) : Boolean(prev?.blockChannels);
+  const cleanBlockMedia =
+    params.blockMedia !== undefined ? Boolean(params.blockMedia) : Boolean(prev?.blockMedia);
+  const cleanBlockNewChats =
+    params.blockNewChats !== undefined ? Boolean(params.blockNewChats) : Boolean(prev?.blockNewChats);
+  const cleanBlockProfileEdit =
+    params.blockProfileEdit !== undefined ? Boolean(params.blockProfileEdit) : Boolean(prev?.blockProfileEdit);
   const cleanWarning =
     params.warningMessage !== undefined
       ? params.warningMessage.trim().slice(0, 500)
       : typeof prev?.warningMessage === 'string'
       ? prev.warningMessage.trim().slice(0, 500)
       : '';
+
+  const flagFields = {
+    blockCalls: cleanBlockCalls,
+    blockMessages: cleanBlockMessages,
+    blockStatus: cleanBlockStatus,
+    blockCommunities: cleanBlockCommunities,
+    blockGroups: cleanBlockGroups,
+    blockChannels: cleanBlockChannels,
+    blockMedia: cleanBlockMedia,
+    blockNewChats: cleanBlockNewChats,
+    blockProfileEdit: cleanBlockProfileEdit,
+    warningMessage: cleanWarning,
+  };
 
   try {
     if (exists) {
@@ -228,10 +277,7 @@ export async function setUserModerationInFirestore(params: {
         verified: Boolean(params.verified),
         reason: cleanReason,
         restrictedUntilMs: cleanUntil,
-        blockCalls: cleanBlockCalls,
-        blockMessages: cleanBlockMessages,
-        blockStatus: cleanBlockStatus,
-        warningMessage: cleanWarning,
+        ...flagFields,
         updatedByEmail: cleanEmail,
         updatedAt: serverTimestamp(),
       });
@@ -242,10 +288,7 @@ export async function setUserModerationInFirestore(params: {
         verified: Boolean(params.verified),
         reason: cleanReason,
         restrictedUntilMs: cleanUntil,
-        blockCalls: cleanBlockCalls,
-        blockMessages: cleanBlockMessages,
-        blockStatus: cleanBlockStatus,
-        warningMessage: cleanWarning,
+        ...flagFields,
         updatedByEmail: cleanEmail,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -257,10 +300,7 @@ export async function setUserModerationInFirestore(params: {
       verified: Boolean(params.verified),
       reason: cleanReason,
       restrictedUntilMs: cleanUntil,
-      blockCalls: cleanBlockCalls,
-      blockMessages: cleanBlockMessages,
-      blockStatus: cleanBlockStatus,
-      warningMessage: cleanWarning,
+      ...flagFields,
       updatedByEmail: cleanEmail,
     };
   } catch (err) {

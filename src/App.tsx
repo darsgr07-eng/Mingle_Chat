@@ -2372,6 +2372,15 @@ export default function App() {
 
   const handleUpdateAccount = async (updates: Partial<UserAccount>) => {
     if (!account) return;
+    const isProfileEditUpdate =
+      updates.displayName !== undefined ||
+      updates.about !== undefined ||
+      updates.photoURL !== undefined ||
+      updates.username !== undefined;
+    if (!effectiveIsAdmin && myModeration?.blockProfileEdit && isProfileEditUpdate) {
+      setModActionNotice('Profile locked: An administrator has disabled profile edits.');
+      throw new Error('Profile editing is locked by an administrator.');
+    }
     const safeDisplayName =
       (updates.displayName ?? account.displayName).trim().slice(0, 80) ||
       'MingleWaveChat User';
@@ -2883,6 +2892,18 @@ export default function App() {
     if (!effectiveIsAdmin && myModeration?.blockMessages) {
       setModActionNotice('Messaging blocked: An administrator has muted your chats.');
       throw new Error('Messaging blocked by administrator.');
+    }
+    if (!effectiveIsAdmin && myModeration?.blockMedia && payload.type !== 'text') {
+      setModActionNotice('Media blocked: Only text messages are allowed on your account.');
+      throw new Error('Media and voice messages are blocked by an administrator.');
+    }
+    if (!effectiveIsAdmin && myModeration?.blockGroups && targetChat.type === 'group') {
+      setModActionNotice('Groups blocked: An administrator has blocked group activity.');
+      throw new Error('Group messaging is blocked by an administrator.');
+    }
+    if (!effectiveIsAdmin && myModeration?.blockCommunities && targetChat.type === 'community') {
+      setModActionNotice('Communities blocked: An administrator has blocked community activity.');
+      throw new Error('Community messaging is blocked by an administrator.');
     }
     if (
       (targetChat.type === 'group' || targetChat.type === 'community') &&
@@ -4060,6 +4081,10 @@ export default function App() {
         setActiveChatId(existing.chatId);
         return;
       }
+      if (!effectiveIsAdmin && myModeration?.blockNewChats) {
+        setModActionNotice('New chats blocked: An administrator has disabled starting new conversations.');
+        throw new Error('Starting new chats is blocked by an administrator.');
+      }
 
       const sortedPair = [account.uid, target.uid].sort();
       const chatId = sanitizeId(`dir_${sortedPair[0]}_${sortedPair[1]}`);
@@ -4120,7 +4145,7 @@ export default function App() {
       setSettingsSection(null);
       setActiveChatId(chatId);
     },
-    [account, chats]
+    [account, chats, effectiveIsAdmin, myModeration]
   );
 
   const handleCreateGroup = useCallback(
@@ -4131,6 +4156,10 @@ export default function App() {
       members: UserLookupProfile[];
     }) => {
       if (!account) return;
+      if (!effectiveIsAdmin && (isUserRestrictedOrBlocked(myModeration) || myModeration?.blockGroups)) {
+        setModActionNotice('Groups blocked: An administrator has disabled creating groups.');
+        throw new Error('Creating groups is blocked by an administrator.');
+      }
       const chatId = generateId('grp');
       const now = Date.now();
       const uniqueMembers = payload.members.filter((m) => m.uid !== account.uid);
@@ -4171,7 +4200,7 @@ export default function App() {
       setSettingsSection(null);
       setActiveChatId(chatId);
     },
-    [account]
+    [account, effectiveIsAdmin, myModeration]
   );
 
   const handleAddGroupMember = useCallback(
@@ -4348,6 +4377,10 @@ export default function App() {
   const handleCreateChannel = useCallback(
     async (payload: { name: string; description: string; avatar: string }): Promise<Channel> => {
       if (!account) throw new Error('Not signed in');
+      if (!effectiveIsAdmin && (isUserRestrictedOrBlocked(myModeration) || myModeration?.blockChannels)) {
+        setModActionNotice('Channels blocked: An administrator has disabled creating channels.');
+        throw new Error('Creating channels is blocked by an administrator.');
+      }
       const channelId = generateId('ch');
       const now = Date.now();
       const ch: Channel = {
@@ -4377,12 +4410,20 @@ export default function App() {
       setFollowedChannelIds((prev) => new Set(prev).add(channelId));
       return ch;
     },
-    [account]
+    [account, effectiveIsAdmin, myModeration]
   );
 
   const handleToggleFollowChannel = useCallback(
     async (channel: Channel, currentlyFollowing: boolean) => {
       if (!account) return;
+      if (
+        !currentlyFollowing &&
+        !effectiveIsAdmin &&
+        (isUserRestrictedOrBlocked(myModeration) || myModeration?.blockChannels)
+      ) {
+        setModActionNotice('Channels blocked: An administrator has disabled joining channels.');
+        throw new Error('Following channels is blocked by an administrator.');
+      }
       if (
         !currentlyFollowing &&
         entityModMap[makeEntityModDocId('channel', channel.channelId)]?.suspended
@@ -4430,7 +4471,7 @@ export default function App() {
         setFollowedChannelIds((prev) => new Set(prev).add(channel.channelId));
       }
     },
-    [account, entityModMap]
+    [account, entityModMap, effectiveIsAdmin, myModeration]
   );
 
   const handleFetchChannelPosts = useCallback(
@@ -4453,6 +4494,14 @@ export default function App() {
       payload: { type: 'text' | 'image' | 'video'; text: string; mediaUrl: string }
     ): Promise<ChannelPost> => {
       if (!account) throw new Error('Not signed in');
+      if (!effectiveIsAdmin && (isUserRestrictedOrBlocked(myModeration) || myModeration?.blockChannels)) {
+        setModActionNotice('Channels blocked: An administrator has disabled posting in channels.');
+        throw new Error('Channel posting is blocked by an administrator.');
+      }
+      if (!effectiveIsAdmin && myModeration?.blockMedia && payload.type !== 'text') {
+        setModActionNotice('Media blocked: Only text posts are allowed on your account.');
+        throw new Error('Media posts are blocked by an administrator.');
+      }
       if (entityModMap[makeEntityModDocId('channel', channel.channelId)]?.suspended) {
         throw new Error('This channel has been suspended by an administrator.');
       }
@@ -4481,7 +4530,7 @@ export default function App() {
       });
       return post;
     },
-    [account, entityModMap]
+    [account, entityModMap, effectiveIsAdmin, myModeration]
   );
 
   const handleDeleteChannelPost = useCallback(
@@ -4517,6 +4566,10 @@ export default function App() {
       whoCanSend: SendPermission;
     }): Promise<Community> => {
       if (!account) throw new Error('Not signed in');
+      if (!effectiveIsAdmin && (isUserRestrictedOrBlocked(myModeration) || myModeration?.blockCommunities)) {
+        setModActionNotice('Communities blocked: An administrator has disabled creating communities.');
+        throw new Error('Creating communities is blocked by an administrator.');
+      }
       const communityId = generateId('comm');
       const announcementChatId = generateId('comm_ann');
       const now = Date.now();
@@ -4574,12 +4627,16 @@ export default function App() {
       });
       return communityDoc;
     },
-    [account]
+    [account, effectiveIsAdmin, myModeration]
   );
 
   const handleJoinCommunity = useCallback(
     async (community: Community) => {
       if (!account) return;
+      if (!effectiveIsAdmin && (isUserRestrictedOrBlocked(myModeration) || myModeration?.blockCommunities)) {
+        setModActionNotice('Communities blocked: An administrator has disabled joining communities.');
+        throw new Error('Joining communities is blocked by an administrator.');
+      }
       if (entityModMap[makeEntityModDocId('community', community.communityId)]?.suspended) {
         throw new Error('This community has been suspended by an administrator.');
       }
@@ -4617,7 +4674,7 @@ export default function App() {
         }
       }
     },
-    [account, entityModMap]
+    [account, entityModMap, effectiveIsAdmin, myModeration]
   );
 
   const handleLeaveCommunity = useCallback(

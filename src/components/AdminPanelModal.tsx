@@ -18,6 +18,7 @@ import {
   Globe,
   HardDrive,
   History,
+  ImageOff,
   KeyRound,
   Lock,
   Megaphone,
@@ -38,6 +39,7 @@ import {
   TrendingUp,
   UserCheck,
   UserCog,
+  UserX,
   Users,
   Wrench,
   X,
@@ -153,9 +155,47 @@ export interface UserModerationRecord {
   blockCalls?: boolean;
   blockMessages?: boolean;
   blockStatus?: boolean;
+  blockCommunities?: boolean;
+  blockGroups?: boolean;
+  blockChannels?: boolean;
+  blockMedia?: boolean;
+  blockNewChats?: boolean;
+  blockProfileEdit?: boolean;
   warningMessage?: string;
   updatedAtMs: number;
 }
+
+const RESTORE_ALL_USER_PATCH: Partial<UserModerationRecord> = {
+  status: 'active',
+  reason: '',
+  restrictedUntilMs: 0,
+  blockCalls: false,
+  blockMessages: false,
+  blockStatus: false,
+  blockCommunities: false,
+  blockGroups: false,
+  blockChannels: false,
+  blockMedia: false,
+  blockNewChats: false,
+  blockProfileEdit: false,
+  warningMessage: '',
+};
+
+const hasAnyUserRestriction = (m: UserModerationRecord | null | undefined): boolean =>
+  Boolean(
+    m &&
+      (m.status !== 'active' ||
+        m.blockCalls ||
+        m.blockMessages ||
+        m.blockStatus ||
+        m.blockCommunities ||
+        m.blockGroups ||
+        m.blockChannels ||
+        m.blockMedia ||
+        m.blockNewChats ||
+        m.blockProfileEdit ||
+        m.warningMessage)
+  );
 
 export interface AppealEntry {
   id: string;
@@ -869,6 +909,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           blockCalls: Boolean(live.blockCalls),
           blockMessages: Boolean(live.blockMessages),
           blockStatus: Boolean(live.blockStatus),
+          blockCommunities: Boolean(live.blockCommunities),
+          blockGroups: Boolean(live.blockGroups),
+          blockChannels: Boolean(live.blockChannels),
+          blockMedia: Boolean(live.blockMedia),
+          blockNewChats: Boolean(live.blockNewChats),
+          blockProfileEdit: Boolean(live.blockProfileEdit),
           warningMessage: live.warningMessage || '',
           updatedAtMs: Date.now(),
         };
@@ -883,6 +929,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         blockCalls: false,
         blockMessages: false,
         blockStatus: false,
+        blockCommunities: false,
+        blockGroups: false,
+        blockChannels: false,
+        blockMedia: false,
+        blockNewChats: false,
+        blockProfileEdit: false,
         warningMessage: '',
         updatedAtMs: 0,
       };
@@ -1081,6 +1133,26 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         : Boolean(current.blockMessages);
     const nextBlockStatus =
       patch.blockStatus !== undefined ? Boolean(patch.blockStatus) : Boolean(current.blockStatus);
+    const nextBlockCommunities =
+      patch.blockCommunities !== undefined
+        ? Boolean(patch.blockCommunities)
+        : Boolean(current.blockCommunities);
+    const nextBlockGroups =
+      patch.blockGroups !== undefined ? Boolean(patch.blockGroups) : Boolean(current.blockGroups);
+    const nextBlockChannels =
+      patch.blockChannels !== undefined
+        ? Boolean(patch.blockChannels)
+        : Boolean(current.blockChannels);
+    const nextBlockMedia =
+      patch.blockMedia !== undefined ? Boolean(patch.blockMedia) : Boolean(current.blockMedia);
+    const nextBlockNewChats =
+      patch.blockNewChats !== undefined
+        ? Boolean(patch.blockNewChats)
+        : Boolean(current.blockNewChats);
+    const nextBlockProfileEdit =
+      patch.blockProfileEdit !== undefined
+        ? Boolean(patch.blockProfileEdit)
+        : Boolean(current.blockProfileEdit);
     const nextWarningMessage =
       patch.warningMessage !== undefined
         ? patch.warningMessage.trim().slice(0, 500)
@@ -1098,6 +1170,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         blockCalls: nextBlockCalls,
         blockMessages: nextBlockMessages,
         blockStatus: nextBlockStatus,
+        blockCommunities: nextBlockCommunities,
+        blockGroups: nextBlockGroups,
+        blockChannels: nextBlockChannels,
+        blockMedia: nextBlockMedia,
+        blockNewChats: nextBlockNewChats,
+        blockProfileEdit: nextBlockProfileEdit,
         warningMessage: nextWarningMessage,
         updatedByEmail: account.email,
       });
@@ -1116,6 +1194,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               blockCalls: Boolean(saved.blockCalls),
               blockMessages: Boolean(saved.blockMessages),
               blockStatus: Boolean(saved.blockStatus),
+              blockCommunities: Boolean(saved.blockCommunities),
+              blockGroups: Boolean(saved.blockGroups),
+              blockChannels: Boolean(saved.blockChannels),
+              blockMedia: Boolean(saved.blockMedia),
+              blockNewChats: Boolean(saved.blockNewChats),
+              blockProfileEdit: Boolean(saved.blockProfileEdit),
               warningMessage: saved.warningMessage || '',
               updatedAtMs: Date.now(),
             },
@@ -1862,8 +1946,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       type="text"
                       value={actionReason}
                       onChange={(e) => setActionReason(e.target.value)}
-                      placeholder="Moderation reason (optional)"
-                      className={`${inputCls} sm:w-52`}
+                      placeholder="Reason or warning message (optional)"
+                      className={`${inputCls} sm:w-64`}
                     />
                     <select
                       value={restrictHours}
@@ -1991,148 +2075,188 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       const isBusy = modBusyUid === u.uid;
                       return (
                         <div key={u.uid} className={cardCls}>
-                          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                            <div className="flex items-center gap-3 min-w-0">
-                              <Avatar src={u.avatar} name={u.name} size="sm" />
-                              <div className="min-w-0">
-                                <div className="flex items-center flex-wrap gap-1.5">
-                                  <span className="text-sm font-bold text-[#0B1220] dark:text-white truncate">
-                                    {u.name}
-                                  </span>
-                                  {mod.verified && (
-                                    <BadgeCheck className="w-4 h-4 text-[#1682FB] shrink-0" />
-                                  )}
-                                  {u.isPremium && (
-                                    <Crown className="w-3.5 h-3.5 text-amber-500 fill-amber-400 shrink-0" />
-                                  )}
-                                  <span
-                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                                      mod.status === 'banned'
-                                        ? 'bg-rose-500/15 text-rose-500'
-                                        : mod.status === 'suspended'
-                                        ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
-                                        : mod.status === 'restricted'
-                                        ? 'bg-orange-500/15 text-orange-500'
-                                        : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                    }`}
-                                  >
-                                    {mod.status}
-                                  </span>
-                                  {mod.blockCalls && (
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-rose-500/15 text-rose-500">
-                                      Calls Blocked
+                          <div className="flex flex-col gap-3">
+                            {/* Top Row: User Identity (never squished) + Identity Actions */}
+                            <div className="flex flex-wrap sm:flex-nowrap items-start sm:items-center justify-between gap-3">
+                              <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+                                <Avatar src={u.avatar} name={u.name} size="sm" />
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center flex-wrap gap-1.5">
+                                    <span className="text-sm font-bold text-[#0B1220] dark:text-white break-words">
+                                      {u.name}
                                     </span>
-                                  )}
-                                  {mod.blockMessages && (
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-orange-500/15 text-orange-500">
-                                      Muted
+                                    {mod.verified && (
+                                      <BadgeCheck className="w-4 h-4 text-[#1682FB] shrink-0" />
+                                    )}
+                                    {u.isPremium && (
+                                      <Crown className="w-3.5 h-3.5 text-amber-500 fill-amber-400 shrink-0" />
+                                    )}
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                        mod.status === 'banned'
+                                          ? 'bg-rose-500/15 text-rose-500'
+                                          : mod.status === 'suspended'
+                                          ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                                          : mod.status === 'restricted'
+                                          ? 'bg-orange-500/15 text-orange-500'
+                                          : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                      }`}
+                                    >
+                                      {mod.status}
                                     </span>
-                                  )}
-                                  {mod.blockStatus && (
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-purple-500/15 text-purple-500">
-                                      No Status
-                                    </span>
+                                    {mod.blockCalls && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-rose-500/15 text-rose-500">
+                                        Calls Blocked
+                                      </span>
+                                    )}
+                                    {mod.blockMessages && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-orange-500/15 text-orange-500">
+                                        Muted
+                                      </span>
+                                    )}
+                                    {mod.blockStatus && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-purple-500/15 text-purple-500">
+                                        No Status
+                                      </span>
+                                    )}
+                                    {mod.blockCommunities && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-indigo-500/15 text-indigo-500">
+                                        No Communities
+                                      </span>
+                                    )}
+                                    {mod.blockGroups && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-cyan-500/15 text-cyan-500">
+                                        No Groups
+                                      </span>
+                                    )}
+                                    {mod.blockChannels && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-sky-500/15 text-sky-500">
+                                        No Channels
+                                      </span>
+                                    )}
+                                    {mod.blockMedia && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-pink-500/15 text-pink-500">
+                                        No Media
+                                      </span>
+                                    )}
+                                    {mod.blockNewChats && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-red-500/15 text-red-500">
+                                        No New Chats
+                                      </span>
+                                    )}
+                                    {mod.blockProfileEdit && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-500/20 text-slate-500 dark:text-slate-300">
+                                        Profile Locked
+                                      </span>
+                                    )}
+                                    {mod.warningMessage && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                                        Warned
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-xs text-[#657A94] dark:text-[#8DA2C0] break-all mt-0.5">
+                                    {u.email || u.phone || u.uid}
+                                    {u.isOnline ? ' · Online' : ''}
+                                    {u.planName ? ` · ${u.planName}` : ''}
+                                  </div>
+                                  {mod.reason && mod.status !== 'active' && (
+                                    <div className="text-[11px] text-rose-500 mt-0.5">
+                                      Reason: {mod.reason}
+                                      {mod.restrictedUntilMs && mod.status === 'restricted'
+                                        ? ` (until ${formatTime(mod.restrictedUntilMs)})`
+                                        : ''}
+                                    </div>
                                   )}
                                   {mod.warningMessage && (
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                                      Warned
-                                    </span>
+                                    <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">
+                                      Warning: {mod.warningMessage}
+                                    </div>
                                   )}
                                 </div>
-                                <div className="text-xs text-[#657A94] dark:text-[#8DA2C0] truncate">
-                                  {u.email || u.phone || u.uid}
-                                  {u.isOnline ? ' · Online' : ''}
-                                  {u.planName ? ` · ${u.planName}` : ''}
-                                </div>
-                                {mod.reason && mod.status !== 'active' && (
-                                  <div className="text-[11px] text-rose-500 mt-0.5">
-                                    Reason: {mod.reason}
-                                    {mod.restrictedUntilMs && mod.status === 'restricted'
-                                      ? ` (until ${formatTime(mod.restrictedUntilMs)})`
-                                      : ''}
-                                  </div>
-                                )}
-                                {mod.warningMessage && (
-                                  <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">
-                                    Warning: {mod.warningMessage}
-                                  </div>
-                                )}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void handleUserAction(
+                                      u,
+                                      { verified: !mod.verified },
+                                      mod.verified ? 'Removed Verification' : 'Verified User',
+                                      'info'
+                                    )
+                                  }
+                                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                    mod.verified
+                                      ? 'bg-[#1682FB] text-white'
+                                      : 'bg-[#EFF3F8] dark:bg-[#0B1220] text-[#4D627B] dark:text-[#C5D3E8]'
+                                  }`}
+                                >
+                                  <BadgeCheck className="w-3.5 h-3.5" />
+                                  {mod.verified ? 'Verified' : 'Verify'}
+                                </button>
+                                {isOwnerAdmin &&
+                                  !isSelf &&
+                                  u.email &&
+                                  u.email.includes('@') &&
+                                  u.email.trim().toLowerCase() !== OWNER_ADMIN_EMAIL.toLowerCase() && (() => {
+                                    const lowerMail = u.email.trim().toLowerCase();
+                                    const isAlreadyAdmin = adminAccounts.some(
+                                      (a) => a.email.toLowerCase() === lowerMail && a.active
+                                    );
+                                    const rowBusy = adminBusyKey === lowerMail;
+                                    return (
+                                      <button
+                                        type="button"
+                                        disabled={rowBusy}
+                                        onClick={async () => {
+                                          setAdminBusyKey(lowerMail);
+                                          try {
+                                            if (isAlreadyAdmin) {
+                                              await removeAdminAccountInFirestore(lowerMail);
+                                              commit((p) => p, 'Removed Admin Account', lowerMail, 'security');
+                                              showToast(`Removed admin access for ${u.name}.`);
+                                            } else {
+                                              await upsertAdminAccountInFirestore({
+                                                email: lowerMail,
+                                                name: u.name || lowerMail.split('@')[0],
+                                                role: 'Moderator',
+                                                permissions: { ...ROLE_DEFAULT_PERMS['Moderator'] },
+                                                active: true,
+                                              });
+                                              commit((p) => p, 'Added Admin Account', `${lowerMail} (Moderator)`, 'security');
+                                              showToast(`${u.name} promoted to Admin (Moderator)! They just need a verified email to open the Admin Panel.`);
+                                            }
+                                          } catch (err) {
+                                            showToast(err instanceof Error ? err.message : 'Failed to update admin status.', 'error');
+                                          } finally {
+                                            setAdminBusyKey('');
+                                          }
+                                        }}
+                                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                          isAlreadyAdmin
+                                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                            : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
+                                        }`}
+                                        title={isAlreadyAdmin ? 'Remove global admin role' : 'Promote to global admin'}
+                                      >
+                                        <ShieldCheck className="w-3.5 h-3.5" />
+                                        {rowBusy ? '...' : isAlreadyAdmin ? 'Admin' : 'Make Admin'}
+                                      </button>
+                                    );
+                                  })()}
                               </div>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() =>
-                                  void handleUserAction(
-                                    u,
-                                    { verified: !mod.verified },
-                                    mod.verified ? 'Removed Verification' : 'Verified User',
-                                    'info'
-                                  )
-                                }
-                                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
-                                  mod.verified
-                                    ? 'bg-[#1682FB] text-white'
-                                    : 'bg-[#EFF3F8] dark:bg-[#0B1220] text-[#4D627B] dark:text-[#C5D3E8]'
-                                }`}
-                              >
-                                <BadgeCheck className="w-3.5 h-3.5" />
-                                {mod.verified ? 'Verified' : 'Verify'}
-                              </button>
-                              {isOwnerAdmin &&
-                                !isSelf &&
-                                u.email &&
-                                u.email.includes('@') &&
-                                u.email.trim().toLowerCase() !== OWNER_ADMIN_EMAIL.toLowerCase() && (() => {
-                                  const lowerMail = u.email.trim().toLowerCase();
-                                  const isAlreadyAdmin = adminAccounts.some(
-                                    (a) => a.email.toLowerCase() === lowerMail && a.active
-                                  );
-                                  const rowBusy = adminBusyKey === lowerMail;
-                                  return (
-                                    <button
-                                      type="button"
-                                      disabled={rowBusy}
-                                      onClick={async () => {
-                                        setAdminBusyKey(lowerMail);
-                                        try {
-                                          if (isAlreadyAdmin) {
-                                            await removeAdminAccountInFirestore(lowerMail);
-                                            commit((p) => p, 'Removed Admin Account', lowerMail, 'security');
-                                            showToast(`Removed admin access for ${u.name}.`);
-                                          } else {
-                                            await upsertAdminAccountInFirestore({
-                                              email: lowerMail,
-                                              name: u.name || lowerMail.split('@')[0],
-                                              role: 'Moderator',
-                                              permissions: { ...ROLE_DEFAULT_PERMS['Moderator'] },
-                                              active: true,
-                                            });
-                                            commit((p) => p, 'Added Admin Account', `${lowerMail} (Moderator)`, 'security');
-                                            showToast(`${u.name} promoted to Admin (Moderator)! They just need a verified email to open the Admin Panel.`);
-                                          }
-                                        } catch (err) {
-                                          showToast(err instanceof Error ? err.message : 'Failed to update admin status.', 'error');
-                                        } finally {
-                                          setAdminBusyKey('');
-                                        }
-                                      }}
-                                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
-                                        isAlreadyAdmin
-                                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                          : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
-                                      }`}
-                                      title={isAlreadyAdmin ? 'Remove global admin role' : 'Promote to global admin'}
-                                    >
-                                      <ShieldCheck className="w-3.5 h-3.5" />
-                                      {rowBusy ? '...' : isAlreadyAdmin ? 'Admin' : 'Make Admin'}
-                                    </button>
-                                  );
-                                })()}
-                              {!isSelf && (
-                                <>
+                            {/* Bottom Rows: Account Actions + Granular Feature Blocks */}
+                            {!isSelf && (
+                              <div className="pt-2.5 border-t border-black/5 dark:border-white/[0.06] space-y-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#657A94] dark:text-[#8DA2C0] mr-1">
+                                    Account:
+                                  </span>
                                   <button
                                     type="button"
                                     disabled={isBusy}
@@ -2189,6 +2313,55 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                     onClick={() =>
                                       void handleUserAction(
                                         u,
+                                        {
+                                          warningMessage: mod.warningMessage
+                                            ? ''
+                                            : actionReason.trim() ||
+                                              'Warning: Please follow MingleWaveChat community guidelines.',
+                                        },
+                                        mod.warningMessage ? 'Cleared Warning' : 'Sent Warning',
+                                        mod.warningMessage ? 'info' : 'warn'
+                                      )
+                                    }
+                                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                      mod.warningMessage
+                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                        : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                                    }`}
+                                  >
+                                    <AlertTriangle className="w-3.5 h-3.5" />
+                                    {mod.warningMessage ? 'Clear Warn' : 'Send Warning'}
+                                  </button>
+                                  {hasAnyUserRestriction(mod) && (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() =>
+                                        void handleUserAction(
+                                          u,
+                                          RESTORE_ALL_USER_PATCH,
+                                          'Restored All Access',
+                                          'info'
+                                        )
+                                      }
+                                      className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                    >
+                                      <RotateCcw className="w-3.5 h-3.5" />
+                                      Restore All
+                                    </button>
+                                  )}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#657A94] dark:text-[#8DA2C0] mr-1">
+                                    Blocks:
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleUserAction(
+                                        u,
                                         { blockCalls: !mod.blockCalls },
                                         mod.blockCalls ? 'Unblocked Calls' : 'Blocked Calls'
                                       )
@@ -2219,7 +2392,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                     }`}
                                   >
                                     <MessageSquareOff className="w-3.5 h-3.5" />
-                                    {mod.blockMessages ? 'Unmute' : 'Mute Chats'}
+                                    {mod.blockMessages ? 'Unmute Chats' : 'Mute Chats'}
                                   </button>
                                   <button
                                     type="button"
@@ -2246,58 +2419,117 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                     onClick={() =>
                                       void handleUserAction(
                                         u,
-                                        {
-                                          warningMessage: mod.warningMessage
-                                            ? ''
-                                            : actionReason.trim() ||
-                                              'Warning: Please follow MingleWaveChat community guidelines.',
-                                        },
-                                        mod.warningMessage ? 'Cleared Warning' : 'Sent Warning',
-                                        mod.warningMessage ? 'info' : 'warn'
+                                        { blockCommunities: !mod.blockCommunities },
+                                        mod.blockCommunities ? 'Allowed Communities' : 'Blocked Communities'
                                       )
                                     }
                                     className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
-                                      mod.warningMessage
+                                      mod.blockCommunities
                                         ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                        : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                                        : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
                                     }`}
                                   >
-                                    <AlertTriangle className="w-3.5 h-3.5" />
-                                    {mod.warningMessage ? 'Clear Warn' : 'Warn'}
+                                    <Users className="w-3.5 h-3.5" />
+                                    {mod.blockCommunities ? 'Allow Communities' : 'Block Communities'}
                                   </button>
-                                  {(mod.status !== 'active' ||
-                                    mod.blockCalls ||
-                                    mod.blockMessages ||
-                                    mod.blockStatus ||
-                                    mod.warningMessage) && (
-                                    <button
-                                      type="button"
-                                      disabled={isBusy}
-                                      onClick={() =>
-                                        void handleUserAction(
-                                          u,
-                                          {
-                                            status: 'active',
-                                            reason: '',
-                                            restrictedUntilMs: 0,
-                                            blockCalls: false,
-                                            blockMessages: false,
-                                            blockStatus: false,
-                                            warningMessage: '',
-                                          },
-                                          'Restored All Access',
-                                          'info'
-                                        )
-                                      }
-                                      className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                                    >
-                                      <RotateCcw className="w-3.5 h-3.5" />
-                                      Restore All
-                                    </button>
-                                  )}
-                                </>
-                              )}
-                            </div>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleUserAction(
+                                        u,
+                                        { blockGroups: !mod.blockGroups },
+                                        mod.blockGroups ? 'Allowed Groups' : 'Blocked Groups'
+                                      )
+                                    }
+                                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                      mod.blockGroups
+                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                        : 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400'
+                                    }`}
+                                  >
+                                    <Users className="w-3.5 h-3.5" />
+                                    {mod.blockGroups ? 'Allow Groups' : 'Block Groups'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleUserAction(
+                                        u,
+                                        { blockChannels: !mod.blockChannels },
+                                        mod.blockChannels ? 'Allowed Channels' : 'Blocked Channels'
+                                      )
+                                    }
+                                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                      mod.blockChannels
+                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                        : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                                    }`}
+                                  >
+                                    <Radio className="w-3.5 h-3.5" />
+                                    {mod.blockChannels ? 'Allow Channels' : 'Block Channels'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleUserAction(
+                                        u,
+                                        { blockMedia: !mod.blockMedia },
+                                        mod.blockMedia ? 'Allowed Media & Voice' : 'Blocked Media & Voice'
+                                      )
+                                    }
+                                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                      mod.blockMedia
+                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                        : 'bg-pink-500/15 text-pink-600 dark:text-pink-400'
+                                    }`}
+                                  >
+                                    <ImageOff className="w-3.5 h-3.5" />
+                                    {mod.blockMedia ? 'Allow Media' : 'Block Media'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleUserAction(
+                                        u,
+                                        { blockNewChats: !mod.blockNewChats },
+                                        mod.blockNewChats ? 'Allowed New Chats' : 'Blocked New Chats'
+                                      )
+                                    }
+                                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                      mod.blockNewChats
+                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                        : 'bg-red-500/15 text-red-600 dark:text-red-400'
+                                    }`}
+                                  >
+                                    <UserX className="w-3.5 h-3.5" />
+                                    {mod.blockNewChats ? 'Allow New Chats' : 'Block New Chats'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleUserAction(
+                                        u,
+                                        { blockProfileEdit: !mod.blockProfileEdit },
+                                        mod.blockProfileEdit ? 'Unlocked Profile Edit' : 'Locked Profile Edit'
+                                      )
+                                    }
+                                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                      mod.blockProfileEdit
+                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                        : 'bg-slate-500/20 text-slate-600 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    <Lock className="w-3.5 h-3.5" />
+                                    {mod.blockProfileEdit ? 'Unlock Profile' : 'Lock Profile'}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
                           </div>
                         </div>
                       );
@@ -2954,6 +3186,36 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                             No Status
                                           </span>
                                         )}
+                                        {targetMod?.blockCommunities && (
+                                          <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-500 font-bold">
+                                            No Communities
+                                          </span>
+                                        )}
+                                        {targetMod?.blockGroups && (
+                                          <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-500 font-bold">
+                                            No Groups
+                                          </span>
+                                        )}
+                                        {targetMod?.blockChannels && (
+                                          <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-500 font-bold">
+                                            No Channels
+                                          </span>
+                                        )}
+                                        {targetMod?.blockMedia && (
+                                          <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-pink-500/15 text-pink-500 font-bold">
+                                            No Media
+                                          </span>
+                                        )}
+                                        {targetMod?.blockNewChats && (
+                                          <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-red-500/15 text-red-500 font-bold">
+                                            No New Chats
+                                          </span>
+                                        )}
+                                        {targetMod?.blockProfileEdit && (
+                                          <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-slate-500/20 text-slate-500 dark:text-slate-300 font-bold">
+                                            Profile Locked
+                                          </span>
+                                        )}
                                         {targetMod?.warningMessage && (
                                           <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold">
                                             Warned
@@ -3233,26 +3495,128 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                           >
                                             Ban User
                                           </button>
-                                          {(targetMod.status !== 'active' ||
-                                            targetMod.blockCalls ||
-                                            targetMod.blockMessages ||
-                                            targetMod.blockStatus ||
-                                            targetMod.warningMessage) && (
+                                          <button
+                                            type="button"
+                                            disabled={modBusy}
+                                            onClick={() =>
+                                              void handleUserAction(
+                                                targetUserObj,
+                                                { blockCommunities: !targetMod.blockCommunities },
+                                                targetMod.blockCommunities ? 'Allowed Communities' : 'Blocked Communities'
+                                              )
+                                            }
+                                            className={`px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                              targetMod.blockCommunities
+                                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                                : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-500/25'
+                                            }`}
+                                          >
+                                            <Users className="w-3 h-3" />
+                                            {targetMod.blockCommunities ? 'Allow Communities' : 'Block Communities'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={modBusy}
+                                            onClick={() =>
+                                              void handleUserAction(
+                                                targetUserObj,
+                                                { blockGroups: !targetMod.blockGroups },
+                                                targetMod.blockGroups ? 'Allowed Groups' : 'Blocked Groups'
+                                              )
+                                            }
+                                            className={`px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                              targetMod.blockGroups
+                                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                                : 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 hover:bg-cyan-500/25'
+                                            }`}
+                                          >
+                                            <Users className="w-3 h-3" />
+                                            {targetMod.blockGroups ? 'Allow Groups' : 'Block Groups'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={modBusy}
+                                            onClick={() =>
+                                              void handleUserAction(
+                                                targetUserObj,
+                                                { blockChannels: !targetMod.blockChannels },
+                                                targetMod.blockChannels ? 'Allowed Channels' : 'Blocked Channels'
+                                              )
+                                            }
+                                            className={`px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                              targetMod.blockChannels
+                                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                                : 'bg-sky-500/15 text-sky-600 dark:text-sky-400 hover:bg-sky-500/25'
+                                            }`}
+                                          >
+                                            <Radio className="w-3 h-3" />
+                                            {targetMod.blockChannels ? 'Allow Channels' : 'Block Channels'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={modBusy}
+                                            onClick={() =>
+                                              void handleUserAction(
+                                                targetUserObj,
+                                                { blockMedia: !targetMod.blockMedia },
+                                                targetMod.blockMedia ? 'Allowed Media & Voice' : 'Blocked Media & Voice'
+                                              )
+                                            }
+                                            className={`px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                              targetMod.blockMedia
+                                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                                : 'bg-pink-500/15 text-pink-600 dark:text-pink-400 hover:bg-pink-500/25'
+                                            }`}
+                                          >
+                                            <ImageOff className="w-3 h-3" />
+                                            {targetMod.blockMedia ? 'Allow Media' : 'Block Media'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={modBusy}
+                                            onClick={() =>
+                                              void handleUserAction(
+                                                targetUserObj,
+                                                { blockNewChats: !targetMod.blockNewChats },
+                                                targetMod.blockNewChats ? 'Allowed New Chats' : 'Blocked New Chats'
+                                              )
+                                            }
+                                            className={`px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                              targetMod.blockNewChats
+                                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                                : 'bg-red-500/15 text-red-600 dark:text-red-400 hover:bg-red-500/25'
+                                            }`}
+                                          >
+                                            <UserX className="w-3 h-3" />
+                                            {targetMod.blockNewChats ? 'Allow New Chats' : 'Block New Chats'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={modBusy}
+                                            onClick={() =>
+                                              void handleUserAction(
+                                                targetUserObj,
+                                                { blockProfileEdit: !targetMod.blockProfileEdit },
+                                                targetMod.blockProfileEdit ? 'Unlocked Profile Edit' : 'Locked Profile Edit'
+                                              )
+                                            }
+                                            className={`px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                              targetMod.blockProfileEdit
+                                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                                : 'bg-slate-500/20 text-slate-600 dark:text-slate-300 hover:bg-slate-500/30'
+                                            }`}
+                                          >
+                                            <Lock className="w-3 h-3" />
+                                            {targetMod.blockProfileEdit ? 'Unlock Profile' : 'Lock Profile'}
+                                          </button>
+                                          {hasAnyUserRestriction(targetMod) && (
                                             <button
                                               type="button"
                                               disabled={modBusy}
                                               onClick={() =>
                                                 void handleUserAction(
                                                   targetUserObj,
-                                                  {
-                                                    status: 'active',
-                                                    reason: '',
-                                                    restrictedUntilMs: 0,
-                                                    blockCalls: false,
-                                                    blockMessages: false,
-                                                    blockStatus: false,
-                                                    warningMessage: '',
-                                                  },
+                                                  RESTORE_ALL_USER_PATCH,
                                                   'Restored All Access',
                                                   'info'
                                                 )

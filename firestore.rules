@@ -1282,7 +1282,10 @@ service cloud.firestore {
         'updatedByEmail', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
         'uid', 'status', 'verified', 'reason', 'restrictedUntilMs',
-        'blockCalls', 'blockMessages', 'blockStatus', 'warningMessage',
+        'blockCalls', 'blockMessages', 'blockStatus',
+        'blockCommunities', 'blockGroups', 'blockChannels',
+        'blockMedia', 'blockNewChats', 'blockProfileEdit',
+        'warningMessage',
         'updatedByEmail', 'createdAt', 'updatedAt'
       ])
       && isValidId(data.uid)
@@ -1293,6 +1296,12 @@ service cloud.firestore {
       && (!('blockCalls' in data) || data.blockCalls is bool)
       && (!('blockMessages' in data) || data.blockMessages is bool)
       && (!('blockStatus' in data) || data.blockStatus is bool)
+      && (!('blockCommunities' in data) || data.blockCommunities is bool)
+      && (!('blockGroups' in data) || data.blockGroups is bool)
+      && (!('blockChannels' in data) || data.blockChannels is bool)
+      && (!('blockMedia' in data) || data.blockMedia is bool)
+      && (!('blockNewChats' in data) || data.blockNewChats is bool)
+      && (!('blockProfileEdit' in data) || data.blockProfileEdit is bool)
       && (!('warningMessage' in data) || isStringBounded(data.warningMessage, 0, 500))
       && isStringBounded(data.updatedByEmail, 0, 200)
       && data.createdAt is timestamp
@@ -1318,7 +1327,10 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'status', 'verified', 'reason', 'restrictedUntilMs',
-          'blockCalls', 'blockMessages', 'blockStatus', 'warningMessage',
+          'blockCalls', 'blockMessages', 'blockStatus',
+          'blockCommunities', 'blockGroups', 'blockChannels',
+          'blockMedia', 'blockNewChats', 'blockProfileEdit',
+          'warningMessage',
           'updatedByEmail', 'updatedAt'
         ]);
 

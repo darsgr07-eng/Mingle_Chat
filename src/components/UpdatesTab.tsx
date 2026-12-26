@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BadgeCheck,
+  Ban,
   Bell,
   BellOff,
   Camera,
@@ -40,6 +42,10 @@ import {
   DEFAULT_CHANNEL_EXTRAS,
   type MingleFeatureState,
 } from '../lib/features';
+import {
+  makeEntityModDocId,
+  type EntityModerationDoc,
+} from '../lib/adminFirestore';
 import type {
   Channel,
   ChannelPost,
@@ -88,6 +94,7 @@ interface UpdatesTabProps {
   onCloseComposerTrigger?: () => void;
   features?: MingleFeatureState;
   onUpdateFeatures?: (updater: (prev: MingleFeatureState) => MingleFeatureState) => void;
+  entityModMap?: Record<string, EntityModerationDoc>;
 }
 
 export const UpdatesTab: React.FC<UpdatesTabProps> = ({
@@ -111,6 +118,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
   onCloseComposerTrigger,
   features,
   onUpdateFeatures,
+  entityModMap = {},
 }) => {
   const [composerMode, setComposerMode] = useState<'none' | 'text'>(
     openComposerTrigger ? 'text' : 'none'
@@ -314,11 +322,17 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
         mediaUrl: dataUrl,
       });
     } catch (err) {
-      setStatusError(
-        err instanceof Error
-          ? err.message
-          : 'Could not upload video. Please use a short clip under 500 KB.'
-      );
+      const rawMsg = err instanceof Error ? err.message : '';
+      const lower = rawMsg.toLowerCase();
+      if (lower.includes('play()') || lower.includes('user gesture') || lower.includes('notallowed')) {
+        setStatusError(
+          'Browser blocked automatic video processing. Please pick a shorter video clip (under 550 KB) or try again.'
+        );
+      } else {
+        setStatusError(
+          rawMsg || 'Could not upload video. Please use a short clip under 500 KB.'
+        );
+      }
     } finally {
       setStatusUploadBusy(false);
     }
@@ -366,11 +380,18 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
     }
   };
 
+  const getChannelMod = (channelId: string) =>
+    entityModMap[makeEntityModDocId('channel', channelId)];
+
   const isFollowingChannel = (channel: Channel) =>
     followedChannelIds.has(channel.channelId);
 
   const handleFollowToggle = async (channel: Channel) => {
     setChannelError('');
+    if (getChannelMod(channel.channelId)?.suspended && !followedChannelIds.has(channel.channelId)) {
+      setChannelError('This channel has been suspended by an administrator.');
+      return;
+    }
     try {
       await onToggleFollowChannel(channel, followedChannelIds.has(channel.channelId));
     } catch (err) {
@@ -382,6 +403,10 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
 
   const handlePublishChannelText = async () => {
     if (!activeChannel || !postText.trim() || postSubmitting) return;
+    if (getChannelMod(activeChannel.channelId)?.suspended) {
+      setChannelError('This channel has been suspended by an administrator.');
+      return;
+    }
     setPostSubmitting(true);
     setChannelError('');
     try {
@@ -406,6 +431,10 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !activeChannel || postSubmitting) return;
+    if (getChannelMod(activeChannel.channelId)?.suspended) {
+      setChannelError('This channel has been suspended by an administrator.');
+      return;
+    }
     setPostSubmitting(true);
     setChannelError('');
     try {
@@ -421,8 +450,11 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
       setChannelPosts((prev) => [...prev, created]);
       setPostText('');
     } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : '';
       setChannelError(
-        err instanceof Error ? err.message : 'Could not attach media.'
+        rawMsg.toLowerCase().includes('user gesture') || rawMsg.toLowerCase().includes('play()')
+          ? 'Browser blocked automatic video processing. Please pick a shorter clip (under 550 KB).'
+          : rawMsg || 'Could not attach media.'
       );
     } finally {
       setPostSubmitting(false);
@@ -699,6 +731,8 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
               })
               .map((ch) => {
               const isFollowing = isFollowingChannel(ch);
+              const chMod = getChannelMod(ch.channelId);
+              const chSuspended = Boolean(chMod?.suspended);
               return (
                 <div
                   key={ch.channelId}
@@ -711,7 +745,9 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                       setActiveChannelId(ch.channelId);
                     }
                   }}
-                  className="px-4 py-3 flex items-start gap-3.5 hover:bg-[#EDF2F8] dark:hover:bg-[#17212B] cursor-pointer transition-colors"
+                  className={`px-4 py-3 flex items-start gap-3.5 hover:bg-[#EDF2F8] dark:hover:bg-[#17212B] cursor-pointer transition-colors ${
+                    chSuspended ? 'opacity-70' : ''
+                  }`}
                 >
                   <button
                     type="button"
@@ -726,22 +762,40 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                   </button>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[15px] font-semibold text-[#0B1220] dark:text-[#EEF4FC] truncate">
-                        {ch.name}
-                      </span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-[15px] font-semibold text-[#0B1220] dark:text-[#EEF4FC] truncate">
+                          {ch.name}
+                        </span>
+                        {chMod?.verified && (
+                          <BadgeCheck className="w-4 h-4 text-[#1682FB] shrink-0" aria-label="Verified Channel" />
+                        )}
+                        {chMod?.featured && !chSuspended && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300 text-[9px] font-bold uppercase shrink-0">
+                            Featured
+                          </span>
+                        )}
+                        {chSuspended && (
+                          <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-500 text-[9px] font-bold uppercase shrink-0">
+                            Suspended
+                          </span>
+                        )}
+                      </div>
                       <button
                         type="button"
+                        disabled={chSuspended && !isFollowing}
                         onClick={(e) => {
                           e.stopPropagation();
                           handleFollowToggle(ch);
                         }}
-                        className={`px-3 py-1 rounded-full text-xs font-medium shrink-0 cursor-pointer transition-colors ${
+                        className={`px-3 py-1 rounded-full text-xs font-medium shrink-0 cursor-pointer transition-colors disabled:opacity-45 ${
                           isFollowing
                             ? 'bg-[#EFF3F8] dark:bg-[#17212B] text-[#4D627B] dark:text-[#9DB2CB]'
                             : 'bg-[#E3F1FF] dark:bg-[#1682FB]/20 text-[#1668C7] dark:text-[#1682FB]'
                         }`}
                       >
-                        {isFollowing ? (
+                        {chSuspended && !isFollowing ? (
+                          'Suspended'
+                        ) : isFollowing ? (
                           <span className="inline-flex items-center gap-1">
                             <Check className="w-3 h-3" /> Following
                           </span>
@@ -751,7 +805,9 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                       </button>
                     </div>
                     <p className="text-xs text-[#657A94] dark:text-[#7C92AD] mt-0.5 line-clamp-1">
-                      {ch.lastPostText || ch.description || 'Tap to view channel posts'}
+                      {chSuspended
+                        ? chMod?.reason || 'This channel has been suspended by an administrator.'
+                        : ch.lastPostText || ch.description || 'Tap to view channel posts'}
                     </p>
                     <p className="text-[11px] text-[#1668C7] dark:text-[#1682FB] mt-0.5 tabular-nums">
                       {ch.followerCount.toLocaleString()} followers
@@ -881,8 +937,18 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                   isCommunity
                 />
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold truncate">
-                    {activeChannel.name}
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-sm font-semibold truncate">
+                      {activeChannel.name}
+                    </span>
+                    {getChannelMod(activeChannel.channelId)?.verified && (
+                      <BadgeCheck className="w-4 h-4 text-[#7CC4FF] shrink-0" />
+                    )}
+                    {getChannelMod(activeChannel.channelId)?.suspended && (
+                      <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[9px] font-bold uppercase shrink-0">
+                        Suspended
+                      </span>
+                    )}
                   </div>
                   <div className="text-[11px] text-white/80 tabular-nums truncate">
                     {activeChannel.followerCount.toLocaleString()} followers · Tap photo for info
@@ -1337,7 +1403,17 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
             )}
           </div>
 
-          {activeChannel.ownerId === currentUser.uid ? (
+          {getChannelMod(activeChannel.channelId)?.suspended ? (
+            <div className="px-4 py-3.5 bg-rose-500/15 border-t border-rose-500/30 text-center text-xs font-semibold text-rose-600 dark:text-rose-300 flex items-center justify-center gap-2">
+              <Ban className="w-4 h-4 shrink-0" />
+              <span>
+                This channel has been suspended by an administrator.
+                {getChannelMod(activeChannel.channelId)?.reason
+                  ? ` Reason: ${getChannelMod(activeChannel.channelId)?.reason}`
+                  : ''}
+              </span>
+            </div>
+          ) : activeChannel.ownerId === currentUser.uid ? (
             <div className="px-3 py-2.5 bg-[#EFF3F8] dark:bg-[#17212B] border-t border-black/10 dark:border-white/10 flex items-center gap-2 shrink-0">
               <button
                 type="button"

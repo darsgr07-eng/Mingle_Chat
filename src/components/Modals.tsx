@@ -872,8 +872,28 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                           {onToggleChatAdmin && (
                             <button
                               type="button"
-                              onClick={() => onToggleChatAdmin(chat, pid, !memberIsAdmin)}
-                              className="min-h-[34px] px-2 py-1 rounded-lg bg-white dark:bg-[#17212B] border border-black/10 dark:border-white/10 text-[10px] font-semibold text-[#1668C7] dark:text-[#1682FB] flex items-center gap-0.5 cursor-pointer"
+                              disabled={memberActionBusy}
+                              onClick={async () => {
+                                setMemberActionBusy(true);
+                                setMemberActionNotice('');
+                                try {
+                                  await onToggleChatAdmin(chat, pid, !memberIsAdmin);
+                                  setMemberActionNotice(
+                                    !memberIsAdmin
+                                      ? `${chat.participantNames[idx] || 'Member'} is now an Admin.`
+                                      : `${chat.participantNames[idx] || 'Member'} removed from Admins.`
+                                  );
+                                } catch (err) {
+                                  setMemberActionNotice(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Could not update admin role. Check permissions.'
+                                  );
+                                } finally {
+                                  setMemberActionBusy(false);
+                                }
+                              }}
+                              className="min-h-[34px] px-2 py-1 rounded-lg bg-white dark:bg-[#17212B] border border-black/10 dark:border-white/10 text-[10px] font-semibold text-[#1668C7] dark:text-[#1682FB] flex items-center gap-0.5 cursor-pointer disabled:opacity-50"
                               title={memberIsAdmin ? 'Remove admin' : 'Make admin'}
                             >
                               <Shield className="w-3 h-3" />

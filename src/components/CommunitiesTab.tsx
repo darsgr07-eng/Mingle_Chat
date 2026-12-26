@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
+  BadgeCheck,
+  Ban,
   Camera,
   ChevronRight,
   Globe,
@@ -25,6 +27,10 @@ import {
   sanitizePhoneLookupKey,
 } from '../lib/firebase';
 import { compressImageToDataUrl, formatShortTime } from '../lib/seedData';
+import {
+  makeEntityModDocId,
+  type EntityModerationDoc,
+} from '../lib/adminFirestore';
 import type {
   ChatThread,
   Community,
@@ -68,6 +74,7 @@ interface CommunitiesTabProps {
     payload: { title: string; subtitle: string; whoCanSend: SendPermission }
   ) => Promise<void>;
   onOpenChat: (chatId: string) => void;
+  entityModMap?: Record<string, EntityModerationDoc>;
 }
 
 export function isUserCommunityAdmin(community: Community, uid: string): boolean {
@@ -90,6 +97,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
   onLookupUser,
   onAddGroupToCommunity,
   onOpenChat,
+  entityModMap = {},
 }) => {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [nameInput, setNameInput] = useState('');
@@ -228,6 +236,10 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
 
   const handleJoin = async (community: Community) => {
     setErrorMsg('');
+    if (entityModMap[makeEntityModDocId('community', community.communityId)]?.suspended) {
+      setErrorMsg('This community has been suspended by an administrator.');
+      return false;
+    }
     setJoiningId(community.communityId);
     try {
       await onJoinCommunity(community);
@@ -402,11 +414,25 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
               .map((gid) => chatById.get(gid))
               .filter((g): g is ChatThread => Boolean(g));
 
+            const commMod = entityModMap[makeEntityModDocId('community', community.communityId)];
+            const commSuspended = Boolean(commMod?.suspended);
+
             return (
               <div
                 key={community.communityId}
-                className="bg-white dark:bg-[#0B1220] border-y border-black/5 dark:border-white/5"
+                className={`bg-white dark:bg-[#0B1220] border-y border-black/5 dark:border-white/5 ${
+                  commSuspended ? 'opacity-75' : ''
+                }`}
               >
+                {commSuspended && (
+                  <div className="px-4 py-2 bg-rose-500/15 border-b border-rose-500/30 flex items-center gap-2 text-[11px] font-semibold text-rose-600 dark:text-rose-300">
+                    <Ban className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Suspended by administrator.
+                      {commMod?.reason ? ` Reason: ${commMod.reason}` : ''}
+                    </span>
+                  </div>
+                )}
                 {/* Community Header */}
                 <div className="px-4 py-3 flex items-center justify-between gap-2 border-b border-black/[0.04] dark:border-white/[0.04]">
                   <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -421,6 +447,14 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
                         <h3 className="text-[15px] font-bold text-[#0B1220] dark:text-[#EEF4FC] truncate">
                           {community.name}
                         </h3>
+                        {commMod?.verified && (
+                          <BadgeCheck className="w-4 h-4 text-[#1682FB] shrink-0" />
+                        )}
+                        {commSuspended && (
+                          <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-500 text-[10px] font-bold uppercase shrink-0">
+                            Suspended
+                          </span>
+                        )}
                         <span
                           className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
                             isPrivate
@@ -461,11 +495,15 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
                     {!isMember && !isPrivate && (
                       <button
                         type="button"
-                        disabled={joiningId === community.communityId}
+                        disabled={commSuspended || joiningId === community.communityId}
                         onClick={() => handleJoin(community)}
                         className="px-3.5 py-1.5 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold shrink-0 cursor-pointer"
                       >
-                        {joiningId === community.communityId ? 'Joining...' : 'Join'}
+                        {commSuspended
+                          ? 'Suspended'
+                          : joiningId === community.communityId
+                          ? 'Joining...'
+                          : 'Join'}
                       </button>
                     )}
                   </div>

@@ -153,6 +153,15 @@ import {
   type UserModerationDoc,
 } from './lib/moderationFirestore';
 import {
+  isOwnerAdminEmail,
+  makeEntityModDocId,
+  subscribeAllAdminAccounts,
+  subscribeEntityModeration,
+  subscribeMyAdminAccount,
+  type AdminAccountDoc,
+  type EntityModerationDoc,
+} from './lib/adminFirestore';
+import {
   applyAppearanceToDocument,
   DEFAULT_SUITE_STATE,
   loadSuiteState,
@@ -242,6 +251,9 @@ export default function App() {
   });
   const [dismissedAnnouncementAt, setDismissedAnnouncementAt] = useState<number>(0);
   const [myModeration, setMyModeration] = useState<UserModerationDoc | null>(null);
+  const [myAdminAccount, setMyAdminAccount] = useState<AdminAccountDoc | null>(null);
+  const [adminAccounts, setAdminAccounts] = useState<AdminAccountDoc[]>([]);
+  const [entityModMap, setEntityModMap] = useState<Record<string, EntityModerationDoc>>({});
   const [pendingCallRequest, setPendingCallRequest] = useState<{
     callType: CallType;
     target: { uid: string; name: string; avatar?: string };
@@ -252,6 +264,44 @@ export default function App() {
   const loadedFeaturesUidRef = useRef<string>('');
   const featuresRef = useRef<MingleFeatureState>(features);
   const premiumStatusRef = useRef<PremiumStatusSnapshot | null>(null);
+
+  useEffect(() => {
+    if (!firebaseUser || !account?.email) {
+      setMyAdminAccount(null);
+      setAdminAccounts([]);
+      setEntityModMap({});
+      return;
+    }
+    const unsubMyAdmin = subscribeMyAdminAccount(account.email, (docItem) => {
+      setMyAdminAccount(docItem);
+    });
+    const unsubEntityMod = subscribeEntityModeration((map) => {
+      setEntityModMap(map);
+    });
+    return () => {
+      unsubMyAdmin();
+      unsubEntityMod();
+    };
+  }, [firebaseUser, account?.email]);
+
+  const effectiveIsOwnerAdmin = Boolean(
+    (authEmailVerified || firebaseUser?.emailVerified) &&
+      isOwnerAdminEmail(firebaseUser?.email || account?.email)
+  );
+  const effectiveIsAdmin =
+    effectiveIsOwnerAdmin ||
+    Boolean((authEmailVerified || firebaseUser?.emailVerified) && myAdminAccount?.active);
+
+  useEffect(() => {
+    if (!firebaseUser || !effectiveIsAdmin) {
+      setAdminAccounts([]);
+      return;
+    }
+    const unsubAll = subscribeAllAdminAccounts((rows) => {
+      setAdminAccounts(rows);
+    });
+    return () => unsubAll();
+  }, [firebaseUser, effectiveIsAdmin]);
 
   useEffect(() => {
     if (account?.uid) {
@@ -341,6 +391,7 @@ export default function App() {
       const isOwnerAdmin = Boolean(
         (authEmailVerified || firebaseUser.emailVerified) && isAdminEmail(firebaseUser.email)
       );
+      const isAnyAdmin = isOwnerAdmin || Boolean(myAdminAccount?.active && (authEmailVerified || firebaseUser.emailVerified));
 
       const fsEntPromise = fetchUserEntitlementFromFirestore(uid);
       const fsAdminCodesPromise = isOwnerAdmin
@@ -401,14 +452,14 @@ export default function App() {
             history: [],
             myPendingUpi: [],
             plans: DEFAULT_PREMIUM_PLANS,
-            isAdmin: isOwnerAdmin,
+            isAdmin: isAnyAdmin,
           };
 
       let snap: PremiumStatusSnapshot = {
         ...base,
         redeemEnabled: true,
         plans: base.plans && base.plans.length > 0 ? base.plans : DEFAULT_PREMIUM_PLANS,
-        isAdmin: Boolean(base.isAdmin || isOwnerAdmin),
+        isAdmin: Boolean(base.isAdmin || isAnyAdmin),
       };
 
       if (useFsEntitlement && fsEnt) {
@@ -2763,6 +2814,12 @@ export default function App() {
     }
     if (
       (targetChat.type === 'group' || targetChat.type === 'community') &&
+      entityModMap[makeEntityModDocId('group', targetChat.chatId)]?.suspended
+    ) {
+      throw new Error('This group has been suspended by an administrator.');
+    }
+    if (
+      (targetChat.type === 'group' || targetChat.type === 'community') &&
       targetChat.whoCanSend === 'admins'
     ) {
       const isAdminSender =
@@ -3757,6 +3814,9 @@ export default function App() {
 
   const handleStartGroupCall = async (chat: ChatThread, callType: CallType) => {
     if (!account) return;
+    if (entityModMap[makeEntityModDocId('group', chat.chatId)]?.suspended) {
+      return;
+    }
     const nowCheck = Date.now();
     calls
       .filter((c) => c.status === 'ringing' && nowCheck - (c.createdAtMs || 0) >= RINGING_TTL_MS)
@@ -4200,6 +4260,12 @@ export default function App() {
   const handleToggleFollowChannel = useCallback(
     async (channel: Channel, currentlyFollowing: boolean) => {
       if (!account) return;
+      if (
+        !currentlyFollowing &&
+        entityModMap[makeEntityModDocId('channel', channel.channelId)]?.suspended
+      ) {
+        throw new Error('This channel has been suspended by an administrator.');
+      }
       const followerRef = doc(db, 'channels', channel.channelId, 'followers', account.uid);
       const channelRef = doc(db, 'channels', channel.channelId);
       const [followerSnap, channelSnap] = await Promise.all([
@@ -4241,7 +4307,7 @@ export default function App() {
         setFollowedChannelIds((prev) => new Set(prev).add(channel.channelId));
       }
     },
-    [account]
+    [account, entityModMap]
   );
 
   const handleFetchChannelPosts = useCallback(
@@ -4264,6 +4330,9 @@ export default function App() {
       payload: { type: 'text' | 'image' | 'video'; text: string; mediaUrl: string }
     ): Promise<ChannelPost> => {
       if (!account) throw new Error('Not signed in');
+      if (entityModMap[makeEntityModDocId('channel', channel.channelId)]?.suspended) {
+        throw new Error('This channel has been suspended by an administrator.');
+      }
       const postId = generateId('cpost');
       const now = Date.now();
       const post: ChannelPost = {
@@ -4289,7 +4358,7 @@ export default function App() {
       });
       return post;
     },
-    [account]
+    [account, entityModMap]
   );
 
   const handleDeleteChannelPost = useCallback(
@@ -4388,6 +4457,9 @@ export default function App() {
   const handleJoinCommunity = useCallback(
     async (community: Community) => {
       if (!account) return;
+      if (entityModMap[makeEntityModDocId('community', community.communityId)]?.suspended) {
+        throw new Error('This community has been suspended by an administrator.');
+      }
       const commRef = doc(db, 'communities', community.communityId);
       const commSnap = await getDoc(commRef);
       const liveComm = commSnap.exists() ? (commSnap.data() as Community) : community;
@@ -4422,7 +4494,7 @@ export default function App() {
         }
       }
     },
-    [account]
+    [account, entityModMap]
   );
 
   const handleLeaveCommunity = useCallback(
@@ -5427,7 +5499,7 @@ export default function App() {
             <Crown className={`w-5 h-5 ${features.isPremium ? 'fill-amber-400' : ''}`} />
           </button>
 
-          {isAdminEmail(account.email) && (
+          {effectiveIsAdmin && (
             <button
               type="button"
               onClick={() => setShowAdminPanel(true)}
@@ -5492,7 +5564,7 @@ export default function App() {
         {settingsSection !== null || activeTab === 'settings' ? (
           <SettingsView
             account={account}
-            isAdmin={isAdminEmail(account.email)}
+            isAdmin={effectiveIsAdmin}
             starredMessages={starredMessages}
             bugReports={bugReports}
             totalMessagesCount={totalMessagesCount}
@@ -5599,7 +5671,7 @@ export default function App() {
             onOpenGlobalDiscovery={() => setShowGlobalDiscovery(true)}
             onOpenSuperSuite={() => setSuperSuiteTab('business')}
             onOpenPowerHub={() => setShowPowerHub(true)}
-            isAdmin={isAdminEmail(account.email)}
+            isAdmin={effectiveIsAdmin}
             onOpenAdminPanel={() => setShowAdminPanel(true)}
             isPremium={features.isPremium}
             showGoldenCrown={features.showGoldenCrown}
@@ -5619,6 +5691,7 @@ export default function App() {
             onToggleLock={(chat) => handleToggleChatArrayField(chat, 'lockedBy')}
             onDeleteChat={handleDeleteChat}
             onLeaveChat={handleLeaveChat}
+            entityModMap={entityModMap}
           />
         ) : activeTab === 'updates' ? (
           <UpdatesTab
@@ -5721,6 +5794,7 @@ export default function App() {
             onReactChannelPost={handleReactChannelPost}
             features={features}
             onUpdateFeatures={handleUpdateFeatures}
+            entityModMap={entityModMap}
           />
         ) : activeTab === 'communities' ? (
           <CommunitiesTab
@@ -5742,6 +5816,7 @@ export default function App() {
               setActiveTab('chats');
               handleSelectChat(cid);
             }}
+            entityModMap={entityModMap}
           />
         ) : (
           <CallsTab
@@ -5857,6 +5932,13 @@ export default function App() {
             onBack={() => setActiveChatId(null)}
             onSendMessage={(payload) => handleSendMessage(activeChat, payload)}
             onStartCall={(callType) => handleCallFromChat(activeChat, callType)}
+            isEntitySuspended={Boolean(
+              (activeChat.type === 'group' || activeChat.type === 'community') &&
+                entityModMap[makeEntityModDocId('group', activeChat.chatId)]?.suspended
+            )}
+            entitySuspendedReason={
+              entityModMap[makeEntityModDocId('group', activeChat.chatId)]?.reason || ''
+            }
             onEditMessage={handleEditMessage}
             onToggleStar={async (msg) => {
               const next = msg.starredBy.includes(account.uid)
@@ -6405,10 +6487,13 @@ export default function App() {
         </div>
       )}
 
-      {showAdminPanel && isAdminEmail(account.email) && (
+      {showAdminPanel && effectiveIsAdmin && (
         <AdminPanelModal
-          isAdmin={isAdminEmail(account.email)}
+          isAdmin={effectiveIsAdmin}
+          isOwnerAdmin={effectiveIsOwnerAdmin}
           ownerEmailVerified={authEmailVerified}
+          adminAccounts={adminAccounts}
+          entityModMap={entityModMap}
           account={account}
           chats={resolvedChats}
           messagesByChat={messagesByChat}

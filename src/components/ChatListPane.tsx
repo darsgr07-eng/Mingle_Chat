@@ -34,6 +34,10 @@ import {
   MINGLE_ASSISTANT_ID,
 } from '../lib/seedData';
 import { stripFormattingMarkers } from '../lib/textFormat';
+import {
+  makeEntityModDocId,
+  type EntityModerationDoc,
+} from '../lib/adminFirestore';
 import type { ChatThread, UserLookupProfile } from '../types/whatsapp';
 
 type ChatFilter = 'all' | 'unread' | 'favorites' | 'groups';
@@ -73,6 +77,7 @@ interface ChatListPaneProps {
   onToggleLock: (chat: ChatThread) => void;
   onDeleteChat: (chat: ChatThread) => Promise<void>;
   onLeaveChat: (chat: ChatThread) => Promise<void>;
+  entityModMap?: Record<string, EntityModerationDoc>;
 }
 
 const LONG_PRESS_MS = 450;
@@ -113,6 +118,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
   onToggleLock,
   onDeleteChat,
   onLeaveChat,
+  entityModMap = {},
 }) => {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<ChatFilter>('all');
@@ -1140,6 +1146,12 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                         {chat.type === 'community' && (
                           <Megaphone className="w-3.5 h-3.5 text-[#1682FB] shrink-0" />
                         )}
+                        {(chat.type === 'group' || chat.type === 'community') &&
+                          entityModMap[makeEntityModDocId('group', chat.chatId)]?.suspended && (
+                            <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-500 text-[9px] font-bold uppercase shrink-0">
+                              Suspended
+                            </span>
+                          )}
                         {isLocked && (
                           <Lock className="w-3 h-3 text-[#1682FB] shrink-0" />
                         )}

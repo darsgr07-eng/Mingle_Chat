@@ -477,6 +477,47 @@
         "viewerId", "targetUid", "viewerName", "viewerAvatar",
         "source", "viewCount", "viewedAtMs", "createdAt", "updatedAt"
       ]
+    },
+    "AdminAccount": {
+      "title": "AdminAccount",
+      "description": "Global administrator accounts and role permissions managed strictly by the owner.",
+      "type": "object",
+      "properties": {
+        "emailKey": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["Super Admin", "Moderator", "Support Lead", "Billing Manager", "Content Reviewer"] },
+        "permissions": { "type": "object" },
+        "active": { "type": "boolean" },
+        "addedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "emailKey", "email", "name", "role", "permissions",
+        "active", "addedAtMs", "createdAt", "updatedAt"
+      ]
+    },
+    "EntityModeration": {
+      "title": "EntityModeration",
+      "description": "Real-time suspension, verification, and featured status for channels, groups, and communities.",
+      "type": "object",
+      "properties": {
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "entityType": { "type": "string", "enum": ["channel", "group", "community"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "suspended": { "type": "boolean" },
+        "verified": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "reason": { "type": "string", "maxLength": 300 },
+        "updatedByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "entityId", "entityType", "targetId", "suspended",
+        "verified", "featured", "reason", "updatedByEmail", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -555,6 +596,14 @@
     "/users/{userId}/profileViews/{viewerId}": {
       "schema": { "$ref": "#/entities/ProfileView" },
       "description": "Real-time profile viewer entries readable and clearable strictly by the profile owner."
+    },
+    "/adminAccounts/{emailKey}": {
+      "schema": { "$ref": "#/entities/AdminAccount" },
+      "description": "Promoted global administrator accounts managed strictly by the owner."
+    },
+    "/entityModeration/{entityId}": {
+      "schema": { "$ref": "#/entities/EntityModeration" },
+      "description": "Real-time suspension, verification, and featured overrides for channels, groups, and communities."
     }
   }
 }

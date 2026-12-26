@@ -33,11 +33,24 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.uid == userId;
     }
 
-    function isAdmin() {
+    function emailDocKey(email) {
+      return email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function isOwnerAdmin() {
       return isSignedIn()
         && request.auth.token.email_verified == true
         && request.auth.token.email is string
         && request.auth.token.email.lower() == 'support.nexxora.msd@gmail.com';
+    }
+
+    function isAdmin() {
+      return isOwnerAdmin()
+        || (isSignedIn()
+            && request.auth.token.email_verified == true
+            && request.auth.token.email is string
+            && exists(/databases/$(database)/documents/adminAccounts/$(emailDocKey(request.auth.token.email)))
+            && get(/databases/$(database)/documents/adminAccounts/$(emailDocKey(request.auth.token.email))).data.active == true);
     }
 
     function isNotBlocked() {
@@ -1371,6 +1384,104 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'status', 'adminNote', 'severity', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // --- Global Admin Accounts & Role Management (Owner Only Write) ---
+    function isValidAdminAccount(data) {
+      return data.keys().hasAll([
+        'emailKey', 'email', 'name', 'role', 'permissions',
+        'active', 'addedAtMs', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'emailKey', 'email', 'name', 'role', 'permissions',
+        'active', 'addedAtMs', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.emailKey)
+      && isStringBounded(data.email, 3, 200)
+      && isStringBounded(data.name, 1, 80)
+      && data.role in ['Super Admin', 'Moderator', 'Support Lead', 'Billing Manager', 'Content Reviewer']
+      && data.permissions is map
+      && data.active is bool
+      && data.addedAtMs is number && data.addedAtMs >= 0
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    match /adminAccounts/{emailKey} {
+      allow get: if isValidId(emailKey)
+        && isSignedIn()
+        && (isOwnerAdmin()
+            || (request.auth.token.email is string
+                && emailDocKey(request.auth.token.email) == emailKey));
+
+      allow list: if isAdmin();
+
+      allow create: if isValidId(emailKey)
+        && isOwnerAdmin()
+        && isValidAdminAccount(incoming())
+        && incoming().emailKey == emailKey
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(emailKey)
+        && isOwnerAdmin()
+        && isValidAdminAccount(incoming())
+        && incoming().emailKey == existing().emailKey
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'role', 'permissions', 'active', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(emailKey) && isOwnerAdmin();
+    }
+
+    // --- Entity Moderation (Suspend / Verify / Feature Channels, Groups, Communities) ---
+    function isValidEntityModeration(data) {
+      return data.keys().hasAll([
+        'entityId', 'entityType', 'targetId', 'suspended',
+        'verified', 'featured', 'reason', 'updatedByEmail',
+        'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'entityId', 'entityType', 'targetId', 'suspended',
+        'verified', 'featured', 'reason', 'updatedByEmail',
+        'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.entityId)
+      && data.entityType in ['channel', 'group', 'community']
+      && isValidId(data.targetId)
+      && data.suspended is bool
+      && data.verified is bool
+      && data.featured is bool
+      && isStringBounded(data.reason, 0, 300)
+      && isStringBounded(data.updatedByEmail, 0, 200)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    match /entityModeration/{entityId} {
+      allow get, list: if isVerifiedUser();
+
+      allow create: if isValidId(entityId)
+        && isAdmin()
+        && isValidEntityModeration(incoming())
+        && incoming().entityId == entityId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(entityId)
+        && isAdmin()
+        && isValidEntityModeration(incoming())
+        && incoming().entityId == existing().entityId
+        && incoming().entityType == existing().entityType
+        && incoming().targetId == existing().targetId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'suspended', 'verified', 'featured', 'reason', 'updatedByEmail', 'updatedAt'
         ]);
 
       allow delete: if false;

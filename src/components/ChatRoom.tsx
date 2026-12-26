@@ -234,6 +234,8 @@ interface ChatRoomProps {
     details: string;
     blockAndFlag: boolean;
   }) => Promise<{ reportId: string } | void>;
+  isEntitySuspended?: boolean;
+  entitySuspendedReason?: string;
 }
 
 export const ChatRoom: React.FC<ChatRoomProps> = ({
@@ -274,6 +276,8 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   onOpenPremium,
   onReportUser,
   onSubmitUserReport,
+  isEntitySuspended = false,
+  entitySuspendedReason = '',
 }) => {
   const isAssistantChat = chat.participantIds.includes(MINGLE_ASSISTANT_ID);
   const isDirectChat = chat.type === 'direct' && !isAssistantChat;
@@ -3480,7 +3484,15 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
       )}
 
       {/* Composer Bar */}
-      {isLockedByAdminOnly ? (
+      {isEntitySuspended ? (
+        <div className="px-4 py-3.5 bg-rose-500/15 border-t border-rose-500/30 text-center text-xs font-semibold text-rose-600 dark:text-rose-300 flex items-center justify-center gap-2 z-20 pb-safe">
+          <Ban className="w-4 h-4 shrink-0" />
+          <span>
+            This {chat.type} has been suspended by an administrator.
+            {entitySuspendedReason ? ` Reason: ${entitySuspendedReason}` : ''}
+          </span>
+        </div>
+      ) : isLockedByAdminOnly ? (
         <div className="px-4 py-3.5 bg-[#EFF3F8] dark:bg-[#17212B] border-t border-black/10 dark:border-white/10 text-center text-xs text-[#657A94] dark:text-[#7C92AD] flex items-center justify-center gap-2 z-20 pb-safe">
           <Lock className="w-3.5 h-3.5 text-[#1682FB] shrink-0" />
           <span>

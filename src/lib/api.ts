@@ -1,5 +1,7 @@
 export function getApiUrl(path: string): string {
-  return path.startsWith('/') ? path : `/${path}`;
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  const base = ((import.meta as unknown as { env?: { VITE_API_BASE_URL?: string } }).env?.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  return base ? `${base}${normalized}` : normalized;
 }
 
 function isTransientNetworkError(err: unknown): boolean {

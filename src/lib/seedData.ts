@@ -161,14 +161,14 @@ export async function compressVideoToDataUrl(
   }
 
   const objectUrl = URL.createObjectURL(file);
-  let audioCtx: AudioContext | null = null;
   try {
     const video = document.createElement('video');
     video.src = objectUrl;
     video.crossOrigin = 'anonymous';
     video.playsInline = true;
-    video.muted = false;
-    video.volume = 1;
+    video.defaultMuted = true;
+    video.muted = true;
+    video.volume = 0;
 
     await new Promise<void>((resolve, reject) => {
       video.onloadedmetadata = () => resolve();
@@ -189,32 +189,16 @@ export async function compressVideoToDataUrl(
     const canvasStream = canvas.captureStream(15);
     const combinedTracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
 
-    // Preserve original video audio track without playing aloud during compression
+    // Preserve original video audio track when supported without failing on strict browsers
     try {
-      const AudioCtx =
-        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtx) {
-        audioCtx = new AudioCtx();
-        const source = audioCtx.createMediaElementSource(video);
-        const dest = audioCtx.createMediaStreamDestination();
-        source.connect(dest);
-        dest.stream.getAudioTracks().forEach((track) => combinedTracks.push(track));
-        if (audioCtx.state === 'suspended') {
-          await audioCtx.resume().catch(() => undefined);
-        }
-      }
+      const capVideo = video as HTMLVideoElement & {
+        captureStream?: () => MediaStream;
+        mozCaptureStream?: () => MediaStream;
+      };
+      const rawStream = capVideo.captureStream?.() || capVideo.mozCaptureStream?.();
+      rawStream?.getAudioTracks().forEach((track) => combinedTracks.push(track));
     } catch {
-      try {
-        const capVideo = video as HTMLVideoElement & {
-          captureStream?: () => MediaStream;
-          mozCaptureStream?: () => MediaStream;
-        };
-        const rawStream = capVideo.captureStream?.() || capVideo.mozCaptureStream?.();
-        rawStream?.getAudioTracks().forEach((track) => combinedTracks.push(track));
-        video.muted = true;
-      } catch {
-        video.muted = true;
-      }
+      // Ignore if captureStream audio is unavailable on this browser
     }
 
     const stream = new MediaStream(combinedTracks);
@@ -253,7 +237,19 @@ export async function compressVideoToDataUrl(
     };
 
     recorder.start(250);
-    await video.play();
+    try {
+      await video.play();
+    } catch {
+      if (recorder.state !== 'inactive') recorder.stop();
+      // Fallback: if browser blocks play() during background compression, accept raw file when within Firestore limit
+      const rawFallback = await readFileAsDataUrl(file);
+      if (rawFallback.length <= maxDataUrlLength) {
+        return rawFallback;
+      }
+      throw new Error(
+        'Your browser blocked automatic video compression. Please choose a shorter video clip (under 550 KB).'
+      );
+    }
     drawLoop();
 
     await new Promise<void>((resolve) => {
@@ -282,9 +278,6 @@ export async function compressVideoToDataUrl(
     }
     return dataUrl;
   } finally {
-    if (audioCtx) {
-      audioCtx.close().catch(() => undefined);
-    }
     URL.revokeObjectURL(objectUrl);
   }
 }

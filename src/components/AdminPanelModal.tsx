@@ -65,7 +65,48 @@ import type {
   UserReportDoc,
   UserReportStatus,
 } from '../lib/reportsFirestore';
+import {
+  makeEntityModDocId,
+  OWNER_ADMIN_EMAIL,
+  removeAdminAccountInFirestore,
+  setEntityModerationInFirestore,
+  upsertAdminAccountInFirestore,
+  type AdminAccountDoc,
+  type EntityModerationDoc,
+  type GlobalAdminRole,
+  type ModeratedEntityType,
+} from '../lib/adminFirestore';
 import { Avatar } from './Avatar';
+
+function toGlobalAdminRole(role: AdminRole): GlobalAdminRole {
+  switch (role) {
+    case 'Super Admin':
+      return 'Super Admin';
+    case 'Moderator':
+      return 'Moderator';
+    case 'Support Agent':
+      return 'Support Lead';
+    case 'Billing Admin':
+      return 'Billing Manager';
+    case 'Analyst':
+      return 'Content Reviewer';
+  }
+}
+
+function fromGlobalAdminRole(role: GlobalAdminRole): AdminRole {
+  switch (role) {
+    case 'Super Admin':
+      return 'Super Admin';
+    case 'Moderator':
+      return 'Moderator';
+    case 'Support Lead':
+      return 'Support Agent';
+    case 'Billing Manager':
+      return 'Billing Admin';
+    case 'Content Reviewer':
+      return 'Analyst';
+  }
+}
 
 export type AdminTabId =
   | 'overview'
@@ -428,7 +469,10 @@ function formatTime(ms: number): string {
 
 interface AdminPanelModalProps {
   isAdmin: boolean;
+  isOwnerAdmin?: boolean;
   ownerEmailVerified?: boolean;
+  adminAccounts?: AdminAccountDoc[];
+  entityModMap?: Record<string, EntityModerationDoc>;
   account: UserAccount;
   chats: ChatThread[];
   messagesByChat: Record<string, ChatMessage[]>;
@@ -464,7 +508,10 @@ interface DirectoryUser {
 
 export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   isAdmin,
+  isOwnerAdmin = false,
   ownerEmailVerified = false,
+  adminAccounts = [],
+  entityModMap = {},
   account,
   chats,
   messagesByChat,
@@ -496,6 +543,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [newAdminName, setNewAdminName] = useState('');
   const [newAdminRole, setNewAdminRole] = useState<AdminRole>('Moderator');
+  const [adminBusyKey, setAdminBusyKey] = useState<string>('');
+  const [entityBusyId, setEntityBusyId] = useState<string>('');
+  const [entityReason, setEntityReason] = useState<string>('');
 
   // Users tab inputs
   const [userSearch, setUserSearch] = useState('');
@@ -896,9 +946,35 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     );
   }
 
+  const mergedAdmins = useMemo<AdminAccountEntry[]>(() => {
+    const byEmail = new Map<string, AdminAccountEntry>();
+    byEmail.set(OWNER_ADMIN_EMAIL.toLowerCase(), {
+      id: 'adm_owner',
+      email: OWNER_ADMIN_EMAIL,
+      name: isOwnerAdmin ? account.displayName || 'Owner Admin' : 'Owner Admin',
+      role: 'Super Admin',
+      addedAtMs: state.admins[0]?.addedAtMs || Date.now(),
+      permissions: { ...ROLE_DEFAULT_PERMS['Super Admin'] },
+    });
+    adminAccounts.forEach((docItem) => {
+      if (!docItem.email) return;
+      const lower = docItem.email.toLowerCase();
+      if (lower === OWNER_ADMIN_EMAIL.toLowerCase()) return;
+      byEmail.set(lower, {
+        id: docItem.emailKey || lower,
+        email: lower,
+        name: docItem.name || lower.split('@')[0],
+        role: fromGlobalAdminRole(docItem.role),
+        addedAtMs: docItem.addedAtMs || Date.now(),
+        permissions: docItem.permissions,
+      });
+    });
+    return Array.from(byEmail.values());
+  }, [account.displayName, adminAccounts, isOwnerAdmin, state.admins]);
+
   const tabs: { id: AdminTabId; label: string; icon: React.ComponentType<{ className?: string }>; badge?: number }[] = [
     { id: 'overview', label: 'Overview', icon: Activity },
-    { id: 'admins', label: 'Admins & Roles', icon: UserCog, badge: state.admins.length },
+    { id: 'admins', label: 'Admins & Roles', icon: UserCog, badge: mergedAdmins.length },
     { id: 'users', label: 'Users', icon: Users, badge: directoryUsers.length },
     { id: 'safety', label: 'Content & Safety', icon: ShieldAlert, badge: openTicketsCount + openUserReportsCount + state.reports.filter((r) => r.status === 'open').length + abuseHits.length },
     { id: 'monetization', label: 'Monetization', icon: CreditCard, badge: pendingUpi.length },
@@ -1004,20 +1080,62 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
   };
 
-  const togglePermission = (adminId: string, key: keyof AdminPermissions) => {
-    commit(
-      (prev) => ({
-        ...prev,
-        admins: prev.admins.map((a) =>
-          a.id === adminId
-            ? { ...a, permissions: { ...a.permissions, [key]: !a.permissions[key] } }
-            : a
-        ),
-      }),
-      'Updated Admin Permission',
-      `${key} toggled`,
-      'security'
-    );
+  const handleEntityModeration = async (
+    entityType: ModeratedEntityType,
+    targetId: string,
+    label: string,
+    patch: { suspended?: boolean; verified?: boolean; featured?: boolean },
+    auditLabel: string
+  ) => {
+    const docId = makeEntityModDocId(entityType, targetId);
+    const current = entityModMap[docId];
+    setEntityBusyId(docId);
+    try {
+      const nextSuspended = patch.suspended !== undefined ? patch.suspended : Boolean(current?.suspended);
+      const nextVerified = patch.verified !== undefined ? patch.verified : Boolean(current?.verified);
+      const nextFeatured = patch.featured !== undefined ? patch.featured : Boolean(current?.featured);
+      await setEntityModerationInFirestore({
+        entityType,
+        targetId,
+        suspended: nextSuspended,
+        verified: nextVerified,
+        featured: nextFeatured,
+        reason: nextSuspended ? entityReason.trim() || current?.reason || 'Suspended by administrator' : '',
+        updatedByEmail: account.email,
+      });
+      commit((p) => p, auditLabel, label, nextSuspended ? 'security' : 'info');
+      setEntityReason('');
+      showToast(`${auditLabel}: ${label} (synced live to all users).`);
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : 'Failed to update moderation status in Firestore.';
+      showToast(raw, 'error');
+    } finally {
+      setEntityBusyId('');
+    }
+  };
+
+  const togglePermission = async (adm: AdminAccountEntry, key: keyof AdminPermissions) => {
+    if (!isOwnerAdmin) {
+      showToast(`Only the verified Owner (${OWNER_ADMIN_EMAIL}) can change admin permissions.`, 'error');
+      return;
+    }
+    const nextPerms = { ...adm.permissions, [key]: !adm.permissions[key] };
+    setAdminBusyKey(adm.email);
+    try {
+      await upsertAdminAccountInFirestore({
+        email: adm.email,
+        name: adm.name,
+        role: toGlobalAdminRole(adm.role),
+        permissions: nextPerms,
+        active: true,
+      });
+      commit((p) => p, 'Updated Admin Permission', `${adm.email}: ${key} toggled`, 'security');
+      showToast(`Updated ${key} permission for ${adm.email}.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update permission.', 'error');
+    } finally {
+      setAdminBusyKey('');
+    }
   };
 
   const filteredLogs = state.systemLogs.filter((l) => {
@@ -1375,50 +1493,62 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     </select>
                     <button
                       type="button"
-                      onClick={() => {
+                      disabled={adminBusyKey === 'add' || !isOwnerAdmin}
+                      onClick={async () => {
+                        if (!isOwnerAdmin) {
+                          showToast(`Only the verified Owner (${OWNER_ADMIN_EMAIL}) can add admins.`, 'error');
+                          return;
+                        }
                         const email = newAdminEmail.trim().toLowerCase();
                         if (!email || !email.includes('@')) {
-                          showToast('Enter a valid email address.');
+                          showToast('Enter a valid email address.', 'error');
                           return;
                         }
-                        if (state.admins.some((a) => a.email.toLowerCase() === email)) {
-                          showToast('This admin email already exists.');
+                        if (email === OWNER_ADMIN_EMAIL.toLowerCase()) {
+                          showToast('Owner account is already a Super Admin.');
                           return;
                         }
-                        commit(
-                          (prev) => ({
-                            ...prev,
-                            admins: [
-                              ...prev.admins,
-                              {
-                                id: `adm_${Date.now()}`,
-                                email,
-                                name: newAdminName.trim() || email.split('@')[0],
-                                role: newAdminRole,
-                                addedAtMs: Date.now(),
-                                permissions: { ...ROLE_DEFAULT_PERMS[newAdminRole] },
-                              },
-                            ],
-                          }),
-                          'Added Admin Account',
-                          `${email} (${newAdminRole})`,
-                          'security'
-                        );
-                        setNewAdminEmail('');
-                        setNewAdminName('');
-                        showToast('Admin account added to console roster.');
+                        setAdminBusyKey('add');
+                        try {
+                          await upsertAdminAccountInFirestore({
+                            email,
+                            name: newAdminName.trim() || email.split('@')[0],
+                            role: toGlobalAdminRole(newAdminRole),
+                            permissions: { ...ROLE_DEFAULT_PERMS[newAdminRole] },
+                            active: true,
+                          });
+                          commit(
+                            (prev) => prev,
+                            'Added Admin Account',
+                            `${email} (${newAdminRole})`,
+                            'security'
+                          );
+                          setNewAdminEmail('');
+                          setNewAdminName('');
+                          showToast(`${email} promoted to ${newAdminRole} live on Firestore!`);
+                        } catch (err) {
+                          showToast(err instanceof Error ? err.message : 'Failed to promote admin.', 'error');
+                        } finally {
+                          setAdminBusyKey('');
+                        }
                       }}
-                      className="px-4 py-2 rounded-xl bg-[#1682FB] text-white text-sm font-semibold hover:bg-[#1668C7] cursor-pointer"
+                      className="px-4 py-2 rounded-xl bg-[#1682FB] text-white text-sm font-semibold hover:bg-[#1668C7] cursor-pointer disabled:opacity-50"
                     >
-                      Add Admin
+                      {adminBusyKey === 'add' ? 'Saving...' : 'Add Admin'}
                     </button>
                   </div>
+                  {!isOwnerAdmin && (
+                    <p className="text-[11px] text-amber-600 dark:text-amber-300 mt-2">
+                      Only the verified Owner ({OWNER_ADMIN_EMAIL}) can promote, edit, or remove global admins.
+                    </p>
+                  )}
                 </div>
 
                 {/* Multiple Admin Accounts, Roles & Custom Permissions */}
                 <div className="space-y-3">
-                  {state.admins.map((adm) => {
+                  {mergedAdmins.map((adm) => {
                     const isOwnerRow = adm.email.toLowerCase() === ADMIN_SUPPORT_EMAIL.toLowerCase();
+                    const rowBusy = adminBusyKey === adm.email;
                     return (
                       <div key={adm.id} className={cardCls}>
                         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1429,9 +1559,13 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             <div className="min-w-0">
                               <div className="text-sm font-bold text-[#0B1220] dark:text-white flex items-center gap-2">
                                 <span className="truncate">{adm.name}</span>
-                                {isOwnerRow && (
+                                {isOwnerRow ? (
                                   <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300 text-[10px] font-bold">
                                     OWNER
+                                  </span>
+                                ) : (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold">
+                                    LIVE
                                   </span>
                                 )}
                               </div>
@@ -1444,26 +1578,30 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           <div className="flex items-center gap-2">
                             <select
                               value={adm.role}
-                              disabled={isOwnerRow}
-                              onChange={(e) => {
+                              disabled={isOwnerRow || !isOwnerAdmin || rowBusy}
+                              onChange={async (e) => {
                                 const nextRole = e.target.value as AdminRole;
-                                commit(
-                                  (prev) => ({
-                                    ...prev,
-                                    admins: prev.admins.map((a) =>
-                                      a.id === adm.id
-                                        ? {
-                                            ...a,
-                                            role: nextRole,
-                                            permissions: { ...ROLE_DEFAULT_PERMS[nextRole] },
-                                          }
-                                        : a
-                                    ),
-                                  }),
-                                  'Changed Admin Role',
-                                  `${adm.email} → ${nextRole}`,
-                                  'security'
-                                );
+                                setAdminBusyKey(adm.email);
+                                try {
+                                  await upsertAdminAccountInFirestore({
+                                    email: adm.email,
+                                    name: adm.name,
+                                    role: toGlobalAdminRole(nextRole),
+                                    permissions: { ...ROLE_DEFAULT_PERMS[nextRole] },
+                                    active: true,
+                                  });
+                                  commit(
+                                    (prev) => prev,
+                                    'Changed Admin Role',
+                                    `${adm.email} → ${nextRole}`,
+                                    'security'
+                                  );
+                                  showToast(`${adm.email} role updated to ${nextRole}.`);
+                                } catch (err) {
+                                  showToast(err instanceof Error ? err.message : 'Could not change role.', 'error');
+                                } finally {
+                                  setAdminBusyKey('');
+                                }
                               }}
                               className="px-3 py-1.5 rounded-xl bg-[#EFF3F8] dark:bg-[#0B1220] border border-black/10 dark:border-white/10 text-xs font-semibold text-[#0B1220] dark:text-white disabled:opacity-60"
                             >
@@ -1471,21 +1609,28 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                 <option key={r} value={r}>{r}</option>
                               ))}
                             </select>
-                            {!isOwnerRow && (
+                            {!isOwnerRow && isOwnerAdmin && (
                               <button
                                 type="button"
-                                onClick={() =>
-                                  commit(
-                                    (prev) => ({
-                                      ...prev,
-                                      admins: prev.admins.filter((a) => a.id !== adm.id),
-                                    }),
-                                    'Removed Admin Account',
-                                    adm.email,
-                                    'security'
-                                  )
-                                }
-                                className="p-2 rounded-xl text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                                disabled={rowBusy}
+                                onClick={async () => {
+                                  setAdminBusyKey(adm.email);
+                                  try {
+                                    await removeAdminAccountInFirestore(adm.email);
+                                    commit(
+                                      (prev) => prev,
+                                      'Removed Admin Account',
+                                      adm.email,
+                                      'security'
+                                    );
+                                    showToast(`Removed admin access for ${adm.email}.`);
+                                  } catch (err) {
+                                    showToast(err instanceof Error ? err.message : 'Failed to remove admin.', 'error');
+                                  } finally {
+                                    setAdminBusyKey('');
+                                  }
+                                }}
+                                className="p-2 rounded-xl text-rose-500 hover:bg-rose-500/10 cursor-pointer disabled:opacity-50"
                                 title="Remove admin"
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -1510,8 +1655,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                               <button
                                 key={key}
                                 type="button"
-                                disabled={isOwnerRow}
-                                onClick={() => togglePermission(adm.id, key)}
+                                disabled={isOwnerRow || !isOwnerAdmin || rowBusy}
+                                onClick={() => void togglePermission(adm, key)}
                                 className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center justify-between gap-1 cursor-pointer disabled:opacity-80 ${
                                   on
                                     ? 'bg-[#1682FB]/15 text-[#1682FB]'
@@ -2095,81 +2240,219 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   </div>
                 )}
 
-                {/* Group Monitoring */}
+                {/* Group & Community Monitoring (Live Firestore Enforced) */}
                 {safetyView === 'groups' && (
-                  <div className={cardCls}>
-                    <h4 className="text-sm font-bold text-[#0B1220] dark:text-white mb-3">
-                      Group Monitoring ({groupChats.length})
-                    </h4>
-                    {groupChats.length === 0 ? (
-                      <p className="text-xs text-[#657A94] dark:text-[#8DA2C0]">No group chats available yet.</p>
-                    ) : (
-                      <div className="space-y-2">
-                        {groupChats.map((g) => {
-                          const flagged = Boolean(state.flaggedGroups[g.chatId]);
-                          const msgCount = (messagesByChat[g.chatId] || []).length;
-                          return (
-                            <div
-                              key={g.chatId}
-                              className="p-3 rounded-xl bg-[#EFF3F8] dark:bg-[#0B1220] flex flex-wrap items-center justify-between gap-3"
-                            >
-                              <div className="min-w-0">
-                                <div className="text-sm font-bold text-[#0B1220] dark:text-white flex items-center gap-2">
-                                  <span className="truncate">{g.title || 'Untitled Group'}</span>
-                                  {flagged && (
-                                    <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-500 text-[10px] font-bold">
-                                      FLAGGED
-                                    </span>
-                                  )}
+                  <div className="space-y-4">
+                    <div className={cardCls}>
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <h4 className="text-sm font-bold text-[#0B1220] dark:text-white">
+                          Group Monitoring ({groupChats.length}) · Live Server Enforced
+                        </h4>
+                        <input
+                          type="text"
+                          value={entityReason}
+                          onChange={(e) => setEntityReason(e.target.value)}
+                          placeholder="Suspension reason (optional)"
+                          className={`${inputCls} sm:w-64`}
+                        />
+                      </div>
+                      {groupChats.length === 0 ? (
+                        <p className="text-xs text-[#657A94] dark:text-[#8DA2C0]">No group chats available yet.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {groupChats.map((g) => {
+                            const flagged = Boolean(state.flaggedGroups[g.chatId]);
+                            const gDocId = makeEntityModDocId('group', g.chatId);
+                            const gMod = entityModMap[gDocId];
+                            const gSuspended = Boolean(gMod?.suspended);
+                            const gBusy = entityBusyId === gDocId;
+                            const msgCount = (messagesByChat[g.chatId] || []).length;
+                            return (
+                              <div
+                                key={g.chatId}
+                                className="p-3 rounded-xl bg-[#EFF3F8] dark:bg-[#0B1220] flex flex-wrap items-center justify-between gap-3"
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-sm font-bold text-[#0B1220] dark:text-white flex items-center gap-2">
+                                    <span className="truncate">{g.title || 'Untitled Group'}</span>
+                                    {gSuspended && (
+                                      <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-500 text-[10px] font-bold">
+                                        SUSPENDED
+                                      </span>
+                                    )}
+                                    {flagged && (
+                                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 text-[10px] font-bold">
+                                        FLAGGED
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-xs text-[#657A94] dark:text-[#8DA2C0]">
+                                    {g.participantIds?.length || 0} members · {msgCount} messages synced · {g.type}
+                                    {gSuspended && gMod?.reason ? ` · Reason: ${gMod.reason}` : ''}
+                                  </div>
                                 </div>
-                                <div className="text-xs text-[#657A94] dark:text-[#8DA2C0]">
-                                  {g.participantIds?.length || 0} members · {msgCount} messages synced · {g.type}
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      commit(
+                                        (prev) => ({
+                                          ...prev,
+                                          flaggedGroups: {
+                                            ...prev.flaggedGroups,
+                                            [g.chatId]: !flagged,
+                                          },
+                                        }),
+                                        flagged ? 'Unflagged Group' : 'Flagged Group',
+                                        g.title || g.chatId,
+                                        'warn'
+                                      )
+                                    }
+                                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
+                                      flagged
+                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                        : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                                    }`}
+                                  >
+                                    {flagged ? 'Clear Flag' : 'Flag'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={gBusy}
+                                    onClick={() =>
+                                      void handleEntityModeration(
+                                        'group',
+                                        g.chatId,
+                                        g.title || g.chatId,
+                                        { suspended: !gSuspended },
+                                        gSuspended ? 'Restored Group' : 'Suspended Group'
+                                      )
+                                    }
+                                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                                      gSuspended
+                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                        : 'bg-rose-500/15 text-rose-500'
+                                    }`}
+                                  >
+                                    {gBusy ? 'Saving...' : gSuspended ? 'Restore Group' : 'Suspend Group'}
+                                  </button>
                                 </div>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  commit(
-                                    (prev) => ({
-                                      ...prev,
-                                      flaggedGroups: {
-                                        ...prev.flaggedGroups,
-                                        [g.chatId]: !flagged,
-                                      },
-                                    }),
-                                    flagged ? 'Unflagged Group' : 'Flagged Group',
-                                    g.title || g.chatId,
-                                    'warn'
-                                  )
-                                }
-                                className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer ${
-                                  flagged
-                                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                    : 'bg-rose-500/15 text-rose-500'
-                                }`}
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className={cardCls}>
+                      <h4 className="text-sm font-bold text-[#0B1220] dark:text-white mb-3">
+                        Communities Moderation ({communities.length}) · Live Server Enforced
+                      </h4>
+                      {communities.length === 0 ? (
+                        <p className="text-xs text-[#657A94] dark:text-[#8DA2C0]">No communities created yet.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {communities.map((comm) => {
+                            const cDocId = makeEntityModDocId('community', comm.communityId);
+                            const cMod = entityModMap[cDocId];
+                            const cSuspended = Boolean(cMod?.suspended);
+                            const cVerified = Boolean(cMod?.verified);
+                            const cBusy = entityBusyId === cDocId;
+                            return (
+                              <div
+                                key={comm.communityId}
+                                className="p-3 rounded-xl bg-[#EFF3F8] dark:bg-[#0B1220] flex flex-wrap items-center justify-between gap-3"
                               >
-                                {flagged ? 'Clear Flag' : 'Flag for Review'}
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                                <div className="min-w-0">
+                                  <div className="text-sm font-bold text-[#0B1220] dark:text-white flex items-center gap-1.5">
+                                    <span className="truncate">{comm.name}</span>
+                                    {cVerified && <BadgeCheck className="w-4 h-4 text-[#1682FB]" />}
+                                    {cSuspended && (
+                                      <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-500 text-[10px] font-bold">
+                                        SUSPENDED
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-xs text-[#657A94] dark:text-[#8DA2C0]">
+                                    {comm.memberIds?.length || 0} members · {comm.visibility}
+                                    {cSuspended && cMod?.reason ? ` · Reason: ${cMod.reason}` : ''}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={cBusy}
+                                    onClick={() =>
+                                      void handleEntityModeration(
+                                        'community',
+                                        comm.communityId,
+                                        comm.name,
+                                        { verified: !cVerified },
+                                        cVerified ? 'Unverified Community' : 'Verified Community'
+                                      )
+                                    }
+                                    className="px-2.5 py-1.5 rounded-xl bg-[#1682FB]/15 text-[#1682FB] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                                  >
+                                    {cVerified ? 'Unverify' : 'Verify'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={cBusy}
+                                    onClick={() =>
+                                      void handleEntityModeration(
+                                        'community',
+                                        comm.communityId,
+                                        comm.name,
+                                        { suspended: !cSuspended },
+                                        cSuspended ? 'Restored Community' : 'Suspended Community'
+                                      )
+                                    }
+                                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                                      cSuspended
+                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                        : 'bg-rose-500/15 text-rose-500'
+                                    }`}
+                                  >
+                                    {cBusy ? 'Saving...' : cSuspended ? 'Restore' : 'Suspend'}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 
-                {/* Channel Management */}
+                {/* Channel Management (Live Firestore Enforced) */}
                 {safetyView === 'channels' && (
                   <div className={cardCls}>
-                    <h4 className="text-sm font-bold text-[#0B1220] dark:text-white mb-3">
-                      Channel Management ({channels.length})
-                    </h4>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                      <h4 className="text-sm font-bold text-[#0B1220] dark:text-white">
+                        Channel Management ({channels.length}) · Live Server Enforced
+                      </h4>
+                      <input
+                        type="text"
+                        value={entityReason}
+                        onChange={(e) => setEntityReason(e.target.value)}
+                        placeholder="Suspension reason (optional)"
+                        className={`${inputCls} sm:w-64`}
+                      />
+                    </div>
                     {channels.length === 0 ? (
                       <p className="text-xs text-[#657A94] dark:text-[#8DA2C0]">No channels created yet.</p>
                     ) : (
                       <div className="space-y-2">
                         {channels.map((ch) => {
-                          const ov = state.channelOverrides[ch.channelId] || {};
+                          const chDocId = makeEntityModDocId('channel', ch.channelId);
+                          const chMod = entityModMap[chDocId];
+                          const ov = {
+                            verified: Boolean(chMod?.verified),
+                            featured: Boolean(chMod?.featured),
+                            suspended: Boolean(chMod?.suspended),
+                          };
+                          const chBusy = entityBusyId === chDocId;
                           return (
                             <div
                               key={ch.channelId}
@@ -2192,68 +2475,61 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                 </div>
                                 <div className="text-xs text-[#657A94] dark:text-[#8DA2C0]">
                                   Owner: {ch.ownerName} · {ch.followerCount} followers
+                                  {ov.suspended && chMod?.reason ? ` · Reason: ${chMod.reason}` : ''}
                                 </div>
                               </div>
                               <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
+                                  disabled={chBusy}
                                   onClick={() =>
-                                    commit(
-                                      (prev) => ({
-                                        ...prev,
-                                        channelOverrides: {
-                                          ...prev.channelOverrides,
-                                          [ch.channelId]: { ...ov, verified: !ov.verified },
-                                        },
-                                      }),
-                                      ov.verified ? 'Unverified Channel' : 'Verified Channel',
+                                    void handleEntityModeration(
+                                      'channel',
+                                      ch.channelId,
                                       ch.name,
-                                      'info'
+                                      { verified: !ov.verified },
+                                      ov.verified ? 'Unverified Channel' : 'Verified Channel'
                                     )
                                   }
-                                  className="px-2.5 py-1 rounded-lg bg-[#1682FB]/15 text-[#1682FB] text-[11px] font-semibold cursor-pointer"
+                                  className="px-2.5 py-1 rounded-lg bg-[#1682FB]/15 text-[#1682FB] text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                                 >
                                   {ov.verified ? 'Unverify' : 'Verify'}
                                 </button>
                                 <button
                                   type="button"
+                                  disabled={chBusy}
                                   onClick={() =>
-                                    commit(
-                                      (prev) => ({
-                                        ...prev,
-                                        channelOverrides: {
-                                          ...prev.channelOverrides,
-                                          [ch.channelId]: { ...ov, featured: !ov.featured },
-                                        },
-                                      }),
-                                      ov.featured ? 'Unfeatured Channel' : 'Featured Channel',
+                                    void handleEntityModeration(
+                                      'channel',
+                                      ch.channelId,
                                       ch.name,
-                                      'info'
+                                      { featured: !ov.featured },
+                                      ov.featured ? 'Unfeatured Channel' : 'Featured Channel'
                                     )
                                   }
-                                  className="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-300 text-[11px] font-semibold cursor-pointer"
+                                  className="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-300 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                                 >
                                   {ov.featured ? 'Unfeature' : 'Feature'}
                                 </button>
                                 <button
                                   type="button"
+                                  disabled={chBusy}
                                   onClick={() =>
-                                    commit(
-                                      (prev) => ({
-                                        ...prev,
-                                        channelOverrides: {
-                                          ...prev.channelOverrides,
-                                          [ch.channelId]: { ...ov, suspended: !ov.suspended },
-                                        },
-                                      }),
-                                      ov.suspended ? 'Restored Channel' : 'Suspended Channel',
+                                    void handleEntityModeration(
+                                      'channel',
+                                      ch.channelId,
                                       ch.name,
-                                      'security'
+                                      { suspended: !ov.suspended },
+                                      ov.suspended ? 'Restored Channel' : 'Suspended Channel'
                                     )
                                   }
-                                  className="px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-500 text-[11px] font-semibold cursor-pointer"
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${
+                                    ov.suspended
+                                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                      : 'bg-rose-500/15 text-rose-500'
+                                  }`}
                                 >
-                                  {ov.suspended ? 'Restore' : 'Suspend'}
+                                  {chBusy ? 'Saving...' : ov.suspended ? 'Restore' : 'Suspend'}
                                 </button>
                               </div>
                             </div>

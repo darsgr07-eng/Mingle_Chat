@@ -129,7 +129,8 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
   onClose,
 }) => {
   const [selectedPlanId, setSelectedPlanId] = useState<CanonicalPremiumPlanId>('guard');
-  const [activeTab, setActiveTab] = useState<PaymentTab>('gpay');
+  const [activeTab, setActiveTab] = useState<PaymentTab>('redeem');
+  const [userChoseTab, setUserChoseTab] = useState(false);
 
   // UPI (GPay / PhonePe) state
   const [qrDataUrl, setQrDataUrl] = useState('');
@@ -215,6 +216,17 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
     void onRefreshPremiumStatus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (premiumLoading || userChoseTab) return;
+    if (upiConfigured) {
+      setActiveTab('gpay');
+    } else if (cardConfigured) {
+      setActiveTab('card');
+    } else {
+      setActiveTab('redeem');
+    }
+  }, [premiumLoading, upiConfigured, cardConfigured, userChoseTab]);
 
   useEffect(() => {
     if (!upiConfigured) {
@@ -754,8 +766,11 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`py-2 px-1 rounded-xl text-[11px] font-bold flex flex-col items-center gap-0.5 cursor-pointer transition-colors ${
+                    onClick={() => {
+                      setUserChoseTab(true);
+                      setActiveTab(tab.id);
+                    }}
+                    className={`py-2 px-1 rounded-xl text-[11px] font-bold flex flex-col items-center gap-0.5 cursor-pointer transition-colors relative ${
                       active
                         ? 'bg-[#1682FB] text-white shadow-sm'
                         : 'text-[#4D627B] dark:text-[#9DB2CB] hover:bg-black/5 dark:hover:bg-white/5'
@@ -763,6 +778,11 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                   >
                     <Icon className="w-3.5 h-3.5" />
                     <span>{tab.label}</span>
+                    {tab.id === 'redeem' && !upiConfigured && !cardConfigured && (
+                      <span className="text-[8.5px] font-bold uppercase opacity-90">
+                        Live
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -782,19 +802,32 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                 </div>
 
                 {!upiConfigured ? (
-                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-[11px] text-[#4D627B] dark:text-[#9DB2CB] space-y-1">
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-[11px] text-[#4D627B] dark:text-[#9DB2CB] space-y-2">
                     <div className="font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
                       <AlertCircle className="w-3.5 h-3.5" />
-                      <span>UPI ID Setup Pending</span>
+                      <span>Server Payment Gateway Not Connected</span>
                     </div>
                     <p>
-                      To enable direct GPay / PhonePe payments, the owner needs to add{' '}
+                      Direct GPay / PhonePe requires the Node backend with{' '}
                       <span className="font-mono text-[#0B1220] dark:text-[#EEF4FC]">
                         MERCHANT_UPI_ID
                       </span>{' '}
-                      (e.g. yourname@okicici) in <strong>Settings → Secrets</strong>. Until then, you can use a{' '}
-                      <strong>Redeem Code</strong>!
+                      (on static hosts like GitHub Pages, set{' '}
+                      <span className="font-mono text-[#0B1220] dark:text-[#EEF4FC]">
+                        VITE_API_BASE_URL
+                      </span>
+                      ). All 4 plans work immediately with a <strong>Redeem Code</strong>!
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserChoseTab(true);
+                        setActiveTab('redeem');
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[#1682FB] text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Switch to Live Redeem Code
+                    </button>
                   </div>
                 ) : (
                   <>
@@ -919,22 +952,32 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                 </div>
 
                 {!cardConfigured ? (
-                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-[11px] text-[#4D627B] dark:text-[#9DB2CB] space-y-1">
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-[11px] text-[#4D627B] dark:text-[#9DB2CB] space-y-2">
                     <div className="font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
                       <AlertCircle className="w-3.5 h-3.5" />
-                      <span>Card Gateway Setup Pending</span>
+                      <span>Card Gateway Requires Server Backend</span>
                     </div>
                     <p>
-                      To enable secure Visa / Mastercard / RuPay card checkout, the owner needs to add{' '}
+                      Card checkout requires the Node backend with{' '}
                       <span className="font-mono text-[#0B1220] dark:text-[#EEF4FC]">
                         STRIPE_SECRET_KEY
                       </span>{' '}
-                      (optional:{' '}
+                      (on static hosts like GitHub Pages, set{' '}
                       <span className="font-mono text-[#0B1220] dark:text-[#EEF4FC]">
-                        STRIPE_WEBHOOK_SECRET
+                        VITE_API_BASE_URL
                       </span>
-                      ) in <strong>Settings → Secrets</strong>. For your security, the app never collects card numbers or CVV directly.
+                      ). Use a <strong>Redeem Code</strong> right now to activate any tier instantly across all devices.
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserChoseTab(true);
+                        setActiveTab('redeem');
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[#1682FB] text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Switch to Live Redeem Code
+                    </button>
                   </div>
                 ) : (
                   <p className="text-[11.5px] text-[#4D627B] dark:text-[#9DB2CB]">

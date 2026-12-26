@@ -155,12 +155,18 @@ import {
 import {
   isOwnerAdminEmail,
   makeEntityModDocId,
+  refreshFreshTokenVerification,
   subscribeAllAdminAccounts,
   subscribeEntityModeration,
   subscribeMyAdminAccount,
   type AdminAccountDoc,
   type EntityModerationDoc,
 } from './lib/adminFirestore';
+import {
+  fetchMerchantUpiConfigFromFirestore,
+  listAdminUpiRequestsFromFirestore,
+  listMyUpiRequestsFromFirestore,
+} from './lib/upiFirestore';
 import {
   applyAppearanceToDocument,
   DEFAULT_SUITE_STATE,
@@ -190,6 +196,7 @@ import {
   type MingleQrPayload,
 } from './components/QrCodeModal';
 import {
+  deleteUserReportInFirestore,
   submitUserReportToFirestore,
   subscribeUserReports,
   updateUserReportInFirestore,
@@ -251,6 +258,8 @@ export default function App() {
   });
   const [dismissedAnnouncementAt, setDismissedAnnouncementAt] = useState<number>(0);
   const [myModeration, setMyModeration] = useState<UserModerationDoc | null>(null);
+  const [modActionNotice, setModActionNotice] = useState<string>('');
+  const [dismissedWarningMsg, setDismissedWarningMsg] = useState<string>('');
   const [myAdminAccount, setMyAdminAccount] = useState<AdminAccountDoc | null>(null);
   const [adminAccounts, setAdminAccounts] = useState<AdminAccountDoc[]>([]);
   const [entityModMap, setEntityModMap] = useState<Record<string, EntityModerationDoc>>({});
@@ -272,7 +281,8 @@ export default function App() {
       setEntityModMap({});
       return;
     }
-    const unsubMyAdmin = subscribeMyAdminAccount(account.email, (docItem) => {
+    const adminEmailLookup = firebaseUser.email || account?.email || '';
+    const unsubMyAdmin = subscribeMyAdminAccount(adminEmailLookup, (docItem) => {
       setMyAdminAccount(docItem);
     });
     const unsubEntityMod = subscribeEntityModeration((map) => {
@@ -285,12 +295,41 @@ export default function App() {
   }, [firebaseUser, account?.email]);
 
   const effectiveIsOwnerAdmin = Boolean(
-    (authEmailVerified || firebaseUser?.emailVerified) &&
+    authEmailVerified &&
       isOwnerAdminEmail(firebaseUser?.email || account?.email)
   );
   const effectiveIsAdmin =
     effectiveIsOwnerAdmin ||
-    Boolean((authEmailVerified || firebaseUser?.emailVerified) && myAdminAccount?.active);
+    Boolean(authEmailVerified && myAdminAccount?.active);
+
+  // Sync Firebase ID token email_verified claim on login and whenever user returns to tab
+  useEffect(() => {
+    if (!firebaseUser) return;
+    let cancelled = false;
+    const syncClaim = async (force: boolean) => {
+      try {
+        const res = await refreshFreshTokenVerification(force);
+        if (!cancelled) {
+          setAuthEmailVerified(res.emailVerified);
+        }
+      } catch {
+        if (!cancelled) {
+          setAuthEmailVerified(Boolean(auth.currentUser?.emailVerified));
+        }
+      }
+    };
+    void syncClaim(false);
+    const onFocus = () => {
+      if (!authEmailVerified) {
+        void syncClaim(true);
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [firebaseUser?.uid, authEmailVerified]);
 
   useEffect(() => {
     if (!firebaseUser || !effectiveIsAdmin) {
@@ -394,10 +433,15 @@ export default function App() {
       const isAnyAdmin = isOwnerAdmin || Boolean(myAdminAccount?.active && (authEmailVerified || firebaseUser.emailVerified));
 
       const fsEntPromise = fetchUserEntitlementFromFirestore(uid);
-      const fsAdminCodesPromise = isOwnerAdmin
+      const fsUpiCfgPromise = fetchMerchantUpiConfigFromFirestore();
+      const fsMyUpiPromise = listMyUpiRequestsFromFirestore(uid);
+      const fsAdminUpiPromise = isAnyAdmin
+        ? listAdminUpiRequestsFromFirestore().catch(() => [])
+        : Promise.resolve([]);
+      const fsAdminCodesPromise = isAnyAdmin
         ? listAdminRedeemCodesFromFirestore().catch(() => [])
         : Promise.resolve([]);
-      const fsAdminSubsPromise = isOwnerAdmin
+      const fsAdminSubsPromise = isAnyAdmin
         ? listAdminSubscribersFromFirestore().catch(() => [])
         : Promise.resolve([]);
 
@@ -414,12 +458,16 @@ export default function App() {
         }
       })();
 
-      const [fsEnt, fsAdminCodes, fsAdminSubs, serverSnap] = await Promise.all([
-        fsEntPromise,
-        fsAdminCodesPromise,
-        fsAdminSubsPromise,
-        serverPromise,
-      ]);
+      const [fsEnt, fsUpiCfg, fsMyUpi, fsAdminUpi, fsAdminCodes, fsAdminSubs, serverSnap] =
+        await Promise.all([
+          fsEntPromise,
+          fsUpiCfgPromise,
+          fsMyUpiPromise,
+          fsAdminUpiPromise,
+          fsAdminCodesPromise,
+          fsAdminSubsPromise,
+          serverPromise,
+        ]);
 
       const nowMs = Date.now();
       const fsActive = Boolean(fsEnt && !fsEnt.revoked && fsEnt.expiresAtMs > nowMs);
@@ -455,8 +503,22 @@ export default function App() {
             isAdmin: isAnyAdmin,
           };
 
+      const seenMyUpi = new Set(fsMyUpi.map((r) => r.requestId));
+      const mergedMyUpi = [
+        ...fsMyUpi,
+        ...(base.myPendingUpi || []).filter((r) => !seenMyUpi.has(r.requestId)),
+      ].sort((a, b) => b.createdAtMs - a.createdAtMs);
+
+      const resolvedUpiId = fsUpiCfg?.merchantUpiId || (base.upiConfigured ? base.merchantUpiId : '');
+      const resolvedUpiName = fsUpiCfg?.merchantName || base.merchantName || 'MingleWaveChat';
+      const resolvedUpiConfigured = Boolean(resolvedUpiId);
+
       let snap: PremiumStatusSnapshot = {
         ...base,
+        upiConfigured: resolvedUpiConfigured,
+        merchantUpiId: resolvedUpiId,
+        merchantName: resolvedUpiName,
+        myPendingUpi: mergedMyUpi,
         redeemEnabled: true,
         plans: base.plans && base.plans.length > 0 ? base.plans : DEFAULT_PREMIUM_PLANS,
         isAdmin: Boolean(base.isAdmin || isAnyAdmin),
@@ -511,9 +573,16 @@ export default function App() {
           if (!prev || s.expiresAtMs >= prev.expiresAtMs) subMap.set(s.uid, s);
         }
 
+        const seenAdminUpi = new Set(fsAdminUpi.map((r) => r.requestId));
+        const mergedAdminUpi = [
+          ...fsAdminUpi,
+          ...(base.adminPendingUpi || []).filter((r) => !seenAdminUpi.has(r.requestId)),
+        ].sort((a, b) => b.createdAtMs - a.createdAtMs);
+
         snap = {
           ...snap,
           adminRedeemCodes: mergedCodes,
+          adminPendingUpi: mergedAdminUpi,
           adminSubscribers: Array.from(subMap.values()).sort((a, b) => b.expiresAtMs - a.expiresAtMs),
         };
       }
@@ -1517,7 +1586,7 @@ export default function App() {
       }
     );
 
-    const adminSession = isAdminEmail(account.email) && authEmailVerified;
+    const adminSession = effectiveIsAdmin;
     seenBugIdsRef.current = null;
     seenUserReportIdsRef.current = null;
 
@@ -1596,7 +1665,7 @@ export default function App() {
       unsubBugReports();
       unsubUserReports();
     };
-  }, [firebaseUser, account?.onboarded, account?.displayName, account?.email, account?.notificationsEnabled, authEmailVerified]);
+  }, [firebaseUser, account?.onboarded, account?.displayName, account?.email, account?.notificationsEnabled, authEmailVerified, effectiveIsAdmin]);
 
   // Listen to messages for user's Mingle Assistant chat
   const chatIdsKey = useMemo(
@@ -2477,15 +2546,13 @@ export default function App() {
 
   const handleRefreshEmailVerification = useCallback(async (): Promise<boolean> => {
     if (!firebaseUser) return false;
-    await firebaseUser.reload();
-    await firebaseUser.getIdToken(true);
-    const verified = Boolean(auth.currentUser?.emailVerified);
-    setAuthEmailVerified(verified);
+    const claims = await refreshFreshTokenVerification(true);
+    setAuthEmailVerified(claims.emailVerified);
     setFirebaseUser(auth.currentUser);
-    if (verified) {
+    if (claims.emailVerified) {
       await refreshPremiumStatus();
     }
-    return verified;
+    return claims.emailVerified;
   }, [firebaseUser, refreshPremiumStatus]);
 
   // Subscribe to peer profile metadata so direct chats, calls, and statuses always show the right person's photo
@@ -2809,8 +2876,13 @@ export default function App() {
     }
   ) => {
     if (!account) return;
-    if (!isAdminEmail(account.email) && isUserRestrictedOrBlocked(myModeration)) {
+    if (!effectiveIsAdmin && isUserRestrictedOrBlocked(myModeration)) {
+      setModActionNotice('Account restricted: Messaging is temporarily disabled.');
       return;
+    }
+    if (!effectiveIsAdmin && myModeration?.blockMessages) {
+      setModActionNotice('Messaging blocked: An administrator has muted your chats.');
+      throw new Error('Messaging blocked by administrator.');
     }
     if (
       (targetChat.type === 'group' || targetChat.type === 'community') &&
@@ -3434,29 +3506,45 @@ export default function App() {
     makeAdmin: boolean
   ) => {
     if (!account) return;
+    const chatRef = doc(db, 'chats', chat.chatId);
+    const snap = await getDoc(chatRef).catch(() => null);
+    const liveChat: ChatThread = snap?.exists() ? (snap.data() as ChatThread) : chat;
+    const participants = Array.isArray(liveChat.participantIds) ? liveChat.participantIds : [];
     const isAdminUser =
-      chat.ownerId === account.uid || (chat.adminIds || []).includes(account.uid);
+      liveChat.ownerId === account.uid || (liveChat.adminIds || []).includes(account.uid);
     if (!isAdminUser) {
-      throw new Error('Only admins can manage admins.');
+      throw new Error('Only group owner or admins can promote/dismiss admins.');
     }
-    if (!makeAdmin && targetUid === chat.ownerId) {
+    if (!participants.includes(liveChat.ownerId)) {
+      throw new Error('Group owner record is missing from member list.');
+    }
+    if (!makeAdmin && targetUid === liveChat.ownerId) {
       throw new Error('Owner cannot be dismissed as admin.');
     }
-    const baseAdmins = new Set([chat.ownerId, ...(chat.adminIds || [])]);
+    if (makeAdmin && !participants.includes(targetUid)) {
+      throw new Error('Selected user is no longer a member of this group.');
+    }
+    const baseAdmins = new Set([liveChat.ownerId, ...(liveChat.adminIds || [])]);
     if (makeAdmin) {
-      if (chat.participantIds.includes(targetUid)) {
-        baseAdmins.add(targetUid);
-      }
+      baseAdmins.add(targetUid);
     } else {
       baseAdmins.delete(targetUid);
     }
-    const nextAdmins = Array.from(baseAdmins).filter((id) =>
-      chat.participantIds.includes(id)
-    );
-    await updateDoc(doc(db, 'chats', chat.chatId), {
-      adminIds: nextAdmins.length > 0 ? nextAdmins : [chat.ownerId],
-      updatedAt: serverTimestamp(),
-    });
+    const nextAdmins = Array.from(baseAdmins)
+      .filter((id) => participants.includes(id))
+      .slice(0, 25);
+    try {
+      await updateDoc(chatRef, {
+        adminIds: nextAdmins.length > 0 ? nextAdmins : [liveChat.ownerId],
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'permission-denied') {
+        throw new Error('Permission denied by Firestore while updating group admins.');
+      }
+      throw err;
+    }
   };
 
   const handleTransferChatOwner = async (
@@ -3519,28 +3607,43 @@ export default function App() {
     makeAdmin: boolean
   ) => {
     if (!account || targetUids.length === 0) return;
+    const chatRef = doc(db, 'chats', chat.chatId);
+    const snap = await getDoc(chatRef).catch(() => null);
+    const liveChat: ChatThread = snap?.exists() ? (snap.data() as ChatThread) : chat;
+    const participants = Array.isArray(liveChat.participantIds) ? liveChat.participantIds : [];
     const isAdminUser =
-      chat.ownerId === account.uid || (chat.adminIds || []).includes(account.uid);
+      liveChat.ownerId === account.uid || (liveChat.adminIds || []).includes(account.uid);
     if (!isAdminUser) {
-      throw new Error('Only admins can manage admins.');
+      throw new Error('Only group owner or admins can manage admins.');
     }
-    const baseAdmins = new Set([chat.ownerId, ...(chat.adminIds || [])]);
+    if (!participants.includes(liveChat.ownerId)) {
+      throw new Error('Group owner record is missing from member list.');
+    }
+    const baseAdmins = new Set([liveChat.ownerId, ...(liveChat.adminIds || [])]);
     for (const targetUid of targetUids) {
       if (makeAdmin) {
-        if (chat.participantIds.includes(targetUid)) {
+        if (participants.includes(targetUid)) {
           baseAdmins.add(targetUid);
         }
-      } else if (targetUid !== chat.ownerId) {
+      } else if (targetUid !== liveChat.ownerId) {
         baseAdmins.delete(targetUid);
       }
     }
-    const nextAdmins = Array.from(baseAdmins).filter((id) =>
-      chat.participantIds.includes(id)
-    );
-    await updateDoc(doc(db, 'chats', chat.chatId), {
-      adminIds: nextAdmins.length > 0 ? nextAdmins : [chat.ownerId],
-      updatedAt: serverTimestamp(),
-    });
+    const nextAdmins = Array.from(baseAdmins)
+      .filter((id) => participants.includes(id))
+      .slice(0, 25);
+    try {
+      await updateDoc(chatRef, {
+        adminIds: nextAdmins.length > 0 ? nextAdmins : [liveChat.ownerId],
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'permission-denied') {
+        throw new Error('Permission denied by Firestore while updating group admins.');
+      }
+      throw err;
+    }
   };
 
   const handleBatchRemoveGroupMembers = async (
@@ -3696,7 +3799,12 @@ export default function App() {
     }
   ) => {
     if (!account) return;
-    if (!isAdminEmail(account.email) && isUserRestrictedOrBlocked(myModeration)) {
+    if (!effectiveIsAdmin && isUserRestrictedOrBlocked(myModeration)) {
+      setModActionNotice('Account restricted: Calling is temporarily disabled.');
+      return;
+    }
+    if (!effectiveIsAdmin && myModeration?.blockCalls) {
+      setModActionNotice('Calling blocked: An administrator has disabled your calls.');
       return;
     }
     const isPeerTargetCheck =
@@ -3814,6 +3922,10 @@ export default function App() {
 
   const handleStartGroupCall = async (chat: ChatThread, callType: CallType) => {
     if (!account) return;
+    if (!effectiveIsAdmin && (isUserRestrictedOrBlocked(myModeration) || myModeration?.blockCalls)) {
+      setModActionNotice('Calling blocked: An administrator has disabled your calls.');
+      return;
+    }
     if (entityModMap[makeEntityModDocId('group', chat.chatId)]?.suspended) {
       return;
     }
@@ -4123,13 +4235,13 @@ export default function App() {
 
   const handleUpdateBugStatus = useCallback(
     async (reportId: string, nextStatus: 'open' | 'resolved') => {
-      if (!account || !isAdminEmail(account.email)) return;
+      if (!account || !effectiveIsAdmin) return;
       await updateDoc(doc(db, 'bugReports', reportId), {
         status: nextStatus,
         updatedAt: serverTimestamp(),
       });
     },
-    [account]
+    [account, effectiveIsAdmin]
   );
 
   const handleSubmitUserReport = useCallback(
@@ -4186,12 +4298,23 @@ export default function App() {
       reportId: string,
       patch: { status: UserReportStatus; adminNote?: string; severity?: UserReportSeverity }
     ) => {
-      if (!account || !isAdminEmail(account.email)) {
-        throw new Error('Admin access required to update user reports.');
+      if (!account || !effectiveIsAdmin) {
+        throw new Error('Verified admin access required to update user reports.');
       }
       await updateUserReportInFirestore(reportId, patch);
     },
-    [account]
+    [account, effectiveIsAdmin]
+  );
+
+  const handleDeleteUserReport = useCallback(
+    async (reportId: string) => {
+      if (!account || !effectiveIsAdmin) {
+        throw new Error('Verified admin access required to dismiss user reports.');
+      }
+      await deleteUserReportInFirestore(reportId);
+      setAdminUserReportAlert((prev) => (prev?.reportId === reportId ? null : prev));
+    },
+    [account, effectiveIsAdmin]
   );
 
   const handleFetchStatusViews = useCallback(
@@ -4638,34 +4761,54 @@ export default function App() {
   const handleToggleCommunityAdmin = useCallback(
     async (community: Community, targetUid: string, makeAdmin: boolean) => {
       if (!account) return;
+      const commRef = doc(db, 'communities', community.communityId);
+      const snap = await getDoc(commRef).catch(() => null);
+      const liveComm: Community = snap?.exists() ? (snap.data() as Community) : community;
+      const members = Array.isArray(liveComm.memberIds) ? liveComm.memberIds : [];
       const isAdminUser =
-        community.ownerId === account.uid ||
-        (community.adminIds || []).includes(account.uid);
+        liveComm.ownerId === account.uid ||
+        (liveComm.adminIds || []).includes(account.uid);
       if (!isAdminUser) {
         throw new Error('Only community admins can manage admins.');
       }
-      if (!makeAdmin && targetUid === community.ownerId) {
+      if (!members.includes(liveComm.ownerId)) {
+        throw new Error('Community owner record is missing from members.');
+      }
+      if (!makeAdmin && targetUid === liveComm.ownerId) {
         throw new Error('Owner cannot be dismissed as admin.');
       }
-      const nextSet = new Set([community.ownerId, ...(community.adminIds || [])]);
+      if (makeAdmin && !members.includes(targetUid)) {
+        throw new Error('Selected user is no longer a member of this community.');
+      }
+      const nextSet = new Set([liveComm.ownerId, ...(liveComm.adminIds || [])]);
       if (makeAdmin) {
-        if (community.memberIds.includes(targetUid)) nextSet.add(targetUid);
+        nextSet.add(targetUid);
       } else {
         nextSet.delete(targetUid);
       }
-      const nextAdmins = Array.from(nextSet).filter((id) =>
-        community.memberIds.includes(id)
-      );
-      await updateDoc(doc(db, 'communities', community.communityId), {
-        adminIds: nextAdmins.length > 0 ? nextAdmins : [community.ownerId],
-        updatedAt: serverTimestamp(),
-      });
+      const nextAdmins = Array.from(nextSet)
+        .filter((id) => members.includes(id))
+        .slice(0, 50);
+      try {
+        await updateDoc(commRef, {
+          adminIds: nextAdmins.length > 0 ? nextAdmins : [liveComm.ownerId],
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        const code = (err as { code?: string })?.code || '';
+        if (code === 'permission-denied') {
+          throw new Error('Permission denied by Firestore while updating community admins.');
+        }
+        throw err;
+      }
 
-      const annRef = doc(db, 'chats', community.announcementChatId);
+      const annRef = doc(db, 'chats', liveComm.announcementChatId);
       const annSnap = await getDoc(annRef).catch(() => null);
       if (annSnap?.exists()) {
         const ann = annSnap.data() as ChatThread;
-        const annAdmins = nextAdmins.filter((id) => ann.participantIds.includes(id));
+        const annAdmins = nextAdmins
+          .filter((id) => ann.participantIds.includes(id))
+          .slice(0, 25);
         if (annAdmins.length > 0) {
           await updateDoc(annRef, {
             adminIds: annAdmins,
@@ -5333,7 +5476,7 @@ export default function App() {
   };
 
   const effectiveMyModStatus =
-    account && !isAdminEmail(account.email)
+    account && !effectiveIsAdmin
       ? getEffectiveModerationStatus(myModeration)
       : 'active';
 
@@ -5414,6 +5557,39 @@ export default function App() {
             ? ` until ${new Date(myModeration.restrictedUntilMs).toLocaleString()}`
             : ''}
           {myModeration?.reason ? ` · ${myModeration.reason}` : ''}
+        </div>
+      )}
+      {account &&
+        !effectiveIsAdmin &&
+        myModeration?.warningMessage &&
+        dismissedWarningMsg !== myModeration.warningMessage && (
+          <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[72] w-[94%] max-w-lg px-4 py-3 rounded-2xl bg-amber-500 text-[#0B1220] text-xs font-semibold shadow-2xl flex items-start justify-between gap-3">
+            <div className="space-y-0.5 min-w-0">
+              <div className="uppercase text-[10px] font-bold tracking-wider opacity-80">
+                Official Admin Warning
+              </div>
+              <div className="break-words">{myModeration.warningMessage}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDismissedWarningMsg(myModeration.warningMessage || '')}
+              className="px-2.5 py-1 rounded-full bg-black/15 hover:bg-black/25 text-[11px] font-bold shrink-0 cursor-pointer"
+            >
+              OK
+            </button>
+          </div>
+        )}
+      {modActionNotice && (
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[75] w-[92%] max-w-md px-4 py-2.5 rounded-2xl bg-rose-600 text-white text-xs font-semibold shadow-xl flex items-center justify-between gap-3">
+          <span>{modActionNotice}</span>
+          <button
+            type="button"
+            onClick={() => setModActionNotice('')}
+            className="text-white/80 hover:text-white font-bold cursor-pointer"
+            aria-label="Close notice"
+          >
+            ×
+          </button>
         </div>
       )}
       {/* Tablet & Desktop Left Navigation Rail */}
@@ -5702,8 +5878,13 @@ export default function App() {
             openComposerTrigger={openStatusComposer}
             onCloseComposerTrigger={() => setOpenStatusComposer(false)}
             onCreateStatus={async ({ type, text, bgColor, mediaUrl }) => {
-              if (!isAdminEmail(account.email) && isUserRestrictedOrBlocked(myModeration)) {
+              if (!effectiveIsAdmin && isUserRestrictedOrBlocked(myModeration)) {
+                setModActionNotice('Account restricted: Status posting is temporarily disabled.');
                 return;
+              }
+              if (!effectiveIsAdmin && myModeration?.blockStatus) {
+                setModActionNotice('Status blocked: An administrator has disabled your status updates.');
+                throw new Error('Status posting blocked by administrator.');
               }
               const statusId = generateId('st');
               const now = Date.now();
@@ -6224,7 +6405,7 @@ export default function App() {
         />
       )}
 
-      {adminBugAlert && isAdminEmail(account.email) && (
+      {adminBugAlert && effectiveIsAdmin && (
         <div className="fixed top-3 right-3 left-3 sm:left-auto sm:max-w-sm z-[70] rounded-2xl bg-[#0B1220] dark:bg-[#17212B] text-white p-3.5 shadow-xl border border-[#1682FB]/50 flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-1">
             <div className="text-[11px] font-bold uppercase tracking-wide text-[#2AABEE]">
@@ -6258,7 +6439,7 @@ export default function App() {
         </div>
       )}
 
-      {adminUserReportAlert && isAdminEmail(account.email) && (
+      {adminUserReportAlert && effectiveIsAdmin && (
         <div
           className={`fixed right-3 left-3 sm:left-auto sm:max-w-sm z-[70] rounded-2xl bg-[#1C1219] text-white p-3.5 shadow-xl border border-rose-500/60 flex items-start justify-between gap-3 ${
             adminBugAlert ? 'top-24' : 'top-3'
@@ -6445,7 +6626,7 @@ export default function App() {
                   ? ` (ETA: ${adminBanners.maintenance.estimatedReturn})`
                   : ''}
               </span>
-              {isAdminEmail(account.email) && (
+              {effectiveIsAdmin && (
                 <button
                   type="button"
                   onClick={() => setShowAdminPanel(true)}
@@ -6487,6 +6668,35 @@ export default function App() {
         </div>
       )}
 
+      {myAdminAccount?.active && !authEmailVerified && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[65] w-[94%] max-w-lg rounded-2xl bg-[#0B1220] dark:bg-[#17212B] border border-[#1682FB]/50 shadow-2xl px-4 py-3 text-white flex flex-wrap items-center justify-between gap-2.5">
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-bold text-[#2AABEE]">
+              Admin Role Assigned ({myAdminAccount.role})
+            </div>
+            <div className="text-[11px] text-[#B8C7D9]">
+              Verify your email to unlock the Admin Panel.
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleSendEmailVerification().catch(() => undefined)}
+              className="px-2.5 py-1.5 rounded-xl bg-[#1682FB] text-white text-[11px] font-semibold cursor-pointer"
+            >
+              Send Verify Email
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleRefreshEmailVerification().catch(() => undefined)}
+              className="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold cursor-pointer"
+            >
+              Refresh
+            </button>
+          </div>
+        </div>
+      )}
+
       {showAdminPanel && effectiveIsAdmin && (
         <AdminPanelModal
           isAdmin={effectiveIsAdmin}
@@ -6509,6 +6719,9 @@ export default function App() {
           initialSafetyView={adminInitialSafetyView}
           onUpdateBugStatus={handleUpdateBugStatus}
           onUpdateUserReport={handleUpdateUserReport}
+          onDeleteUserReport={handleDeleteUserReport}
+          onRefreshEmailVerification={handleRefreshEmailVerification}
+          onSendEmailVerification={handleSendEmailVerification}
           onOpenPremium={() => setShowPremiumModal(true)}
           onClose={() => {
             setShowAdminPanel(false);

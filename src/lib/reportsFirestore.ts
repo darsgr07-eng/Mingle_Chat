@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   limit,
   onSnapshot,
@@ -239,11 +240,11 @@ export async function updateUserReportInFirestore(
   await user.reload().catch(() => undefined);
   const token = await user.getIdTokenResult(true);
   const email = String(token.claims.email || user.email || '').trim().toLowerCase();
-  if (email !== 'support.nexxora.msd@gmail.com' || !token.claims.email_verified) {
+  if (!email || !token.claims.email_verified) {
     throw new Error(
-      `Admin access required (token: ${email || 'none'}, verified: ${Boolean(
+      `Verified admin access required (token: ${email || 'none'}, verified: ${Boolean(
         token.claims.email_verified
-      )}). Please sign out and sign back in with support.nexxora.msd@gmail.com.`
+      )}). Please verify your email and sign back in.`
     );
   }
   const safeId = sanitizeId(reportId);
@@ -259,3 +260,26 @@ export async function updateUserReportInFirestore(
   }
   await updateDoc(doc(db, 'userReports', safeId), updates);
 }
+
+export async function deleteUserReportInFirestore(reportId: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Please sign in as admin to dismiss reports.');
+  }
+  await user.reload().catch(() => undefined);
+  const token = await user.getIdTokenResult(true);
+  const email = String(token.claims.email || user.email || '').trim().toLowerCase();
+  if (!email || !token.claims.email_verified) {
+    throw new Error(
+      `Verified admin access required (token: ${email || 'none'}, verified: ${Boolean(
+        token.claims.email_verified
+      )}). Please verify your email and sign back in.`
+    );
+  }
+  const safeId = sanitizeId(reportId);
+  if (!safeId) {
+    throw new Error('Invalid report ID.');
+  }
+  await deleteDoc(doc(db, 'userReports', safeId));
+}
+

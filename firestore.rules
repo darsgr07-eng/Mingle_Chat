@@ -1111,7 +1111,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
 
-      allow delete: if false;
+      allow delete: if isValidId(reportId) && isAdmin();
     }
 
     // --- Premium Redeem Codes & Entitlements Validators ---
@@ -1282,6 +1282,7 @@ service cloud.firestore {
         'updatedByEmail', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
         'uid', 'status', 'verified', 'reason', 'restrictedUntilMs',
+        'blockCalls', 'blockMessages', 'blockStatus', 'warningMessage',
         'updatedByEmail', 'createdAt', 'updatedAt'
       ])
       && isValidId(data.uid)
@@ -1289,6 +1290,10 @@ service cloud.firestore {
       && data.verified is bool
       && isStringBounded(data.reason, 0, 500)
       && data.restrictedUntilMs is number && data.restrictedUntilMs >= 0
+      && (!('blockCalls' in data) || data.blockCalls is bool)
+      && (!('blockMessages' in data) || data.blockMessages is bool)
+      && (!('blockStatus' in data) || data.blockStatus is bool)
+      && (!('warningMessage' in data) || isStringBounded(data.warningMessage, 0, 500))
       && isStringBounded(data.updatedByEmail, 0, 200)
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
@@ -1312,7 +1317,9 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'status', 'verified', 'reason', 'restrictedUntilMs', 'updatedByEmail', 'updatedAt'
+          'status', 'verified', 'reason', 'restrictedUntilMs',
+          'blockCalls', 'blockMessages', 'blockStatus', 'warningMessage',
+          'updatedByEmail', 'updatedAt'
         ]);
 
       allow delete: if false;
@@ -1386,7 +1393,7 @@ service cloud.firestore {
           'status', 'adminNote', 'severity', 'updatedAt'
         ]);
 
-      allow delete: if false;
+      allow delete: if isValidId(reportId) && isAdmin();
     }
 
     // --- Global Admin Accounts & Role Management (Owner Only Write) ---
@@ -1482,6 +1489,117 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'suspended', 'verified', 'featured', 'reason', 'updatedByEmail', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // --- Shared Google Pay / PhonePe Merchant UPI Config ---
+    function isValidPaymentConfig(data) {
+      return data.keys().hasAll([
+        'configId', 'merchantUpiId', 'merchantName', 'updatedByEmail',
+        'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'configId', 'merchantUpiId', 'merchantName', 'updatedByEmail',
+        'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.configId)
+      && isStringBounded(data.merchantUpiId, 3, 120)
+      && data.merchantUpiId.matches('^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$')
+      && isStringBounded(data.merchantName, 1, 80)
+      && isStringBounded(data.updatedByEmail, 0, 200)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    match /paymentConfig/{configId} {
+      allow get: if isValidId(configId) && isVerifiedUser();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(configId)
+        && isAdmin()
+        && isValidPaymentConfig(incoming())
+        && incoming().configId == configId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(configId)
+        && isAdmin()
+        && isValidPaymentConfig(incoming())
+        && incoming().configId == existing().configId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'merchantUpiId', 'merchantName', 'updatedByEmail', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // --- Google Pay / PhonePe UPI Payment Proof Requests ---
+    function isValidUpiRequest(data) {
+      return data.keys().hasAll([
+        'requestId', 'uid', 'email', 'planId', 'amountInr', 'app', 'utr',
+        'status', 'reviewNote', 'reviewedByEmail', 'createdAtMs', 'reviewedAtMs',
+        'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'requestId', 'uid', 'email', 'planId', 'amountInr', 'app', 'utr',
+        'status', 'reviewNote', 'reviewedByEmail', 'createdAtMs', 'reviewedAtMs',
+        'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.requestId)
+      && isValidId(data.uid)
+      && isStringBounded(data.email, 0, 200)
+      && data.planId in ['starter', 'privacy', 'guard', 'max', 'monthly', 'quarterly', 'yearly']
+      && data.amountInr is number && data.amountInr > 0 && data.amountInr <= 100000
+      && data.app in ['gpay', 'phonepe']
+      && isStringBounded(data.utr, 6, 30)
+      && data.status in ['pending', 'approved', 'rejected']
+      && isStringBounded(data.reviewNote, 0, 300)
+      && isStringBounded(data.reviewedByEmail, 0, 200)
+      && data.createdAtMs is number && data.createdAtMs >= 0
+      && data.reviewedAtMs is number && data.reviewedAtMs >= 0
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    match /upiRequests/{requestId} {
+      allow get: if isValidId(requestId)
+        && isVerifiedUser()
+        && (existing().uid == request.auth.uid || isAdmin());
+
+      allow list: if isVerifiedUser()
+        && (existing().uid == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(requestId)
+        && isVerifiedUser()
+        && isValidUpiRequest(incoming())
+        && incoming().requestId == requestId
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().reviewNote == ''
+        && incoming().reviewedByEmail == ''
+        && incoming().reviewedAtMs == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(requestId)
+        && isAdmin()
+        && isValidUpiRequest(incoming())
+        && existing().status == 'pending'
+        && incoming().status in ['approved', 'rejected']
+        && incoming().requestId == existing().requestId
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().planId == existing().planId
+        && incoming().amountInr == existing().amountInr
+        && incoming().app == existing().app
+        && incoming().utr == existing().utr
+        && incoming().createdAtMs == existing().createdAtMs
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'reviewNote', 'reviewedByEmail', 'reviewedAtMs', 'updatedAt'
         ]);
 
       allow delete: if false;

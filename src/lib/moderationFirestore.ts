@@ -20,6 +20,10 @@ export interface UserModerationDoc {
   verified: boolean;
   reason: string;
   restrictedUntilMs: number;
+  blockCalls?: boolean;
+  blockMessages?: boolean;
+  blockStatus?: boolean;
+  warningMessage?: string;
   updatedByEmail: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -86,6 +90,11 @@ export function subscribeMyModeration(
         reason: typeof data.reason === 'string' ? data.reason : '',
         restrictedUntilMs:
           typeof data.restrictedUntilMs === 'number' ? data.restrictedUntilMs : 0,
+        blockCalls: Boolean(data.blockCalls),
+        blockMessages: Boolean(data.blockMessages),
+        blockStatus: Boolean(data.blockStatus),
+        warningMessage:
+          typeof data.warningMessage === 'string' ? data.warningMessage : '',
         updatedByEmail:
           typeof data.updatedByEmail === 'string' ? data.updatedByEmail : '',
         createdAt: data.createdAt,
@@ -139,6 +148,11 @@ export async function listAllModerationDocs(): Promise<Record<string, UserModera
       reason: typeof data.reason === 'string' ? data.reason : '',
       restrictedUntilMs:
         typeof data.restrictedUntilMs === 'number' ? data.restrictedUntilMs : 0,
+      blockCalls: Boolean(data.blockCalls),
+      blockMessages: Boolean(data.blockMessages),
+      blockStatus: Boolean(data.blockStatus),
+      warningMessage:
+        typeof data.warningMessage === 'string' ? data.warningMessage : '',
       updatedByEmail:
         typeof data.updatedByEmail === 'string' ? data.updatedByEmail : '',
       createdAt: data.createdAt,
@@ -154,6 +168,10 @@ export async function setUserModerationInFirestore(params: {
   verified: boolean;
   reason?: string;
   restrictedUntilMs?: number;
+  blockCalls?: boolean;
+  blockMessages?: boolean;
+  blockStatus?: boolean;
+  warningMessage?: string;
   updatedByEmail: string;
 }): Promise<UserModerationDoc> {
   const safeUid = sanitizeId(params.uid);
@@ -162,11 +180,6 @@ export async function setUserModerationInFirestore(params: {
   }
 
   const claims = await ensureFreshAdminClaims();
-  if (claims.email !== 'support.nexxora.msd@gmail.com') {
-    throw new Error(
-      `Signed in as "${claims.email || 'unknown'}". Only support.nexxora.msd@gmail.com can modify user moderation.`
-    );
-  }
   if (!claims.emailVerified) {
     throw new Error(
       `Token claim email_verified is false for ${claims.email}. Please Sign Out and Sign In again to activate your verified admin session.`
@@ -182,14 +195,31 @@ export async function setUserModerationInFirestore(params: {
 
   const ref = doc(db, 'userModeration', safeUid);
   let exists = false;
+  let prev: Partial<UserModerationDoc> | null = null;
   try {
     const snap = await getDoc(ref);
     exists = snap.exists();
+    if (exists) {
+      prev = snap.data() as Partial<UserModerationDoc>;
+    }
   } catch (err) {
     const code = (err as { code?: string })?.code || '';
     const msg = err instanceof Error ? err.message : String(err);
     throw new Error(`Read failed (${code || 'unknown'}) on userModeration/${safeUid} [token:${claims.email}, verified:${claims.emailVerified}]: ${msg}`);
   }
+
+  const cleanBlockCalls =
+    params.blockCalls !== undefined ? Boolean(params.blockCalls) : Boolean(prev?.blockCalls);
+  const cleanBlockMessages =
+    params.blockMessages !== undefined ? Boolean(params.blockMessages) : Boolean(prev?.blockMessages);
+  const cleanBlockStatus =
+    params.blockStatus !== undefined ? Boolean(params.blockStatus) : Boolean(prev?.blockStatus);
+  const cleanWarning =
+    params.warningMessage !== undefined
+      ? params.warningMessage.trim().slice(0, 500)
+      : typeof prev?.warningMessage === 'string'
+      ? prev.warningMessage.trim().slice(0, 500)
+      : '';
 
   try {
     if (exists) {
@@ -198,6 +228,10 @@ export async function setUserModerationInFirestore(params: {
         verified: Boolean(params.verified),
         reason: cleanReason,
         restrictedUntilMs: cleanUntil,
+        blockCalls: cleanBlockCalls,
+        blockMessages: cleanBlockMessages,
+        blockStatus: cleanBlockStatus,
+        warningMessage: cleanWarning,
         updatedByEmail: cleanEmail,
         updatedAt: serverTimestamp(),
       });
@@ -208,6 +242,10 @@ export async function setUserModerationInFirestore(params: {
         verified: Boolean(params.verified),
         reason: cleanReason,
         restrictedUntilMs: cleanUntil,
+        blockCalls: cleanBlockCalls,
+        blockMessages: cleanBlockMessages,
+        blockStatus: cleanBlockStatus,
+        warningMessage: cleanWarning,
         updatedByEmail: cleanEmail,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -219,6 +257,10 @@ export async function setUserModerationInFirestore(params: {
       verified: Boolean(params.verified),
       reason: cleanReason,
       restrictedUntilMs: cleanUntil,
+      blockCalls: cleanBlockCalls,
+      blockMessages: cleanBlockMessages,
+      blockStatus: cleanBlockStatus,
+      warningMessage: cleanWarning,
       updatedByEmail: cleanEmail,
     };
   } catch (err) {

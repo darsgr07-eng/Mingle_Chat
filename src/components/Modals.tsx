@@ -163,6 +163,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
   const [memberActionBusy, setMemberActionBusy] = useState(false);
   const [memberActionNotice, setMemberActionNotice] = useState('');
+  const [memberActionTone, setMemberActionTone] = useState<'info' | 'error'>('info');
   const memberPressTimerRef = useRef<number | null>(null);
   const memberPressStartRef = useRef<{ x: number; y: number } | null>(null);
   const suppressMemberClickRef = useRef(false);
@@ -268,12 +269,14 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
         await onToggleChatAdmin(chat, eligible[0], makeAdmin);
       }
       setSelectedMemberIds([]);
+      setMemberActionTone('info');
       setMemberActionNotice(
         makeAdmin
           ? `Promoted ${eligible.length} member${eligible.length === 1 ? '' : 's'} to admin.`
           : `Updated admin role for ${eligible.length} member${eligible.length === 1 ? '' : 's'}.`
       );
     } catch (err) {
+      setMemberActionTone('error');
       setMemberActionNotice(
         err instanceof Error ? err.message : 'Unable to update admin roles.'
       );
@@ -293,10 +296,12 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
         await onRemoveGroupMember(chat, removableSelectedIds[0]);
       }
       setSelectedMemberIds([]);
+      setMemberActionTone('info');
       setMemberActionNotice(
         `Removed ${removableSelectedIds.length} member${removableSelectedIds.length === 1 ? '' : 's'}.`
       );
     } catch (err) {
+      setMemberActionTone('error');
       setMemberActionNotice(
         err instanceof Error ? err.message : 'Unable to remove selected members.'
       );
@@ -747,7 +752,13 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
               </div>
 
               {memberActionNotice && (
-                <p className="text-[11px] font-medium text-[#1668C7] dark:text-[#1682FB] bg-[#1682FB]/10 rounded-lg px-2.5 py-1.5">
+                <p
+                  className={`text-[11px] font-medium rounded-lg px-2.5 py-1.5 ${
+                    memberActionTone === 'error'
+                      ? 'text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/20'
+                      : 'text-[#1668C7] dark:text-[#1682FB] bg-[#1682FB]/10'
+                  }`}
+                >
                   {memberActionNotice}
                 </p>
               )}
@@ -878,12 +889,14 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                                 setMemberActionNotice('');
                                 try {
                                   await onToggleChatAdmin(chat, pid, !memberIsAdmin);
+                                  setMemberActionTone('info');
                                   setMemberActionNotice(
                                     !memberIsAdmin
                                       ? `${chat.participantNames[idx] || 'Member'} is now an Admin.`
                                       : `${chat.participantNames[idx] || 'Member'} removed from Admins.`
                                   );
                                 } catch (err) {
+                                  setMemberActionTone('error');
                                   setMemberActionNotice(
                                     err instanceof Error
                                       ? err.message

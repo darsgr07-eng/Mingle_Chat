@@ -73,7 +73,7 @@ export function isOwnerAdminEmail(email?: string | null): boolean {
   return (email || '').trim().toLowerCase() === OWNER_ADMIN_EMAIL;
 }
 
-async function ensureFreshVerifiedToken(): Promise<{
+export async function refreshFreshTokenVerification(forceRefresh = true): Promise<{
   email: string;
   emailVerified: boolean;
 }> {
@@ -82,10 +82,17 @@ async function ensureFreshVerifiedToken(): Promise<{
     throw new Error('You must be signed in to perform this action.');
   }
   await user.reload().catch(() => undefined);
-  const res = await user.getIdTokenResult(true);
+  const res = await user.getIdTokenResult(forceRefresh);
   const email = String(res.claims.email || user.email || '').trim().toLowerCase();
-  const emailVerified = Boolean(res.claims.email_verified);
+  const emailVerified = Boolean(res.claims.email_verified && user.emailVerified);
   return { email, emailVerified };
+}
+
+async function ensureFreshVerifiedToken(): Promise<{
+  email: string;
+  emailVerified: boolean;
+}> {
+  return refreshFreshTokenVerification(true);
 }
 
 export function subscribeMyAdminAccount(
@@ -162,7 +169,9 @@ export async function upsertAdminAccountInFirestore(params: {
   const claims = await ensureFreshVerifiedToken();
   if (claims.email !== OWNER_ADMIN_EMAIL || !claims.emailVerified) {
     throw new Error(
-      `Only the verified Owner (${OWNER_ADMIN_EMAIL}) can promote or modify admin accounts.`
+      `Only the verified Owner (${OWNER_ADMIN_EMAIL}) can add/edit global admins. Current session: ${
+        claims.email || 'signed out'
+      } (verified: ${claims.emailVerified ? 'yes' : 'no'}).`
     );
   }
   const cleanEmail = params.email.trim().toLowerCase().slice(0, 200);
@@ -225,7 +234,9 @@ export async function removeAdminAccountInFirestore(email: string): Promise<void
   const claims = await ensureFreshVerifiedToken();
   if (claims.email !== OWNER_ADMIN_EMAIL || !claims.emailVerified) {
     throw new Error(
-      `Only the verified Owner (${OWNER_ADMIN_EMAIL}) can remove admin accounts.`
+      `Only the verified Owner (${OWNER_ADMIN_EMAIL}) can remove global admins. Current session: ${
+        claims.email || 'signed out'
+      } (verified: ${claims.emailVerified ? 'yes' : 'no'}).`
     );
   }
   const cleanEmail = email.trim().toLowerCase();

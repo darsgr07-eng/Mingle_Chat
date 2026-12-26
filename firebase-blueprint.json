@@ -414,6 +414,10 @@
         "verified": { "type": "boolean" },
         "reason": { "type": "string", "minLength": 0, "maxLength": 500 },
         "restrictedUntilMs": { "type": "number", "minimum": 0 },
+        "blockCalls": { "type": "boolean" },
+        "blockMessages": { "type": "boolean" },
+        "blockStatus": { "type": "boolean" },
+        "warningMessage": { "type": "string", "minLength": 0, "maxLength": 500 },
         "updatedByEmail": { "type": "string", "minLength": 0, "maxLength": 200 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -518,6 +522,46 @@
         "entityId", "entityType", "targetId", "suspended",
         "verified", "featured", "reason", "updatedByEmail", "createdAt", "updatedAt"
       ]
+    },
+    "PaymentConfig": {
+      "title": "PaymentConfig",
+      "description": "Live merchant UPI (Google Pay / PhonePe) configuration managed strictly by global admins.",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "merchantUpiId": { "type": "string", "minLength": 3, "maxLength": 120, "pattern": "^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$" },
+        "merchantName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "updatedByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configId", "merchantUpiId", "merchantName", "updatedByEmail", "createdAt", "updatedAt"]
+    },
+    "UpiPaymentRequest": {
+      "title": "UpiPaymentRequest",
+      "description": "Google Pay / PhonePe UPI payment proof requests awaiting or completed admin review.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "planId": { "type": "string", "enum": ["starter", "privacy", "guard", "max", "monthly", "quarterly", "yearly"] },
+        "amountInr": { "type": "number" },
+        "app": { "type": "string", "enum": ["gpay", "phonepe"] },
+        "utr": { "type": "string", "minLength": 6, "maxLength": 30 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewNote": { "type": "string", "maxLength": 300 },
+        "reviewedByEmail": { "type": "string", "maxLength": 200 },
+        "createdAtMs": { "type": "number" },
+        "reviewedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "requestId", "uid", "email", "planId", "amountInr", "app", "utr",
+        "status", "reviewNote", "reviewedByEmail", "createdAtMs", "reviewedAtMs",
+        "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -604,6 +648,14 @@
     "/entityModeration/{entityId}": {
       "schema": { "$ref": "#/entities/EntityModeration" },
       "description": "Real-time suspension, verification, and featured overrides for channels, groups, and communities."
+    },
+    "/paymentConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PaymentConfig" },
+      "description": "Shared Google Pay / PhonePe merchant UPI configuration readable by signed-in users and writable by admins."
+    },
+    "/upiRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/UpiPaymentRequest" },
+      "description": "Google Pay / PhonePe UTR verification requests submitted by users and reviewed by admins."
     }
   }
 }

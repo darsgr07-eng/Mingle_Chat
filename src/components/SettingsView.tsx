@@ -250,7 +250,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [verifyMsg, setVerifyMsg] = useState('');
   const [localEmailVerified, setLocalEmailVerified] = useState(emailVerified);
   useEffect(() => {
-    setLocalEmailVerified(emailVerified);
+    if (emailVerified) {
+      setLocalEmailVerified(true);
+    }
   }, [emailVerified]);
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -13,6 +13,7 @@ import {
   Crown,
   Database,
   Download,
+  EyeOff,
   Flag,
   Globe,
   HardDrive,
@@ -20,10 +21,13 @@ import {
   KeyRound,
   Lock,
   Megaphone,
+  MessageSquareOff,
   MessageSquareWarning,
+  PhoneOff,
   Plus,
   Radio,
   RefreshCw,
+  RotateCcw,
   Search,
   Server,
   ShieldAlert,
@@ -146,6 +150,10 @@ export interface UserModerationRecord {
   status: 'active' | 'suspended' | 'restricted' | 'banned';
   reason?: string;
   restrictedUntilMs?: number;
+  blockCalls?: boolean;
+  blockMessages?: boolean;
+  blockStatus?: boolean;
+  warningMessage?: string;
   updatedAtMs: number;
 }
 
@@ -491,6 +499,9 @@ interface AdminPanelModalProps {
     reportId: string,
     patch: { status: UserReportStatus; adminNote?: string }
   ) => Promise<void>;
+  onDeleteUserReport?: (reportId: string) => Promise<void>;
+  onRefreshEmailVerification?: () => Promise<boolean>;
+  onSendEmailVerification?: () => Promise<void>;
   onOpenPremium: () => void;
   onClose: () => void;
 }
@@ -527,6 +538,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   initialSafetyView = 'tickets',
   onUpdateBugStatus,
   onUpdateUserReport,
+  onDeleteUserReport,
+  onRefreshEmailVerification,
+  onSendEmailVerification,
   onOpenPremium,
   onClose,
 }) => {
@@ -544,6 +558,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [newAdminName, setNewAdminName] = useState('');
   const [newAdminRole, setNewAdminRole] = useState<AdminRole>('Moderator');
   const [adminBusyKey, setAdminBusyKey] = useState<string>('');
+  const [ownerVerifyBusy, setOwnerVerifyBusy] = useState<boolean>(false);
   const [entityBusyId, setEntityBusyId] = useState<string>('');
   const [entityReason, setEntityReason] = useState<string>('');
 
@@ -632,6 +647,14 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     window.setTimeout(() => setNotice((prev) => (prev === msg ? '' : prev)), tone === 'error' ? 7000 : 3800);
   }, []);
 
+  const hasPendingPersistRef = useRef(false);
+
+  useEffect(() => {
+    if (!hasPendingPersistRef.current) return;
+    hasPendingPersistRef.current = false;
+    saveAdminConsoleState(account.uid, state);
+  }, [account.uid, state]);
+
   const commit = useCallback(
     (
       updater: (prev: AdminConsoleState) => AdminConsoleState,
@@ -639,10 +662,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       auditDetail?: string,
       logLevel?: SystemLogEntry['level']
     ) => {
+      hasPendingPersistRef.current = true;
       setState((prev) => {
         const nextBase = updater(prev);
         const now = Date.now();
-        const next: AdminConsoleState = {
+        return {
           ...nextBase,
           auditHistory: auditAction
             ? [
@@ -669,11 +693,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               ].slice(0, 150)
             : nextBase.systemLogs,
         };
-        saveAdminConsoleState(account.uid, next);
-        return next;
       });
     },
-    [account.email, account.uid]
+    [account.email]
   );
 
   const runHealthPing = useCallback(async () => {
@@ -844,12 +866,26 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           status: getEffectiveModerationStatus(live),
           reason: live.reason,
           restrictedUntilMs: live.restrictedUntilMs,
+          blockCalls: Boolean(live.blockCalls),
+          blockMessages: Boolean(live.blockMessages),
+          blockStatus: Boolean(live.blockStatus),
+          warningMessage: live.warningMessage || '',
           updatedAtMs: Date.now(),
         };
       }
       const local = state.userModeration[uid];
       if (local) return local;
-      return { status: 'active', verified: false, reason: '', restrictedUntilMs: 0, updatedAtMs: 0 };
+      return {
+        status: 'active',
+        verified: false,
+        reason: '',
+        restrictedUntilMs: 0,
+        blockCalls: false,
+        blockMessages: false,
+        blockStatus: false,
+        warningMessage: '',
+        updatedAtMs: 0,
+      };
     },
     [liveModMap, state.userModeration]
   );
@@ -921,31 +957,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
   }, [state]);
 
-  if (!isAdmin) {
-    return (
-      <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#111B2E] border border-black/10 dark:border-white/10 p-6 text-center space-y-4">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/15 text-rose-500 flex items-center justify-center">
-            <Lock className="w-7 h-7" />
-          </div>
-          <h2 className="text-lg font-bold text-[#0B1220] dark:text-white">
-            Admin Access Restricted
-          </h2>
-          <p className="text-sm text-[#657A94] dark:text-[#8DA2C0]">
-            The Super Admin Control Center is restricted to authorized owner accounts only.
-          </p>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-full py-2.5 rounded-xl bg-[#1682FB] text-white font-semibold text-sm cursor-pointer"
-          >
-            Close
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   const mergedAdmins = useMemo<AdminAccountEntry[]>(() => {
     const byEmail = new Map<string, AdminAccountEntry>();
     byEmail.set(OWNER_ADMIN_EMAIL.toLowerCase(), {
@@ -971,6 +982,31 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     });
     return Array.from(byEmail.values());
   }, [account.displayName, adminAccounts, isOwnerAdmin, state.admins]);
+
+  if (!isAdmin) {
+    return (
+      <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#111B2E] border border-black/10 dark:border-white/10 p-6 text-center space-y-4">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/15 text-rose-500 flex items-center justify-center">
+            <Lock className="w-7 h-7" />
+          </div>
+          <h2 className="text-lg font-bold text-[#0B1220] dark:text-white">
+            Admin Access Restricted
+          </h2>
+          <p className="text-sm text-[#657A94] dark:text-[#8DA2C0]">
+            The Super Admin Control Center is restricted to authorized owner accounts only.
+          </p>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full py-2.5 rounded-xl bg-[#1682FB] text-white font-semibold text-sm cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const tabs: { id: AdminTabId; label: string; icon: React.ComponentType<{ className?: string }>; badge?: number }[] = [
     { id: 'overview', label: 'Overview', icon: Activity },
@@ -1032,11 +1068,23 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     const nextReason =
       nextStatus === 'active'
         ? ''
-        : actionReason.trim() || patch.reason || current.reason || '';
+        : patch.reason ?? (actionReason.trim() || current.reason || '');
     const nextUntil =
       nextStatus === 'restricted'
         ? patch.restrictedUntilMs ?? (Date.now() + restrictHours * 60 * 60 * 1000)
         : 0;
+    const nextBlockCalls =
+      patch.blockCalls !== undefined ? Boolean(patch.blockCalls) : Boolean(current.blockCalls);
+    const nextBlockMessages =
+      patch.blockMessages !== undefined
+        ? Boolean(patch.blockMessages)
+        : Boolean(current.blockMessages);
+    const nextBlockStatus =
+      patch.blockStatus !== undefined ? Boolean(patch.blockStatus) : Boolean(current.blockStatus);
+    const nextWarningMessage =
+      patch.warningMessage !== undefined
+        ? patch.warningMessage.trim().slice(0, 500)
+        : current.warningMessage || '';
 
     setModBusyUid(u.uid);
     setModSyncError('');
@@ -1047,6 +1095,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         verified: nextVerified,
         reason: nextReason,
         restrictedUntilMs: nextUntil,
+        blockCalls: nextBlockCalls,
+        blockMessages: nextBlockMessages,
+        blockStatus: nextBlockStatus,
+        warningMessage: nextWarningMessage,
         updatedByEmail: account.email,
       });
 
@@ -1061,12 +1113,16 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               status: saved.status,
               reason: saved.reason,
               restrictedUntilMs: saved.restrictedUntilMs,
+              blockCalls: Boolean(saved.blockCalls),
+              blockMessages: Boolean(saved.blockMessages),
+              blockStatus: Boolean(saved.blockStatus),
+              warningMessage: saved.warningMessage || '',
               updatedAtMs: Date.now(),
             },
           },
         }),
         `${label} · ${u.name}`,
-        nextReason || u.email || u.uid,
+        nextWarningMessage || nextReason || u.email || u.uid,
         level
       );
       setActionReason('');
@@ -1167,19 +1223,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   Super Admin Control Center
                 </h2>
                 <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#1682FB]/15 text-[#1682FB] text-[10px] font-bold uppercase tracking-wide">
-                  <Crown className="w-3 h-3" /> Owner
+                  <Crown className="w-3 h-3" /> {isOwnerAdmin ? 'Owner' : 'Admin'}
                 </span>
                 <span
                   className={`hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${
-                    ownerEmailVerified || auth.currentUser?.emailVerified
+                    ownerEmailVerified
                       ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
                       : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
                   }`}
                 >
                   <BadgeCheck className="w-3 h-3" />
-                  {ownerEmailVerified || auth.currentUser?.emailVerified
-                    ? 'Verified'
-                    : 'Not Verified'}
+                  {ownerEmailVerified ? 'Verified' : 'Not Verified'}
                 </span>
               </div>
               <p className="text-[11px] text-[#657A94] dark:text-[#8DA2C0] truncate">
@@ -1538,10 +1592,66 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     </button>
                   </div>
                   {!isOwnerAdmin && (
-                    <p className="text-[11px] text-amber-600 dark:text-amber-300 mt-2">
-                      Only the verified Owner ({OWNER_ADMIN_EMAIL}) can promote, edit, or remove global admins.
-                    </p>
+                    <div className="mt-2.5 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                        Only the verified Owner ({OWNER_ADMIN_EMAIL}) can add/edit global admins.
+                        Signed in as <strong>{auth.currentUser?.email || account.email}</strong> (verified:{' '}
+                        <strong>{ownerEmailVerified ? 'Yes' : 'No'}</strong>).
+                      </p>
+                      {(auth.currentUser?.email || account.email).trim().toLowerCase() ===
+                        OWNER_ADMIN_EMAIL.toLowerCase() && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {onSendEmailVerification && !ownerEmailVerified && (
+                            <button
+                              type="button"
+                              disabled={ownerVerifyBusy}
+                              onClick={async () => {
+                                setOwnerVerifyBusy(true);
+                                try {
+                                  await onSendEmailVerification();
+                                  showToast('Verification email sent! Open the link in your inbox, then click Refresh Verification.');
+                                } catch (err) {
+                                  showToast(err instanceof Error ? err.message : 'Could not send verification email.', 'error');
+                                } finally {
+                                  setOwnerVerifyBusy(false);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-[#1682FB] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              Send Verify Email
+                            </button>
+                          )}
+                          {onRefreshEmailVerification && (
+                            <button
+                              type="button"
+                              disabled={ownerVerifyBusy}
+                              onClick={async () => {
+                                setOwnerVerifyBusy(true);
+                                try {
+                                  const ok = await onRefreshEmailVerification();
+                                  if (ok) {
+                                    showToast('Owner email verified! You can now add/manage admins.');
+                                  } else {
+                                    showToast('Token still shows email_verified=false. Click the link in your email or sign out and sign in with Google.', 'error');
+                                  }
+                                } catch (err) {
+                                  showToast(err instanceof Error ? err.message : 'Could not refresh verification.', 'error');
+                                } finally {
+                                  setOwnerVerifyBusy(false);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#0B1220] border border-black/10 dark:border-white/10 text-[11px] font-semibold text-[#0B1220] dark:text-white cursor-pointer disabled:opacity-50"
+                            >
+                              {ownerVerifyBusy ? 'Checking...' : 'Refresh Verification'}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   )}
+                  <p className="text-[11px] text-[#657A94] dark:text-[#8DA2C0] mt-2">
+                    Promoted users get Admin Panel access automatically once they sign in with a verified email (or Google login).
+                  </p>
                 </div>
 
                 {/* Multiple Admin Accounts, Roles & Custom Permissions */}
@@ -1908,6 +2018,26 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                   >
                                     {mod.status}
                                   </span>
+                                  {mod.blockCalls && (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-rose-500/15 text-rose-500">
+                                      Calls Blocked
+                                    </span>
+                                  )}
+                                  {mod.blockMessages && (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-orange-500/15 text-orange-500">
+                                      Muted
+                                    </span>
+                                  )}
+                                  {mod.blockStatus && (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-purple-500/15 text-purple-500">
+                                      No Status
+                                    </span>
+                                  )}
+                                  {mod.warningMessage && (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                                      Warned
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-xs text-[#657A94] dark:text-[#8DA2C0] truncate">
                                   {u.email || u.phone || u.uid}
@@ -1920,6 +2050,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                     {mod.restrictedUntilMs && mod.status === 'restricted'
                                       ? ` (until ${formatTime(mod.restrictedUntilMs)})`
                                       : ''}
+                                  </div>
+                                )}
+                                {mod.warningMessage && (
+                                  <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">
+                                    Warning: {mod.warningMessage}
                                   </div>
                                 )}
                               </div>
@@ -1946,6 +2081,56 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                 <BadgeCheck className="w-3.5 h-3.5" />
                                 {mod.verified ? 'Verified' : 'Verify'}
                               </button>
+                              {isOwnerAdmin &&
+                                !isSelf &&
+                                u.email &&
+                                u.email.includes('@') &&
+                                u.email.trim().toLowerCase() !== OWNER_ADMIN_EMAIL.toLowerCase() && (() => {
+                                  const lowerMail = u.email.trim().toLowerCase();
+                                  const isAlreadyAdmin = adminAccounts.some(
+                                    (a) => a.email.toLowerCase() === lowerMail && a.active
+                                  );
+                                  const rowBusy = adminBusyKey === lowerMail;
+                                  return (
+                                    <button
+                                      type="button"
+                                      disabled={rowBusy}
+                                      onClick={async () => {
+                                        setAdminBusyKey(lowerMail);
+                                        try {
+                                          if (isAlreadyAdmin) {
+                                            await removeAdminAccountInFirestore(lowerMail);
+                                            commit((p) => p, 'Removed Admin Account', lowerMail, 'security');
+                                            showToast(`Removed admin access for ${u.name}.`);
+                                          } else {
+                                            await upsertAdminAccountInFirestore({
+                                              email: lowerMail,
+                                              name: u.name || lowerMail.split('@')[0],
+                                              role: 'Moderator',
+                                              permissions: { ...ROLE_DEFAULT_PERMS['Moderator'] },
+                                              active: true,
+                                            });
+                                            commit((p) => p, 'Added Admin Account', `${lowerMail} (Moderator)`, 'security');
+                                            showToast(`${u.name} promoted to Admin (Moderator)! They just need a verified email to open the Admin Panel.`);
+                                          }
+                                        } catch (err) {
+                                          showToast(err instanceof Error ? err.message : 'Failed to update admin status.', 'error');
+                                        } finally {
+                                          setAdminBusyKey('');
+                                        }
+                                      }}
+                                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                        isAlreadyAdmin
+                                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                          : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
+                                      }`}
+                                      title={isAlreadyAdmin ? 'Remove global admin role' : 'Promote to global admin'}
+                                    >
+                                      <ShieldCheck className="w-3.5 h-3.5" />
+                                      {rowBusy ? '...' : isAlreadyAdmin ? 'Admin' : 'Make Admin'}
+                                    </button>
+                                  );
+                                })()}
                               {!isSelf && (
                                 <>
                                   <button
@@ -1998,6 +2183,118 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                     <Ban className="w-3.5 h-3.5" />
                                     {mod.status === 'banned' ? 'Unban' : 'Ban'}
                                   </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleUserAction(
+                                        u,
+                                        { blockCalls: !mod.blockCalls },
+                                        mod.blockCalls ? 'Unblocked Calls' : 'Blocked Calls'
+                                      )
+                                    }
+                                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                      mod.blockCalls
+                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                        : 'bg-rose-500/10 text-rose-500'
+                                    }`}
+                                  >
+                                    <PhoneOff className="w-3.5 h-3.5" />
+                                    {mod.blockCalls ? 'Unblock Calls' : 'Block Calls'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleUserAction(
+                                        u,
+                                        { blockMessages: !mod.blockMessages },
+                                        mod.blockMessages ? 'Unmuted Chats' : 'Muted Chats'
+                                      )
+                                    }
+                                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                      mod.blockMessages
+                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                        : 'bg-orange-500/10 text-orange-500'
+                                    }`}
+                                  >
+                                    <MessageSquareOff className="w-3.5 h-3.5" />
+                                    {mod.blockMessages ? 'Unmute' : 'Mute Chats'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleUserAction(
+                                        u,
+                                        { blockStatus: !mod.blockStatus },
+                                        mod.blockStatus ? 'Allowed Status' : 'Blocked Status'
+                                      )
+                                    }
+                                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                      mod.blockStatus
+                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                        : 'bg-purple-500/15 text-purple-600 dark:text-purple-400'
+                                    }`}
+                                  >
+                                    <EyeOff className="w-3.5 h-3.5" />
+                                    {mod.blockStatus ? 'Allow Status' : 'Block Status'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleUserAction(
+                                        u,
+                                        {
+                                          warningMessage: mod.warningMessage
+                                            ? ''
+                                            : actionReason.trim() ||
+                                              'Warning: Please follow MingleWaveChat community guidelines.',
+                                        },
+                                        mod.warningMessage ? 'Cleared Warning' : 'Sent Warning',
+                                        mod.warningMessage ? 'info' : 'warn'
+                                      )
+                                    }
+                                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                      mod.warningMessage
+                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                        : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                                    }`}
+                                  >
+                                    <AlertTriangle className="w-3.5 h-3.5" />
+                                    {mod.warningMessage ? 'Clear Warn' : 'Warn'}
+                                  </button>
+                                  {(mod.status !== 'active' ||
+                                    mod.blockCalls ||
+                                    mod.blockMessages ||
+                                    mod.blockStatus ||
+                                    mod.warningMessage) && (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() =>
+                                        void handleUserAction(
+                                          u,
+                                          {
+                                            status: 'active',
+                                            reason: '',
+                                            restrictedUntilMs: 0,
+                                            blockCalls: false,
+                                            blockMessages: false,
+                                            blockStatus: false,
+                                            warningMessage: '',
+                                          },
+                                          'Restored All Access',
+                                          'info'
+                                        )
+                                      }
+                                      className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                    >
+                                      <RotateCcw className="w-3.5 h-3.5" />
+                                      Restore All
+                                    </button>
+                                  )}
                                 </>
                               )}
                             </div>
@@ -2556,7 +2853,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           </p>
                         </div>
                         <div className="flex flex-wrap gap-1.5">
-                          {(['all', 'open', 'investigating', 'resolved', 'dismissed'] as const).map((f) => (
+                          {(['all', 'open', 'investigating', 'resolved'] as const).map((f) => (
                             <button
                               key={f}
                               type="button"
@@ -2588,6 +2885,30 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                   : r.adminNote || '';
                               const busy = reportBusyId === r.reportId;
                               const modBusy = Boolean(r.targetUid && modBusyUid === r.targetUid);
+                              const targetMod = r.targetUid ? getEffectiveUserMod(r.targetUid) : null;
+                              const reportReasonText = `Reported: ${r.reasonLabel}${r.details ? ` — ${r.details.slice(0, 120)}` : ''}`;
+                              const targetUserObj: DirectoryUser = {
+                                uid: r.targetUid,
+                                name: r.targetName,
+                                email: '',
+                                phone: '',
+                                avatar: '',
+                                isOnline: false,
+                                isPremium: false,
+                                planName: 'Free',
+                              };
+                              const isEntityReport =
+                                (r.targetType === 'group' || r.targetType === 'community') &&
+                                Boolean(r.chatId);
+                              const entType: ModeratedEntityType =
+                                r.targetType === 'community' ? 'community' : 'group';
+                              const entDocId = isEntityReport
+                                ? makeEntityModDocId(entType, r.chatId)
+                                : '';
+                              const entMod = entDocId ? entityModMap[entDocId] : undefined;
+                              const entSuspended = Boolean(entMod?.suspended);
+                              const entBusy = Boolean(entDocId && entityBusyId === entDocId);
+
                               return (
                                 <div
                                   key={r.reportId}
@@ -2616,6 +2937,36 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                         {r.blockAndFlag && (
                                           <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-500 font-semibold">
                                             Caller Blocked
+                                          </span>
+                                        )}
+                                        {targetMod?.blockCalls && (
+                                          <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-500 font-bold">
+                                            Calls Blocked
+                                          </span>
+                                        )}
+                                        {targetMod?.blockMessages && (
+                                          <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-500 font-bold">
+                                            Muted
+                                          </span>
+                                        )}
+                                        {targetMod?.blockStatus && (
+                                          <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-500 font-bold">
+                                            No Status
+                                          </span>
+                                        )}
+                                        {targetMod?.warningMessage && (
+                                          <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold">
+                                            Warned
+                                          </span>
+                                        )}
+                                        {targetMod && targetMod.status !== 'active' && (
+                                          <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-rose-500 text-white font-bold">
+                                            {targetMod.status}
+                                          </span>
+                                        )}
+                                        {entSuspended && (
+                                          <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-rose-500 text-white font-bold">
+                                            {r.targetType} Suspended
                                           </span>
                                         )}
                                       </div>
@@ -2655,7 +3006,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                     <input
                                       type="text"
                                       maxLength={500}
-                                      placeholder="Optional admin note..."
+                                      placeholder="Optional admin note / warning message..."
                                       value={noteVal}
                                       onChange={(e) =>
                                         setReportAdminNotes((prev) => ({
@@ -2665,7 +3016,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                       }
                                       className="flex-1 min-w-[180px] px-3 py-1.5 rounded-xl bg-white dark:bg-[#111B2E] border border-black/10 dark:border-white/10 text-xs text-[#0B1220] dark:text-white outline-none focus:border-[#1682FB]"
                                     />
-                                    {(['open', 'investigating', 'resolved', 'dismissed'] as const).map((st) => (
+                                    {(['open', 'investigating', 'resolved'] as const).map((st) => (
                                       <button
                                         key={st}
                                         type="button"
@@ -2697,92 +3048,251 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                         {st}
                                       </button>
                                     ))}
+                                    <button
+                                      type="button"
+                                      disabled={busy || !onDeleteUserReport}
+                                      onClick={async () => {
+                                        if (!onDeleteUserReport) return;
+                                        setReportBusyId(r.reportId);
+                                        try {
+                                          await onDeleteUserReport(r.reportId);
+                                          showToast('Report dismissed and permanently deleted.');
+                                        } catch (err) {
+                                          showToast(
+                                            err instanceof Error ? err.message : 'Failed to dismiss report.',
+                                            'error'
+                                          );
+                                        } finally {
+                                          setReportBusyId('');
+                                        }
+                                      }}
+                                      className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 text-rose-500 hover:bg-rose-500 hover:text-white font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 transition-colors"
+                                      title="Permanently delete this report"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      {busy ? 'Removing...' : 'Dismiss'}
+                                    </button>
                                   </div>
 
-                                  {r.targetUid && (
-                                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-black/5 dark:border-white/[0.06]">
+                                  {(r.targetUid || isEntityReport) && (
+                                    <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-black/5 dark:border-white/[0.06]">
                                       <span className="text-[10.5px] font-semibold text-[#657A94] dark:text-[#8DA2C0] mr-1">
                                         Quick Action on {r.targetName}:
                                       </span>
-                                      <button
-                                        type="button"
-                                        disabled={modBusy}
-                                        onClick={() =>
-                                          void handleUserAction(
-                                            {
-                                              uid: r.targetUid,
-                                              name: r.targetName,
-                                              email: '',
-                                              phone: '',
-                                              avatar: '',
-                                              isOnline: false,
-                                              isPremium: false,
-                                              planName: 'Free',
-                                            },
-                                            {
-                                              status: 'restricted',
-                                              reason: `Reported: ${r.reasonLabel}${r.details ? ` — ${r.details.slice(0, 120)}` : ''}`,
-                                              restrictedUntilMs: Date.now() + 24 * 60 * 60 * 1000,
-                                            },
-                                            'Restricted (24h)'
-                                          )
-                                        }
-                                        className="px-2.5 py-1 rounded-lg bg-orange-500/15 text-orange-600 dark:text-orange-400 font-semibold hover:bg-orange-500/25 cursor-pointer disabled:opacity-50"
-                                      >
-                                        Restrict 24h
-                                      </button>
-                                      <button
-                                        type="button"
-                                        disabled={modBusy}
-                                        onClick={() =>
-                                          void handleUserAction(
-                                            {
-                                              uid: r.targetUid,
-                                              name: r.targetName,
-                                              email: '',
-                                              phone: '',
-                                              avatar: '',
-                                              isOnline: false,
-                                              isPremium: false,
-                                              planName: 'Free',
-                                            },
-                                            {
-                                              status: 'suspended',
-                                              reason: `Reported: ${r.reasonLabel}${r.details ? ` — ${r.details.slice(0, 120)}` : ''}`,
-                                            },
-                                            'Suspended'
-                                          )
-                                        }
-                                        className="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 font-semibold hover:bg-amber-500/25 cursor-pointer disabled:opacity-50"
-                                      >
-                                        Suspend
-                                      </button>
-                                      <button
-                                        type="button"
-                                        disabled={modBusy}
-                                        onClick={() =>
-                                          void handleUserAction(
-                                            {
-                                              uid: r.targetUid,
-                                              name: r.targetName,
-                                              email: '',
-                                              phone: '',
-                                              avatar: '',
-                                              isOnline: false,
-                                              isPremium: false,
-                                              planName: 'Free',
-                                            },
-                                            {
-                                              status: 'banned',
-                                              reason: `Reported: ${r.reasonLabel}${r.details ? ` — ${r.details.slice(0, 120)}` : ''}`,
-                                            },
-                                            'Permanently Banned'
-                                          )
-                                        }
-                                        className="px-2.5 py-1 rounded-lg bg-rose-500 text-white font-semibold hover:bg-rose-600 cursor-pointer disabled:opacity-50"
-                                      >
-                                        Ban User
-                                      </button>
+                                      {r.targetUid && targetMod && (
+                                        <>
+                                          <button
+                                            type="button"
+                                            disabled={modBusy}
+                                            onClick={() =>
+                                              void handleUserAction(
+                                                targetUserObj,
+                                                { blockCalls: !targetMod.blockCalls },
+                                                targetMod.blockCalls ? 'Unblocked Calls' : 'Blocked Calls'
+                                              )
+                                            }
+                                            className={`px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                              targetMod.blockCalls
+                                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                                : 'bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500/25'
+                                            }`}
+                                          >
+                                            <PhoneOff className="w-3 h-3" />
+                                            {targetMod.blockCalls ? 'Unblock Calls' : 'Block Calls'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={modBusy}
+                                            onClick={() =>
+                                              void handleUserAction(
+                                                targetUserObj,
+                                                { blockMessages: !targetMod.blockMessages },
+                                                targetMod.blockMessages ? 'Unmuted Chats' : 'Muted Chats'
+                                              )
+                                            }
+                                            className={`px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                              targetMod.blockMessages
+                                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                                : 'bg-orange-500/15 text-orange-600 dark:text-orange-400 hover:bg-orange-500/25'
+                                            }`}
+                                          >
+                                            <MessageSquareOff className="w-3 h-3" />
+                                            {targetMod.blockMessages ? 'Unmute Chats' : 'Mute Chats'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={modBusy}
+                                            onClick={() =>
+                                              void handleUserAction(
+                                                targetUserObj,
+                                                { blockStatus: !targetMod.blockStatus },
+                                                targetMod.blockStatus ? 'Allowed Status' : 'Blocked Status'
+                                              )
+                                            }
+                                            className={`px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                              targetMod.blockStatus
+                                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                                : 'bg-purple-500/15 text-purple-600 dark:text-purple-400 hover:bg-purple-500/25'
+                                            }`}
+                                          >
+                                            <EyeOff className="w-3 h-3" />
+                                            {targetMod.blockStatus ? 'Allow Status' : 'Block Status'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={modBusy}
+                                            onClick={() =>
+                                              void handleUserAction(
+                                                targetUserObj,
+                                                {
+                                                  warningMessage: targetMod.warningMessage
+                                                    ? ''
+                                                    : noteVal.trim() ||
+                                                      `Official Warning: ${r.reasonLabel}${r.details ? ` — ${r.details.slice(0, 120)}` : ''}`,
+                                                },
+                                                targetMod.warningMessage ? 'Cleared Warning' : 'Sent Warning',
+                                                targetMod.warningMessage ? 'info' : 'warn'
+                                              )
+                                            }
+                                            className={`px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                              targetMod.warningMessage
+                                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                                : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25'
+                                            }`}
+                                          >
+                                            <AlertTriangle className="w-3 h-3" />
+                                            {targetMod.warningMessage ? 'Clear Warning' : 'Send Warning'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={modBusy}
+                                            onClick={() =>
+                                              void handleUserAction(
+                                                targetUserObj,
+                                                {
+                                                  status: 'restricted',
+                                                  reason: reportReasonText,
+                                                  restrictedUntilMs: Date.now() + 24 * 60 * 60 * 1000,
+                                                },
+                                                'Restricted (24h)'
+                                              )
+                                            }
+                                            className="px-2.5 py-1 rounded-lg bg-orange-500/15 text-orange-600 dark:text-orange-400 font-semibold hover:bg-orange-500/25 cursor-pointer disabled:opacity-50"
+                                          >
+                                            Restrict 24h
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={modBusy}
+                                            onClick={() =>
+                                              void handleUserAction(
+                                                targetUserObj,
+                                                {
+                                                  status: 'restricted',
+                                                  reason: reportReasonText,
+                                                  restrictedUntilMs: Date.now() + 7 * 24 * 60 * 60 * 1000,
+                                                },
+                                                'Restricted (7d)'
+                                              )
+                                            }
+                                            className="px-2.5 py-1 rounded-lg bg-orange-500/15 text-orange-600 dark:text-orange-400 font-semibold hover:bg-orange-500/25 cursor-pointer disabled:opacity-50"
+                                          >
+                                            Restrict 7d
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={modBusy}
+                                            onClick={() =>
+                                              void handleUserAction(
+                                                targetUserObj,
+                                                {
+                                                  status: 'suspended',
+                                                  reason: reportReasonText,
+                                                },
+                                                'Suspended'
+                                              )
+                                            }
+                                            className="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 font-semibold hover:bg-amber-500/25 cursor-pointer disabled:opacity-50"
+                                          >
+                                            Suspend
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={modBusy}
+                                            onClick={() =>
+                                              void handleUserAction(
+                                                targetUserObj,
+                                                {
+                                                  status: 'banned',
+                                                  reason: reportReasonText,
+                                                },
+                                                'Permanently Banned'
+                                              )
+                                            }
+                                            className="px-2.5 py-1 rounded-lg bg-rose-500 text-white font-semibold hover:bg-rose-600 cursor-pointer disabled:opacity-50"
+                                          >
+                                            Ban User
+                                          </button>
+                                          {(targetMod.status !== 'active' ||
+                                            targetMod.blockCalls ||
+                                            targetMod.blockMessages ||
+                                            targetMod.blockStatus ||
+                                            targetMod.warningMessage) && (
+                                            <button
+                                              type="button"
+                                              disabled={modBusy}
+                                              onClick={() =>
+                                                void handleUserAction(
+                                                  targetUserObj,
+                                                  {
+                                                    status: 'active',
+                                                    reason: '',
+                                                    restrictedUntilMs: 0,
+                                                    blockCalls: false,
+                                                    blockMessages: false,
+                                                    blockStatus: false,
+                                                    warningMessage: '',
+                                                  },
+                                                  'Restored All Access',
+                                                  'info'
+                                                )
+                                              }
+                                              className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 hover:bg-emerald-500/25 cursor-pointer disabled:opacity-50"
+                                            >
+                                              <RotateCcw className="w-3 h-3" />
+                                              Restore All
+                                            </button>
+                                          )}
+                                        </>
+                                      )}
+                                      {isEntityReport && (
+                                        <button
+                                          type="button"
+                                          disabled={entBusy}
+                                          onClick={() =>
+                                            void handleEntityModeration(
+                                              entType,
+                                              r.chatId,
+                                              r.targetName,
+                                              { suspended: !entSuspended },
+                                              entSuspended
+                                                ? `Restored ${r.targetType}`
+                                                : `Suspended ${r.targetType}`
+                                            )
+                                          }
+                                          className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer disabled:opacity-50 ${
+                                            entSuspended
+                                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                              : 'bg-rose-500 text-white hover:bg-rose-600'
+                                          }`}
+                                        >
+                                          {entBusy
+                                            ? 'Saving...'
+                                            : entSuspended
+                                            ? `Restore ${r.targetType}`
+                                            : `Suspend ${r.targetType}`}
+                                        </button>
+                                      )}
                                     </div>
                                   )}
                                 </div>
@@ -2898,7 +3408,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                 <div className="text-[#4D627B] dark:text-[#C5D3E8] mt-1">{r.summary}</div>
                               </div>
                               <div className="flex items-center gap-1.5">
-                                {(['open', 'reviewing', 'resolved', 'dismissed'] as const).map((st) => (
+                                {(['open', 'reviewing', 'resolved'] as const).map((st) => (
                                   <button
                                     key={st}
                                     type="button"
@@ -2924,6 +3434,25 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                     {st}
                                   </button>
                                 ))}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    commit(
+                                      (prev) => ({
+                                        ...prev,
+                                        reports: prev.reports.filter((x) => x.id !== r.id),
+                                      }),
+                                      'Dismissed & Deleted Case',
+                                      r.target,
+                                      'info'
+                                    );
+                                    showToast('Case dismissed and removed.');
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-rose-500/15 text-rose-500 hover:bg-rose-500 hover:text-white font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  Dismiss
+                                </button>
                               </div>
                             </div>
                           ))}

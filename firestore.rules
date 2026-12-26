@@ -109,6 +109,7 @@ service cloud.firestore {
       ]) && data.keys().hasOnly([
         'uid', 'displayName', 'about', 'photoURL', 'username', 'phone',
         'isOnline', 'lastSeenMs', 'activityChatId', 'activityType', 'activityAtMs',
+        'isPremium', 'showGoldenCrown',
         'createdAt', 'updatedAt'
       ])
       && isValidId(data.uid)
@@ -122,6 +123,8 @@ service cloud.firestore {
       && (!('activityChatId' in data) || isStringBounded(data.activityChatId, 0, 128))
       && (!('activityType' in data) || data.activityType in ['typing', 'recording', ''])
       && (!('activityAtMs' in data) || (data.activityAtMs is number && data.activityAtMs >= 0))
+      && (!('isPremium' in data) || data.isPremium is bool)
+      && (!('showGoldenCrown' in data) || data.showGoldenCrown is bool)
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -215,7 +218,7 @@ service cloud.firestore {
       && data.participantIds[0] is string
       && data.type in ['text', 'image', 'audio', 'document', 'location', 'system']
       && isStringBounded(data.text, 0, 4000)
-      && isStringBounded(data.mediaUrl, 0, 200000)
+      && isStringBounded(data.mediaUrl, 0, 800000)
       && data.audioDurationSec is number
       && data.audioDurationSec >= 0
       && data.audioDurationSec <= 600
@@ -243,6 +246,7 @@ service cloud.firestore {
         'callId', 'callerId', 'callerName', 'callerAvatar', 'calleeId',
         'calleeName', 'calleeAvatar', 'participantIds', 'callType',
         'status', 'durationSec', 'isGroup', 'groupChatId', 'groupTitle',
+        'callerPhone', 'isAnonymous', 'hideNumber', 'callerLabel',
         'createdAtMs', 'createdAt', 'updatedAt'
       ])
       && isValidId(data.callId)
@@ -264,6 +268,10 @@ service cloud.firestore {
       && (!('isGroup' in data) || data.isGroup is bool)
       && (!('groupChatId' in data) || isStringBounded(data.groupChatId, 0, 128))
       && (!('groupTitle' in data) || isStringBounded(data.groupTitle, 0, 100))
+      && (!('callerPhone' in data) || isStringBounded(data.callerPhone, 0, 30))
+      && (!('isAnonymous' in data) || data.isAnonymous is bool)
+      && (!('hideNumber' in data) || data.hideNumber is bool)
+      && (!('callerLabel' in data) || isStringBounded(data.callerLabel, 0, 60))
       && data.createdAtMs is number
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
@@ -455,6 +463,25 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
+    function isValidProfileView(data) {
+      return data.keys().hasAll([
+        'viewerId', 'targetUid', 'viewerName', 'viewerAvatar',
+        'source', 'viewCount', 'viewedAtMs', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'viewerId', 'targetUid', 'viewerName', 'viewerAvatar',
+        'source', 'viewCount', 'viewedAtMs', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.viewerId)
+      && isValidId(data.targetUid)
+      && isStringBounded(data.viewerName, 1, 80)
+      && isStringBounded(data.viewerAvatar, 0, 50000)
+      && data.source in ['Profile', 'Chat', 'Status', 'Channel']
+      && data.viewCount is number && data.viewCount >= 1 && data.viewCount <= 100000
+      && data.viewedAtMs is number && data.viewedAtMs >= 0
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // 1. User Account (PII + Settings - Strictly Owner Only)
@@ -512,6 +539,37 @@ service cloud.firestore {
 
         allow delete: if isValidId(userId) && isValidId(contactId) && isOwner(userId);
       }
+
+      // 2b. Profile Views Subcollection (Readable/Clearable strictly by Owner, Writable by Viewer)
+      match /profileViews/{viewerId} {
+        allow get: if isValidId(userId) && isValidId(viewerId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+
+        allow create: if isValidId(userId) && isValidId(viewerId)
+          && isOwner(viewerId)
+          && viewerId != userId
+          && isValidProfileView(incoming())
+          && incoming().viewerId == viewerId
+          && incoming().targetUid == userId
+          && incoming().viewCount == 1
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) && isValidId(viewerId)
+          && isOwner(viewerId)
+          && viewerId != userId
+          && isValidProfileView(incoming())
+          && incoming().viewerId == existing().viewerId
+          && incoming().targetUid == existing().targetUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().viewCount <= existing().viewCount + 1
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'viewerName', 'viewerAvatar', 'source', 'viewCount', 'viewedAtMs', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(userId) && isValidId(viewerId) && isOwner(userId);
+      }
     }
 
     // 3. Exact-key User Lookup & Unique Phone Registry (No list queries allowed)
@@ -535,6 +593,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName', 'about', 'photoURL', 'username', 'phone',
           'isOnline', 'lastSeenMs', 'activityChatId', 'activityType', 'activityAtMs',
+          'isPremium', 'showGoldenCrown',
           'updatedAt'
         ]);
 
@@ -1241,6 +1300,77 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'status', 'verified', 'reason', 'restrictedUntilMs', 'updatedByEmail', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // --- User Safety Reports (Reporter create/read + Owner Admin full triage) ---
+    function isValidUserReport(data) {
+      return data.keys().hasAll([
+        'reportId', 'reporterUid', 'reporterName', 'reporterEmail',
+        'targetUid', 'targetName', 'targetType', 'chatId',
+        'category', 'severity', 'reasonLabel', 'details',
+        'blockAndFlag', 'status', 'adminNote', 'createdAtMs',
+        'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'reportId', 'reporterUid', 'reporterName', 'reporterEmail',
+        'targetUid', 'targetName', 'targetType', 'chatId',
+        'category', 'severity', 'reasonLabel', 'details',
+        'blockAndFlag', 'status', 'adminNote', 'createdAtMs',
+        'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.reportId)
+      && isValidId(data.reporterUid)
+      && isStringBounded(data.reporterName, 1, 80)
+      && isStringBounded(data.reporterEmail, 0, 200)
+      && (data.targetUid == '' || isValidId(data.targetUid))
+      && isStringBounded(data.targetName, 1, 100)
+      && data.targetType in ['user', 'group', 'community']
+      && isStringBounded(data.chatId, 0, 128)
+      && data.category in [
+        'spam', 'scam_fraud', 'harassment', 'hate_speech',
+        'impersonation', 'inappropriate_content', 'privacy_violation', 'other'
+      ]
+      && data.severity in ['low', 'medium', 'high']
+      && isStringBounded(data.reasonLabel, 1, 120)
+      && isStringBounded(data.details, 0, 1500)
+      && data.blockAndFlag is bool
+      && data.status in ['open', 'investigating', 'resolved', 'dismissed']
+      && isStringBounded(data.adminNote, 0, 500)
+      && data.createdAtMs is number && data.createdAtMs >= 0
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    match /userReports/{reportId} {
+      allow get: if isValidId(reportId)
+        && isVerifiedUser()
+        && (existing().reporterUid == request.auth.uid || isAdmin());
+
+      allow list: if isVerifiedUser()
+        && (existing().reporterUid == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(reportId)
+        && isVerifiedUser()
+        && isValidUserReport(incoming())
+        && incoming().reportId == reportId
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(reportId)
+        && isAdmin()
+        && isValidUserReport(incoming())
+        && incoming().reportId == existing().reportId
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().targetUid == existing().targetUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'adminNote', 'severity', 'updatedAt'
         ]);
 
       allow delete: if false;

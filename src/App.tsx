@@ -63,7 +63,9 @@ import {
 import firebaseConfig from '../firebase-applet-config.json';
 import { apiFetch, formatApiHttpError, getLocalAssistantReply } from './lib/api';
 import {
+  closeIncomingCallNotification,
   notifyServerOfBugReport,
+  notifyServerOfCancelCall,
   notifyServerOfIncomingCall,
   notifyServerOfNewMessage,
   registerPushServiceWorker,
@@ -178,6 +180,23 @@ import {
   parseMingleQrPayload,
   type MingleQrPayload,
 } from './components/QrCodeModal';
+import {
+  submitUserReportToFirestore,
+  subscribeUserReports,
+  updateUserReportInFirestore,
+  type UserReportCategory,
+  type UserReportDoc,
+  type UserReportSeverity,
+  type UserReportStatus,
+  type UserReportTargetType,
+} from './lib/reportsFirestore';
+import {
+  clearProfileViewsInFirestore,
+  recordProfileViewInFirestore,
+  subscribeProfileViews,
+  type ProfileViewDoc,
+  type ProfileViewSource,
+} from './lib/profileViewsFirestore';
 
 type MingleTab = 'chats' | 'updates' | 'communities' | 'calls' | 'settings';
 
@@ -214,6 +233,8 @@ export default function App() {
   const [superSuiteTab, setSuperSuiteTab] = useState<SuiteTab | null>(null);
   const [showPowerHub, setShowPowerHub] = useState(false);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
+  const [adminInitialTab, setAdminInitialTab] = useState<'overview' | 'safety'>('overview');
+  const [adminInitialSafetyView, setAdminInitialSafetyView] = useState<'tickets' | 'reports'>('tickets');
   const [adminBanners, setAdminBanners] = useState<ReturnType<typeof loadAdminConsolePublicBanners>>({
     maintenance: null,
     announcement: null,
@@ -594,14 +615,17 @@ export default function App() {
   const [followedChannelIds, setFollowedChannelIds] = useState<Set<string>>(new Set());
   const [communities, setCommunities] = useState<Community[]>([]);
   const [bugReports, setBugReports] = useState<BugReport[]>([]);
+  const [userReports, setUserReports] = useState<UserReportDoc[]>([]);
   const [typingChatIds, setTypingChatIds] = useState<Record<string, boolean>>({});
 
   const [newChatModalMode, setNewChatModalMode] = useState<'direct' | 'group' | null>(null);
   const [showChatInfo, setShowChatInfo] = useState(false);
   const [lightbox, setLightbox] = useState<{ url: string; caption?: string } | null>(null);
   const [adminBugAlert, setAdminBugAlert] = useState<BugReport | null>(null);
+  const [adminUserReportAlert, setAdminUserReportAlert] = useState<UserReportDoc | null>(null);
   const [callSignals, setCallSignals] = useState<CallSignal[]>([]);
   const [peerProfilesByUid, setPeerProfilesByUid] = useState<Record<string, UserLookupProfile>>({});
+  const [profileViews, setProfileViews] = useState<ProfileViewDoc[]>([]);
   const peerProfilesByUidRef = useRef<Record<string, UserLookupProfile>>({});
   useEffect(() => {
     peerProfilesByUidRef.current = peerProfilesByUid;
@@ -611,6 +635,7 @@ export default function App() {
   const callConnectTimerRef = useRef<number | null>(null);
   const ensuredWorkspaceRef = useRef(false);
   const seenBugIdsRef = useRef<Set<string> | null>(null);
+  const seenUserReportIdsRef = useRef<Set<string> | null>(null);
   const seenIncomingCallIdsRef = useRef<Set<string> | null>(null);
   const seenMessageIdsByChatRef = useRef<Record<string, Set<string>>>({});
   const userPushRegisteredUidRef = useRef<string | null>(null);
@@ -664,9 +689,34 @@ export default function App() {
     []
   );
 
+  const handleToggleIncognito = useCallback(() => {
+    const f = featuresRef.current;
+    if (!hasPremiumFeature(f, 'incognitoMode')) {
+      setShowPremiumModal(true);
+      return;
+    }
+    const nextIncognito = !f.incognitoMode;
+    handleUpdateFeatures((prev) => ({
+      ...prev,
+      incognitoMode: nextIncognito,
+    }));
+    const uid = firebaseUser?.uid;
+    if (uid) {
+      updateOwnPresence(uid, {
+        isOnline: !nextIncognito && lastSeenVisibilityRef.current !== 'nobody',
+        activityChatId: '',
+        activityType: '',
+        activityAtMs: 0,
+      }).catch(() => undefined);
+      lastActivitySentRef.current = { chatId: '', type: '', at: 0 };
+    }
+  }, [firebaseUser?.uid, handleUpdateFeatures, updateOwnPresence]);
+
   const handleBroadcastActivity = useCallback(
     (chatId: string, type: PeerActivityType) => {
-      if (featuresRef.current.hideTypingStatus) return;
+      const f = featuresRef.current;
+      const isIncognito = Boolean(hasPremiumFeature(f, 'incognitoMode') && f.incognitoMode);
+      if (isIncognito || f.hideTypingStatus) return;
       const uid = firebaseUser?.uid;
       if (!uid) return;
       const now = Date.now();
@@ -1296,7 +1346,8 @@ export default function App() {
                   c.callerId !== uid &&
                   c.participantIds.includes(uid))) &&
               c.status === 'ringing' &&
-              Date.now() - (c.createdAtMs || 0) < 90_000
+              Date.now() - (c.createdAtMs || 0) >= -60_000 &&
+              Date.now() - (c.createdAtMs || 0) < 45_000
           );
           list.forEach((c) => seen.add(c.callId));
           if (freshIncoming.length > 0 && account.notificationsEnabled) {
@@ -1417,6 +1468,7 @@ export default function App() {
 
     const adminSession = isAdminEmail(account.email) && authEmailVerified;
     seenBugIdsRef.current = null;
+    seenUserReportIdsRef.current = null;
 
     const unsubBugReports = onSnapshot(
       adminSession
@@ -1456,6 +1508,33 @@ export default function App() {
       }
     );
 
+    const unsubUserReports = subscribeUserReports(uid, adminSession, (list) => {
+      if (!auth.currentUser || isSigningOutRef.current) return;
+      setUserReports(list);
+
+      if (adminSession) {
+        if (seenUserReportIdsRef.current === null) {
+          seenUserReportIdsRef.current = new Set(list.map((r) => r.reportId));
+        } else {
+          const seen = seenUserReportIdsRef.current;
+          const fresh = list.filter(
+            (r) => !seen.has(r.reportId) && r.status === 'open'
+          );
+          list.forEach((r) => seen.add(r.reportId));
+          if (fresh.length > 0) {
+            const latest = fresh[0];
+            setAdminUserReportAlert(latest);
+            playReceivePop(account.notificationsEnabled);
+            showSystemBugNotification(
+              'New User Report — MingleWaveChat',
+              `${latest.reporterName} reported ${latest.targetName} (${latest.reasonLabel})`,
+              latest.reportId
+            ).catch(() => undefined);
+          }
+        }
+      }
+    });
+
     return () => {
       unsubChats();
       unsubCalls();
@@ -1464,6 +1543,7 @@ export default function App() {
       unsubPublicCommunities();
       unsubMemberCommunities();
       unsubBugReports();
+      unsubUserReports();
     };
   }, [firebaseUser, account?.onboarded, account?.displayName, account?.email, account?.notificationsEnabled, authEmailVerified]);
 
@@ -1619,6 +1699,50 @@ export default function App() {
     };
   }, [firebaseUser, account?.onboarded, account?.lastSeenVisibility, updateOwnPresence, syncIncomingReceiptStatus]);
 
+  // Subscribe to real "Who Viewed My Profile" entries for the signed-in user
+  useEffect(() => {
+    if (!firebaseUser || !account?.onboarded) {
+      setProfileViews([]);
+      return;
+    }
+    const unsub = subscribeProfileViews(firebaseUser.uid, setProfileViews);
+    return () => unsub();
+  }, [firebaseUser, account?.onboarded]);
+
+  // Sync Premium golden crown visibility to userLookup so peers see Crown badges on all chats
+  useEffect(() => {
+    if (!firebaseUser || !account?.onboarded) return;
+    const lookupKey = sanitizeId(`uid_${firebaseUser.uid}`);
+    if (!lookupKey) return;
+    const showCrown = Boolean(features.isPremium && features.showGoldenCrown !== false);
+    updateDoc(doc(db, 'userLookup', lookupKey), {
+      isPremium: Boolean(features.isPremium),
+      showGoldenCrown: showCrown,
+      updatedAt: serverTimestamp(),
+    }).catch(() => undefined);
+  }, [firebaseUser, account?.onboarded, features.isPremium, features.showGoldenCrown]);
+
+  const handleRecordProfileView = useCallback(
+    (targetUid: string, source: ProfileViewSource) => {
+      if (!account || !targetUid || targetUid === account.uid) return;
+      const f = featuresRef.current;
+      const isIncognito = Boolean(hasPremiumFeature(f, 'incognitoMode') && f.incognitoMode);
+      void recordProfileViewInFirestore({
+        targetUid,
+        viewerName: account.displayName || 'MingleWaveChat User',
+        viewerAvatar: account.photoURL || '',
+        source,
+        isIncognito,
+      });
+    },
+    [account]
+  );
+
+  const handleClearProfileViews = useCallback(async () => {
+    if (!firebaseUser?.uid) return;
+    await clearProfileViewsInFirestore(firebaseUser.uid);
+  }, [firebaseUser?.uid]);
+
   const clearLogoutFlag = () => {
     isSigningOutRef.current = false;
     setLoginNotice(null);
@@ -1659,10 +1783,13 @@ export default function App() {
     loadedFeaturesUidRef.current = '';
     userPushRegisteredUidRef.current = null;
     seenBugIdsRef.current = null;
+    seenUserReportIdsRef.current = null;
     seenIncomingCallIdsRef.current = null;
     seenMessageIdsByChatRef.current = {};
 
     setShowAdminPanel(false);
+    setAdminInitialTab('overview');
+    setAdminInitialSafetyView('tickets');
     setShowPremiumModal(false);
     setShowPowerHub(false);
     setShowAiToolkit(false);
@@ -1673,6 +1800,7 @@ export default function App() {
     setShowChatInfo(false);
     setLightbox(null);
     setAdminBugAlert(null);
+    setAdminUserReportAlert(null);
     setCallSignals([]);
     setActiveChatId(null);
     setSettingsSection(null);
@@ -1688,6 +1816,8 @@ export default function App() {
     setFollowedChannelIds(new Set());
     setCommunities([]);
     setBugReports([]);
+    setUserReports([]);
+    setProfileViews([]);
     setPeerProfilesByUid({});
     setPremiumStatus(null);
     premiumStatusRef.current = null;
@@ -2408,6 +2538,8 @@ export default function App() {
                     ? data.activityType
                     : '',
                 activityAtMs: typeof data.activityAtMs === 'number' ? data.activityAtMs : 0,
+                isPremium: Boolean(data.isPremium),
+                showGoldenCrown: data.showGoldenCrown !== false,
               };
             }
           });
@@ -3462,15 +3594,39 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [account?.uid, handleUpdateFeatures]);
 
-  const RINGING_TTL_MS = 120_000;
+  const RINGING_TTL_MS = 45_000;
 
   const isCallActiveWindow = useCallback((c: CallLog, nowMs = Date.now()) => {
     if (c.status === 'connected') return true;
     if (c.status === 'ringing') {
-      return nowMs - (c.createdAtMs || 0) < RINGING_TTL_MS;
+      const age = nowMs - (c.createdAtMs || 0);
+      return age >= -60_000 && age < RINGING_TTL_MS;
     }
     return false;
   }, []);
+
+  const dismissCallPush = useCallback(
+    (call: { callId: string; callerId?: string; calleeId?: string }) => {
+      closeIncomingCallNotification(call.callId).catch(() => undefined);
+      if (
+        firebaseUser &&
+        call.callerId === firebaseUser.uid &&
+        call.calleeId &&
+        call.calleeId !== MINGLE_ASSISTANT_ID
+      ) {
+        firebaseUser
+          .getIdToken()
+          .then((token) =>
+            notifyServerOfCancelCall(token, {
+              calleeId: call.calleeId!,
+              callId: call.callId,
+            })
+          )
+          .catch(() => undefined);
+      }
+    },
+    [firebaseUser]
+  );
 
   const handleStartCall = async (
     callType: CallType,
@@ -3491,8 +3647,8 @@ export default function App() {
       target!.uid !== MINGLE_ASSISTANT_ID &&
       target!.uid !== account.uid;
 
-    // Premium users get the Pre-Call Options modal (Ghost/Normal, Caller Name, Hide Number)
-    if (features.isPremium && isPeerTargetCheck && !opts?.skipPreCallPrompt) {
+    // Show Pre-Call Caller ID / Hide Number / Anonymous Call sheet for all peer calls
+    if (isPeerTargetCheck && !opts?.skipPreCallPrompt) {
       setPendingCallRequest({ callType, target: target! });
       return;
     }
@@ -3501,13 +3657,17 @@ export default function App() {
       (opts?.ghost || (features.ghostCallEnabled && opts?.ghost !== false)) &&
         hasPremiumFeature(features, 'ghostCall')
     );
-    const hideIdentity = Boolean(isGhost || opts?.hideNumber);
+    const hideNumberFlag = Boolean(
+      opts?.hideNumber && (hasPremiumFeature(features, 'hidePhoneNumber') || isGhost)
+    );
+    const hideIdentity = Boolean(isGhost || hideNumberFlag);
     setActiveCallIsGhost(isGhost);
     const nowCheck = Date.now();
     // Auto-expire any stale unanswered ringing calls so they never block new calls
     calls
       .filter((c) => c.status === 'ringing' && nowCheck - (c.createdAtMs || 0) >= RINGING_TTL_MS)
       .forEach((stale) => {
+        dismissCallPush(stale);
         updateDoc(doc(db, 'calls', stale.callId), {
           status: 'missed',
           durationSec: 0,
@@ -3531,9 +3691,10 @@ export default function App() {
     const calleeAvatar = isPeerTarget ? (target!.avatar || '').slice(0, 50000) : '';
     const customName = (opts?.callerNameOverride || '').trim().slice(0, 80);
     const safeCallerName = isGhost
-      ? customName || (features.ghostCallerName || '').trim().slice(0, 80) || 'Anonymous Caller'
+      ? customName || (features.ghostCallerName || '').trim().slice(0, 80) || 'Private Number'
       : customName || (account.displayName || '').trim().slice(0, 80) || 'User';
     const safeCallerAvatar = hideIdentity ? '' : (account.photoURL || '').slice(0, 50000);
+    const safeCallerPhone = hideIdentity ? '' : (account.phone || '').trim().slice(0, 30);
 
     const callId = generateId('call');
     const now = Date.now();
@@ -3542,6 +3703,10 @@ export default function App() {
       callerId: account.uid,
       callerName: safeCallerName,
       callerAvatar: safeCallerAvatar,
+      callerPhone: safeCallerPhone,
+      isAnonymous: isGhost,
+      hideNumber: hideIdentity,
+      callerLabel: isGhost ? safeCallerName : '',
       calleeId,
       calleeName,
       calleeAvatar,
@@ -3903,6 +4068,68 @@ export default function App() {
         status: nextStatus,
         updatedAt: serverTimestamp(),
       });
+    },
+    [account]
+  );
+
+  const handleSubmitUserReport = useCallback(
+    async (payload: {
+      targetUid: string;
+      targetName: string;
+      targetType: UserReportTargetType;
+      chatId: string;
+      category: UserReportCategory;
+      reasonLabel: string;
+      severity: UserReportSeverity;
+      details: string;
+      blockAndFlag: boolean;
+    }): Promise<{ reportId: string }> => {
+      if (!account || !firebaseUser) {
+        throw new Error('Please sign in to submit a report.');
+      }
+      const created = await submitUserReportToFirestore({
+        reporterUid: account.uid,
+        reporterName: account.displayName,
+        reporterEmail: account.email,
+        ...payload,
+      });
+
+      if (payload.blockAndFlag) {
+        const flagKey = payload.targetUid || payload.targetName;
+        handleUpdateFeatures((prev) => ({
+          ...prev,
+          spamReportedUids: prev.spamReportedUids.includes(flagKey)
+            ? prev.spamReportedUids
+            : [flagKey, ...prev.spamReportedUids].slice(0, 50),
+        }));
+      }
+
+      try {
+        const idToken = await firebaseUser.getIdToken();
+        await notifyServerOfBugReport(idToken, {
+          reportId: created.reportId,
+          title: `User Report: ${payload.targetName}`,
+          category: `Safety · ${payload.reasonLabel}`,
+          reporterName: account.displayName || 'User',
+        });
+      } catch {
+        // Non-blocking background push trigger
+      }
+
+      return { reportId: created.reportId };
+    },
+    [account, firebaseUser, handleUpdateFeatures]
+  );
+
+  const handleUpdateUserReport = useCallback(
+    async (
+      reportId: string,
+      patch: { status: UserReportStatus; adminNote?: string; severity?: UserReportSeverity }
+    ) => {
+      if (!account || !isAdminEmail(account.email)) {
+        throw new Error('Admin access required to update user reports.');
+      }
+      await updateUserReportInFirestore(reportId, patch);
     },
     [account]
   );
@@ -4691,16 +4918,21 @@ export default function App() {
           avatar: fallbackAvatar && fallbackAvatar !== account.photoURL ? fallbackAvatar : '',
         };
       };
-      // Preserve Ghost Call anonymity on receiver side (do not leak real profile name/photo)
-      const isGhostIncoming = c.callerName === 'Anonymous Caller' && c.callerId !== account.uid;
-      const caller = isGhostIncoming
-        ? { name: 'Anonymous Caller', avatar: '' }
-        : resolveSide(c.callerId, c.callerName, c.callerAvatar);
+      // Preserve Ghost / Hidden-Number anonymity on receiver side (never leak real name/photo/phone)
+      const isAnonIncoming = Boolean(c.isAnonymous && c.callerId !== account.uid);
+      const isHiddenIncoming = Boolean(c.hideNumber && c.callerId !== account.uid);
+      const baseCaller = resolveSide(c.callerId, c.callerName, c.callerAvatar);
+      const caller = isAnonIncoming
+        ? { name: c.callerLabel || c.callerName || 'Private Number', avatar: '' }
+        : isHiddenIncoming
+          ? { name: baseCaller.name, avatar: '' }
+          : baseCaller;
       const callee = resolveSide(c.calleeId, c.calleeName, c.calleeAvatar);
       return {
         ...c,
         callerName: caller.name,
         callerAvatar: caller.avatar,
+        callerPhone: isAnonIncoming || isHiddenIncoming ? '' : c.callerPhone || '',
         calleeName: callee.name,
         calleeAvatar: callee.avatar,
       };
@@ -4715,7 +4947,7 @@ export default function App() {
     return candidates[0] || null;
   }, [resolvedCalls, isCallActiveWindow]);
 
-  // Automatically expire unanswered ringing calls after 2 minutes
+  // Automatically expire unanswered ringing calls after 45 seconds and dismiss push alerts
   useEffect(() => {
     if (!account) return;
     const nowMs = Date.now();
@@ -4726,6 +4958,7 @@ export default function App() {
       (c) => nowMs - (c.createdAtMs || 0) >= RINGING_TTL_MS
     );
     expired.forEach((c) => {
+      dismissCallPush(c);
       updateDoc(doc(db, 'calls', c.callId), {
         status: 'missed',
         durationSec: 0,
@@ -4745,6 +4978,7 @@ export default function App() {
     );
     const timer = window.setTimeout(() => {
       activeRinging.forEach((c) => {
+        dismissCallPush(c);
         updateDoc(doc(db, 'calls', c.callId), {
           status: 'missed',
           durationSec: 0,
@@ -4754,7 +4988,7 @@ export default function App() {
     }, nextExpiryMs);
 
     return () => window.clearTimeout(timer);
-  }, [account, calls]);
+  }, [account, calls, dismissCallPush]);
 
   // Listen to WebRTC signaling messages for active user-to-user call
   useEffect(() => {
@@ -5296,6 +5530,9 @@ export default function App() {
             onOpenPremium={() => setShowPremiumModal(true)}
             onOpenAdminPanel={() => setShowAdminPanel(true)}
             onLockNow={() => setAppUnlocked(false)}
+            profileViews={profileViews}
+            onClearProfileViews={handleClearProfileViews}
+            onToggleIncognito={handleToggleIncognito}
             fontFamily={suite.appearance.fontFamily}
             onChangeFontFamily={(nextFont) =>
               handleUpdateSuite((prev) => ({
@@ -5366,6 +5603,12 @@ export default function App() {
             onOpenAdminPanel={() => setShowAdminPanel(true)}
             isPremium={features.isPremium}
             showGoldenCrown={features.showGoldenCrown}
+            peerProfilesByUid={peerProfilesByUid}
+            incognitoMode={Boolean(
+              hasPremiumFeature(features, 'incognitoMode') && features.incognitoMode
+            )}
+            canUseIncognito={hasPremiumFeature(features, 'incognitoMode')}
+            onToggleIncognito={handleToggleIncognito}
             onQuickCameraStatus={() => {
               setActiveTab('updates');
               setOpenStatusComposer(true);
@@ -5417,6 +5660,14 @@ export default function App() {
               }
             }}
             onMarkStatusViewed={async (status) => {
+              const f = featuresRef.current;
+              const isIncognito = Boolean(
+                hasPremiumFeature(f, 'incognitoMode') && f.incognitoMode
+              );
+              // Stealth Incognito Mode: never record status views
+              if (isIncognito && status.ownerId !== account.uid) {
+                return;
+              }
               if (!status.viewerIds.includes(account.uid)) {
                 try {
                   await updateDoc(doc(db, 'statuses', status.statusId), {
@@ -5591,6 +5842,10 @@ export default function App() {
             isTyping={Boolean(typingChatIds[activeChat.chatId])}
             peerOnline={activePeerOnline}
             peerLastSeenMs={activeDirectPeerProfile?.lastSeenMs || 0}
+            peerIsPremium={Boolean(
+              activeDirectPeerProfile?.isPremium &&
+                activeDirectPeerProfile.showGoldenCrown !== false
+            )}
             peerActivity={activityByChatId[activeChat.chatId] || null}
             onBroadcastActivity={(type) => handleBroadcastActivity(activeChat.chatId, type)}
             autoSpeak={autoSpeak}
@@ -5690,6 +5945,7 @@ export default function App() {
             }}
             onOpenPremium={() => setShowPremiumModal(true)}
             onReportUser={handleReportUser}
+            onSubmitUserReport={handleSubmitUserReport}
           />
         ) : (
           <div className="h-full flex flex-col items-center justify-center p-8 text-center bg-[#EFF3F8] dark:bg-[#222E35]">
@@ -5731,6 +5987,17 @@ export default function App() {
           features={features}
           onUpdateFeatures={handleUpdateFeatures}
           onReportUser={handleReportUser}
+          onSubmitUserReport={handleSubmitUserReport}
+          onRecordProfileView={handleRecordProfileView}
+          onOpenPremium={() => {
+            setShowChatInfo(false);
+            setShowPremiumModal(true);
+          }}
+          incognitoMode={Boolean(
+            hasPremiumFeature(features, 'incognitoMode') && features.incognitoMode
+          )}
+          canUseIncognito={hasPremiumFeature(features, 'incognitoMode')}
+          onToggleIncognito={handleToggleIncognito}
         />
       )}
 
@@ -5785,6 +6052,7 @@ export default function App() {
           }}
           onDecline={async () => {
             if (callConnectTimerRef.current) window.clearTimeout(callConnectTimerRef.current);
+            dismissCallPush(activeCall);
             try {
               await updateDoc(doc(db, 'calls', activeCall.callId), {
                 status: 'declined',
@@ -5797,6 +6065,7 @@ export default function App() {
           }}
           onEnd={async (durationSec) => {
             if (callConnectTimerRef.current) window.clearTimeout(callConnectTimerRef.current);
+            dismissCallPush(activeCall);
             try {
               await updateDoc(doc(db, 'calls', activeCall.callId), {
                 status: activeCall.status === 'connected' ? 'ended' : 'missed',
@@ -5874,7 +6143,7 @@ export default function App() {
       )}
 
       {adminBugAlert && isAdminEmail(account.email) && (
-        <div className="fixed top-3 right-3 left-3 sm:left-auto sm:max-w-sm z-50 rounded-2xl bg-[#0B1220] dark:bg-[#17212B] text-white p-3.5 shadow-xl border border-[#1682FB]/50 flex items-start justify-between gap-3">
+        <div className="fixed top-3 right-3 left-3 sm:left-auto sm:max-w-sm z-[70] rounded-2xl bg-[#0B1220] dark:bg-[#17212B] text-white p-3.5 shadow-xl border border-[#1682FB]/50 flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-1">
             <div className="text-[11px] font-bold uppercase tracking-wide text-[#2AABEE]">
               New Bug Report · Admin Alert
@@ -5900,6 +6169,49 @@ export default function App() {
               onClick={() => setAdminBugAlert(null)}
               className="px-2 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs cursor-pointer"
               aria-label="Dismiss alert"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
+
+      {adminUserReportAlert && isAdminEmail(account.email) && (
+        <div
+          className={`fixed right-3 left-3 sm:left-auto sm:max-w-sm z-[70] rounded-2xl bg-[#1C1219] text-white p-3.5 shadow-xl border border-rose-500/60 flex items-start justify-between gap-3 ${
+            adminBugAlert ? 'top-24' : 'top-3'
+          }`}
+        >
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="text-[11px] font-bold uppercase tracking-wide text-rose-400">
+              New User Report · Safety Alert
+            </div>
+            <div className="text-sm font-semibold truncate">
+              {adminUserReportAlert.targetName} · {adminUserReportAlert.reasonLabel}
+            </div>
+            <div className="text-xs text-rose-200/80 truncate">
+              Reported by {adminUserReportAlert.reporterName}
+              {adminUserReportAlert.severity === 'high' ? ' · HIGH RISK' : ''}
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setAdminInitialTab('safety');
+                setAdminInitialSafetyView('reports');
+                setShowAdminPanel(true);
+                setAdminUserReportAlert(null);
+              }}
+              className="px-3 py-1.5 rounded-full bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold cursor-pointer"
+            >
+              Review Now
+            </button>
+            <button
+              type="button"
+              onClick={() => setAdminUserReportAlert(null)}
+              className="px-2 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs cursor-pointer"
+              aria-label="Dismiss user report alert"
             >
               ×
             </button>
@@ -5990,6 +6302,7 @@ export default function App() {
           targetName={pendingCallRequest.target.name}
           targetAvatar={pendingCallRequest.target.avatar}
           defaultDisplayName={account.displayName}
+          defaultPhone={account.phone || ''}
           canUseGhostCall={hasPremiumFeature(features, 'ghostCall')}
           canHideNumber={hasPremiumFeature(features, 'hidePhoneNumber')}
           initialGhost={features.ghostCallEnabled}
@@ -6103,12 +6416,20 @@ export default function App() {
           communities={communities}
           calls={resolvedCalls}
           bugReports={bugReports}
+          userReports={userReports}
           peerProfilesByUid={peerProfilesByUid}
           onlineUidSet={onlineUidSet}
           premiumStatus={premiumStatus}
+          initialTab={adminInitialTab}
+          initialSafetyView={adminInitialSafetyView}
           onUpdateBugStatus={handleUpdateBugStatus}
+          onUpdateUserReport={handleUpdateUserReport}
           onOpenPremium={() => setShowPremiumModal(true)}
-          onClose={() => setShowAdminPanel(false)}
+          onClose={() => {
+            setShowAdminPanel(false);
+            setAdminInitialTab('overview');
+            setAdminInitialSafetyView('tickets');
+          }}
         />
       )}
     </div>

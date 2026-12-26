@@ -57,6 +57,12 @@ import {
   X,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
+import { ReportUserModal, type ReportTargetInfo } from './ReportUserModal';
+import {
+  type UserReportCategory,
+  type UserReportSeverity,
+  type UserReportTargetType,
+} from '../lib/reportsFirestore';
 import {
   ASSETS,
   compressImageToDataUrl,
@@ -180,6 +186,7 @@ interface ChatRoomProps {
   peerOnline?: boolean;
   peerLastSeenMs?: number;
   peerActivity?: { type: 'typing' | 'recording'; name: string } | null;
+  peerIsPremium?: boolean;
   onBroadcastActivity?: (type: PeerActivityType) => void;
   autoSpeak: boolean;
   preferredLanguage: PreferredLanguage;
@@ -216,6 +223,17 @@ interface ChatRoomProps {
   onScheduleMessage?: (text: string, scheduledForMs: number) => void;
   onOpenPremium?: () => void;
   onReportUser?: (targetLabel: string) => void;
+  onSubmitUserReport?: (payload: {
+    targetUid: string;
+    targetName: string;
+    targetType: UserReportTargetType;
+    chatId: string;
+    category: UserReportCategory;
+    reasonLabel: string;
+    severity: UserReportSeverity;
+    details: string;
+    blockAndFlag: boolean;
+  }) => Promise<{ reportId: string } | void>;
 }
 
 export const ChatRoom: React.FC<ChatRoomProps> = ({
@@ -226,6 +244,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   peerOnline = false,
   peerLastSeenMs = 0,
   peerActivity = null,
+  peerIsPremium = false,
   onBroadcastActivity,
   autoSpeak,
   preferredLanguage,
@@ -254,6 +273,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   onScheduleMessage,
   onOpenPremium,
   onReportUser,
+  onSubmitUserReport,
 }) => {
   const isAssistantChat = chat.participantIds.includes(MINGLE_ASSISTANT_ID);
   const isDirectChat = chat.type === 'direct' && !isAssistantChat;
@@ -266,6 +286,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
 
   const [text, setText] = useState('');
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTargetInfo | null>(null);
   const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
   const [showEmoji, setShowEmoji] = useState(false);
   const [showAttach, setShowAttach] = useState(false);
@@ -1075,12 +1096,32 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      const preferredTypes = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/ogg;codecs=opus',
+        'audio/mp4',
+      ];
+      const chosenMime =
+        typeof MediaRecorder.isTypeSupported === 'function'
+          ? preferredTypes.find((t) => MediaRecorder.isTypeSupported(t))
+          : undefined;
+      const recorderOptions: MediaRecorderOptions = {
+        audioBitsPerSecond: 16000,
+        ...(chosenMime ? { mimeType: chosenMime } : {}),
+      };
+      let recorder: MediaRecorder;
+      try {
+        recorder = new MediaRecorder(stream, recorderOptions);
+      } catch {
+        recorder = new MediaRecorder(stream);
+      }
       mediaRecorderRef.current = recorder;
       recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+        if (ev.data && ev.data.size > 0) recordedChunksRef.current.push(ev.data);
       };
-      recorder.start();
+      // Flush chunks every 1 second so long voice notes never stall or truncate at ~10s
+      recorder.start(1000);
       setRecordingSec(0);
       if (recordTimerRef.current) window.clearInterval(recordTimerRef.current);
       recordTimerRef.current = window.setInterval(() => {
@@ -1109,6 +1150,11 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
           recorder.stream.getTracks().forEach((t) => t.stop());
           resolve();
         };
+        try {
+          recorder.requestData();
+        } catch {
+          // Ignore if state prevents requestData
+        }
         recorder.stop();
       });
     }
@@ -1118,7 +1164,13 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
     let audioDataUrl = '';
     if (recordedChunksRef.current.length > 0) {
       const blob = new Blob(recordedChunksRef.current, { type: recordedMime });
-      if (blob.size > 200 && blob.size < 2500000) {
+      if (blob.size > 150) {
+        if (blob.size > 585000) {
+          setMicWarning(
+            'Voice note is too long (max ~4.5 minutes per note). Please send a shorter recording.'
+          );
+          return;
+        }
         audioDataUrl = await new Promise<string>((resolve) => {
           const reader = new FileReader();
           reader.onload = () => resolve(String(reader.result || ''));
@@ -1128,16 +1180,16 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
       }
     }
 
-    if (!audioDataUrl) {
-      setMicWarning('Could not capture audio. Please speak clearly or type your question.');
+    if (!audioDataUrl || audioDataUrl.length > 795000) {
+      setMicWarning('Could not capture audio cleanly. Please try again with a shorter note.');
       return;
     }
 
     await onSendMessage({
       type: 'audio',
-      text: 'Voice question',
+      text: isAssistantChat ? 'Voice question' : 'Voice message',
       mediaUrl: audioDataUrl,
-      audioDurationSec: duration,
+      audioDurationSec: Math.min(600, duration),
       replyTo,
     });
     setReplyTo(null);
@@ -1286,18 +1338,24 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
 
     setPlayingAudioId(msg.messageId);
     if (msg.mediaUrl && msg.mediaUrl.startsWith('data:audio')) {
-      const audio = new Audio(msg.mediaUrl);
-      audio.playbackRate = playbackSpeed;
-      audioElemRef.current = audio;
-      audio.onended = () => setPlayingAudioId(null);
-      audio.play().catch(() => {
-        window.setTimeout(() => setPlayingAudioId(null), (msg.audioDurationSec || 4) * 1000);
-      });
+      try {
+        const audio = new Audio(msg.mediaUrl);
+        audio.preload = 'auto';
+        audio.playbackRate = playbackSpeed;
+        audioElemRef.current = audio;
+        audio.onended = () => setPlayingAudioId((cur) => (cur === msg.messageId ? null : cur));
+        audio.onerror = () => {
+          setPlayingAudioId((cur) => (cur === msg.messageId ? null : cur));
+          showToast('Unable to play this audio clip on this device.');
+        };
+        await audio.play();
+      } catch {
+        setPlayingAudioId((cur) => (cur === msg.messageId ? null : cur));
+        showToast('Audio playback was blocked or failed. Tap play again.');
+      }
     } else {
-      window.setTimeout(
-        () => setPlayingAudioId((cur) => (cur === msg.messageId ? null : cur)),
-        Math.min(8, msg.audioDurationSec || 4) * 1000
-      );
+      setPlayingAudioId((cur) => (cur === msg.messageId ? null : cur));
+      showToast('Voice note audio is unavailable.');
     }
   };
 
@@ -1348,8 +1406,12 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
             <div className="min-w-0 flex-1">
               <div className="text-[15px] font-semibold truncate leading-tight flex items-center gap-1.5">
                 <span className="truncate">{resolvedChatTitle}</span>
-                {features?.isPremium && features?.showGoldenCrown && isAssistantChat && (
-                  <Crown className="w-3.5 h-3.5 text-amber-300 md:text-amber-500 fill-amber-400 shrink-0" />
+                {((isDirectChat && peerIsPremium) ||
+                  (isAssistantChat && features?.isPremium && features?.showGoldenCrown)) && (
+                  <Crown
+                    className="w-3.5 h-3.5 text-amber-300 md:text-amber-500 fill-amber-400 shrink-0"
+                    aria-label="Premium Crown"
+                  />
                 )}
               </div>
               <div
@@ -1601,8 +1663,22 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                     type="button"
                     onClick={() => {
                       setShowMenu(false);
-                      onReportUser?.(resolvedChatTitle);
-                      showToast(`${resolvedChatTitle} reported & flagged.`);
+                      const peerUid =
+                        chat.type === 'direct'
+                          ? chat.participantIds.find((id) => id !== currentUser.uid) || ''
+                          : chat.ownerId || '';
+                      setReportTarget({
+                        uid: peerUid,
+                        name: resolvedChatTitle,
+                        avatar: chat.avatar,
+                        type:
+                          chat.type === 'community'
+                            ? 'community'
+                            : chat.type === 'group'
+                            ? 'group'
+                            : 'user',
+                        chatId: chat.chatId,
+                      });
                     }}
                     className="w-full px-4 py-2.5 text-left hover:bg-red-500/10 text-red-600 dark:text-red-400 flex items-center gap-3 cursor-pointer border-t border-black/5 dark:border-white/10"
                   >
@@ -4019,6 +4095,22 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
             </button>
           </div>
         </div>
+      )}
+
+      {reportTarget && (
+        <ReportUserModal
+          target={reportTarget}
+          onSubmit={async (payload) => {
+            if (onSubmitUserReport) {
+              const res = await onSubmitUserReport(payload);
+              showToast(`${payload.targetName} reported to Admin.`);
+              return res;
+            }
+            onReportUser?.(payload.targetName);
+            showToast(`${payload.targetName} reported & flagged.`);
+          }}
+          onClose={() => setReportTarget(null)}
+        />
       )}
     </div>
   );

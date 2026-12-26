@@ -508,6 +508,14 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                     : call.callerName;
                 const peerAvatar = isOutgoing ? call.calleeAvatar : call.callerAvatar;
                 const isMissed = call.status === 'missed' || call.status === 'declined';
+                const isAnonIncoming = Boolean(!isOutgoing && call.isAnonymous);
+                const subLabel = isAnonIncoming
+                  ? `${call.callerLabel || peerName} · Number Hidden`
+                  : !isOutgoing && call.hideNumber
+                    ? 'Number Hidden'
+                    : !isOutgoing && call.callerPhone
+                      ? call.callerPhone
+                      : '';
 
                 return (
                   <div
@@ -518,14 +526,24 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                       <Avatar src={peerAvatar} name={peerName} size="md" />
                       <div className="min-w-0">
                         <div
-                          className={`text-[14.5px] font-semibold truncate ${
+                          className={`text-[14.5px] font-semibold truncate flex items-center gap-1.5 ${
                             isMissed
                               ? 'text-red-600 dark:text-red-400'
                               : 'text-[#0B1220] dark:text-[#EEF4FC]'
                           }`}
                         >
-                          {peerName}
+                          <span className="truncate">{peerName}</span>
+                          {isAnonIncoming && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300 text-[9.5px] font-bold uppercase shrink-0">
+                              Anon
+                            </span>
+                          )}
                         </div>
+                        {subLabel && (
+                          <div className="text-[11px] text-[#4D627B] dark:text-[#8FA3BF] truncate">
+                            {subLabel}
+                          </div>
+                        )}
                         <div className="flex items-center gap-1.5 text-xs text-[#657A94] dark:text-[#7C92AD] tabular-nums mt-0.5">
                           {isOutgoing ? (
                             <ArrowUpRight className="w-3.5 h-3.5 text-[#2AABEE]" />
@@ -547,25 +565,34 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onStartCall(
-                          call.callType,
-                          peerUid === MINGLE_ASSISTANT_ID
-                            ? undefined
-                            : { uid: peerUid, name: peerName, avatar: peerAvatar }
-                        )
-                      }
-                      className="w-10 h-10 flex items-center justify-center rounded-full text-[#1668C7] dark:text-[#1682FB] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
-                      aria-label={`Call ${peerName}`}
-                    >
-                      {call.callType === 'video' ? (
-                        <Video className="w-5 h-5" />
-                      ) : (
-                        <Phone className="w-5 h-5" />
-                      )}
-                    </button>
+                    {isAnonIncoming ? (
+                      <span
+                        className="w-10 h-10 flex items-center justify-center rounded-full text-amber-500/70"
+                        title="Anonymous caller — callback disabled to protect privacy"
+                      >
+                        <Ghost className="w-4 h-4" />
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onStartCall(
+                            call.callType,
+                            peerUid === MINGLE_ASSISTANT_ID
+                              ? undefined
+                              : { uid: peerUid, name: peerName, avatar: peerAvatar }
+                          )
+                        }
+                        className="w-10 h-10 flex items-center justify-center rounded-full text-[#1668C7] dark:text-[#1682FB] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                        aria-label={`Call ${peerName}`}
+                      >
+                        {call.callType === 'video' ? (
+                          <Video className="w-5 h-5" />
+                        ) : (
+                          <Phone className="w-5 h-5" />
+                        )}
+                      </button>
+                    )}
                   </div>
                 );
               })

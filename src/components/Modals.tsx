@@ -3,6 +3,8 @@ import {
   Camera,
   Check,
   Copy,
+  Crown,
+  EyeOff,
   Flag,
   Loader2,
   Lock,
@@ -20,6 +22,12 @@ import {
   X,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
+import { ReportUserModal, type ReportTargetInfo } from './ReportUserModal';
+import {
+  type UserReportCategory,
+  type UserReportSeverity,
+  type UserReportTargetType,
+} from '../lib/reportsFirestore';
 import {
   extractIndianTenDigits,
   isValidIndianTenDigits,
@@ -77,6 +85,25 @@ interface ChatInfoModalProps {
   features?: MingleFeatureState;
   onUpdateFeatures?: (updater: (prev: MingleFeatureState) => MingleFeatureState) => void;
   onReportUser?: (targetLabel: string) => void;
+  onSubmitUserReport?: (payload: {
+    targetUid: string;
+    targetName: string;
+    targetType: UserReportTargetType;
+    chatId: string;
+    category: UserReportCategory;
+    reasonLabel: string;
+    severity: UserReportSeverity;
+    details: string;
+    blockAndFlag: boolean;
+  }) => Promise<{ reportId: string } | void>;
+  onRecordProfileView?: (
+    targetUid: string,
+    source: 'Profile' | 'Chat' | 'Status' | 'Channel'
+  ) => void;
+  onOpenPremium?: () => void;
+  incognitoMode?: boolean;
+  canUseIncognito?: boolean;
+  onToggleIncognito?: () => void;
 }
 
 export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
@@ -99,7 +126,16 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
   features,
   onUpdateFeatures,
   onReportUser,
+  onSubmitUserReport,
+  onRecordProfileView,
+  onOpenPremium,
+  incognitoMode = false,
+  canUseIncognito = false,
+  onToggleIncognito,
 }) => {
+  const [reportTarget, setReportTarget] = useState<ReportTargetInfo | null>(null);
+  const [reportNotice, setReportNotice] = useState('');
+  const recordedPeerRef = useRef('');
   const isAssistant = chat.participantIds.includes(MINGLE_ASSISTANT_ID);
   const resolvedTitle = getResolvedChatTitle(chat, currentUid);
   const isGroupOrCommunity = chat.type === 'group' || chat.type === 'community';
@@ -137,6 +173,17 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
       ? chat.participantIds.find((id) => id !== currentUid) || ''
       : '';
   const peerPhone = peerUid ? (peerProfilesByUid[peerUid]?.phone || '').trim() : '';
+
+  const peerProfile = peerUid ? peerProfilesByUid[peerUid] : undefined;
+  const peerIsPremium = Boolean(
+    peerProfile?.isPremium && peerProfile.showGoldenCrown !== false
+  );
+
+  useEffect(() => {
+    if (!peerUid || !onRecordProfileView || recordedPeerRef.current === peerUid) return;
+    recordedPeerRef.current = peerUid;
+    onRecordProfileView(peerUid, 'Chat');
+  }, [peerUid, onRecordProfileView]);
 
   const clearMemberPressTimer = () => {
     if (memberPressTimerRef.current !== null) {
@@ -457,8 +504,14 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
             />
           )}
           <div>
-            <h3 className="text-xl font-bold text-[#0B1220] dark:text-[#EEF4FC]">
-              {resolvedTitle}
+            <h3 className="text-xl font-bold text-[#0B1220] dark:text-[#EEF4FC] flex items-center justify-center gap-1.5">
+              <span>{resolvedTitle}</span>
+              {peerIsPremium && (
+                <Crown
+                  className="w-4.5 h-4.5 text-amber-500 fill-amber-400 shrink-0"
+                  aria-label="Premium Member"
+                />
+              )}
             </h3>
             <p className="text-sm text-[#657A94] dark:text-[#7C92AD]">
               {isAssistant
@@ -1040,12 +1093,90 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
             );
           })()}
 
-          {!isAssistant && onReportUser && (
+          {onToggleIncognito && (
             <button
               type="button"
               onClick={() => {
-                onReportUser(resolvedTitle);
-                onClose();
+                if (!canUseIncognito) {
+                  onOpenPremium?.();
+                  return;
+                }
+                onToggleIncognito();
+              }}
+              className={`w-full px-4 py-3 rounded-2xl border text-sm font-medium flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                incognitoMode && canUseIncognito
+                  ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-700 dark:text-indigo-200'
+                  : 'bg-[#EFF3F8] dark:bg-[#233245] border-transparent text-[#0B1220] dark:text-[#EEF4FC]'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0 text-left">
+                <EyeOff className={`w-4 h-4 shrink-0 ${incognitoMode && canUseIncognito ? 'text-indigo-500' : 'text-[#657A94]'}`} />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span>Incognito Mode</span>
+                    {!canUseIncognito && (
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-400/25 text-amber-700 dark:text-amber-300 text-[9.5px] font-bold uppercase">
+                        <Crown className="w-2.5 h-2.5" />
+                        PRO
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] font-normal text-[#657A94] dark:text-[#8DA2C0] leading-snug">
+                    {incognitoMode && canUseIncognito
+                      ? 'Stealth active — hides online, typing, read ticks, status & profile views'
+                      : 'Hide online, typing, read receipts, status views & profile visits'}
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                  !canUseIncognito
+                    ? 'bg-amber-500/25 justify-center'
+                    : incognitoMode
+                      ? 'bg-indigo-600'
+                      : 'bg-[#7C92AD]/40'
+                }`}
+              >
+                {!canUseIncognito ? (
+                  <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300" />
+                ) : (
+                  <span
+                    className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                      incognitoMode ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                )}
+              </span>
+            </button>
+          )}
+
+          {reportNotice && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+              {reportNotice}
+            </div>
+          )}
+
+          {!isAssistant && (onSubmitUserReport || onReportUser) && (
+            <button
+              type="button"
+              onClick={() => {
+                setReportNotice('');
+                const peerUid =
+                  chat.type === 'direct'
+                    ? chat.participantIds.find((id) => id !== currentUid) || ''
+                    : chat.ownerId || '';
+                setReportTarget({
+                  uid: peerUid,
+                  name: resolvedTitle,
+                  avatar: chat.avatar,
+                  type:
+                    chat.type === 'community'
+                      ? 'community'
+                      : chat.type === 'group'
+                      ? 'group'
+                      : 'user',
+                  chatId: chat.chatId,
+                });
               }}
               className="w-full px-4 py-3 rounded-2xl bg-amber-500/10 text-amber-700 dark:text-amber-300 text-sm font-medium flex items-center gap-3 cursor-pointer"
             >
@@ -1125,6 +1256,24 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
           )}
         </div>
       </div>
+
+      {reportTarget && (
+        <ReportUserModal
+          target={reportTarget}
+          onSubmit={async (payload) => {
+            if (onSubmitUserReport) {
+              const res = await onSubmitUserReport(payload);
+              setReportNotice(
+                `Report sent to admin review queue for ${payload.targetName}.`
+              );
+              return res;
+            }
+            onReportUser?.(payload.targetName);
+            setReportNotice(`Report submitted for ${payload.targetName}.`);
+          }}
+          onClose={() => setReportTarget(null)}
+        />
+      )}
     </div>
   );
 };

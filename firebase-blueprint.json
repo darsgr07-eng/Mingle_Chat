@@ -48,6 +48,8 @@
         "activityChatId": { "type": "string", "minLength": 0, "maxLength": 128 },
         "activityType": { "type": "string", "enum": ["typing", "recording", ""] },
         "activityAtMs": { "type": "number" },
+        "isPremium": { "type": "boolean" },
+        "showGoldenCrown": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -124,7 +126,7 @@
         "participantIds": { "type": "array" },
         "type": { "type": "string", "enum": ["text", "image", "audio", "document", "location", "system"] },
         "text": { "type": "string", "minLength": 0, "maxLength": 4000 },
-        "mediaUrl": { "type": "string", "minLength": 0, "maxLength": 200000 },
+        "mediaUrl": { "type": "string", "minLength": 0, "maxLength": 800000 },
         "audioDurationSec": { "type": "number" },
         "replyToId": { "type": "string", "minLength": 0, "maxLength": 128 },
         "replyToSender": { "type": "string", "minLength": 0, "maxLength": 80 },
@@ -167,6 +169,10 @@
         "isGroup": { "type": "boolean" },
         "groupChatId": { "type": "string", "minLength": 0, "maxLength": 128 },
         "groupTitle": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "callerPhone": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "isAnonymous": { "type": "boolean" },
+        "hideNumber": { "type": "boolean" },
+        "callerLabel": { "type": "string", "minLength": 0, "maxLength": 60 },
         "createdAtMs": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -416,6 +422,61 @@
         "uid", "status", "verified", "reason", "restrictedUntilMs",
         "updatedByEmail", "createdAt", "updatedAt"
       ]
+    },
+    "UserReport": {
+      "title": "UserReport",
+      "description": "Real-time user/group safety report submitted by a verified user with reason category and explanation, routed directly to the owner admin.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "reporterEmail": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "targetUid": { "type": "string", "minLength": 0, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "targetName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "targetType": { "type": "string", "enum": ["user", "group", "community"] },
+        "chatId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "category": {
+          "type": "string",
+          "enum": ["spam", "scam_fraud", "harassment", "hate_speech", "impersonation", "inappropriate_content", "privacy_violation", "other"]
+        },
+        "severity": { "type": "string", "enum": ["low", "medium", "high"] },
+        "reasonLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "details": { "type": "string", "minLength": 0, "maxLength": 1500 },
+        "blockAndFlag": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["open", "investigating", "resolved", "dismissed"] },
+        "adminNote": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reportId", "reporterUid", "reporterName", "reporterEmail",
+        "targetUid", "targetName", "targetType", "chatId",
+        "category", "severity", "reasonLabel", "details",
+        "blockAndFlag", "status", "adminNote", "createdAtMs",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "ProfileView": {
+      "title": "ProfileView",
+      "description": "Private profile visit receipt stored under the target user and readable strictly by that profile owner.",
+      "type": "object",
+      "properties": {
+        "viewerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "viewerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "viewerAvatar": { "type": "string", "minLength": 0, "maxLength": 50000 },
+        "source": { "type": "string", "enum": ["Profile", "Chat", "Status", "Channel"] },
+        "viewCount": { "type": "number", "minimum": 1, "maximum": 100000 },
+        "viewedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "viewerId", "targetUid", "viewerName", "viewerAvatar",
+        "source", "viewCount", "viewedAtMs", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -486,6 +547,14 @@
     "/userModeration/{userId}": {
       "schema": { "$ref": "#/entities/UserModeration" },
       "description": "Server-enforced account moderation records (ban, suspend, restrict, verify) managed strictly by the owner admin and readable by the target user."
+    },
+    "/userReports/{reportId}": {
+      "schema": { "$ref": "#/entities/UserReport" },
+      "description": "Safety reports submitted by users against other users, groups, or communities, readable by the reporter and the owner admin."
+    },
+    "/users/{userId}/profileViews/{viewerId}": {
+      "schema": { "$ref": "#/entities/ProfileView" },
+      "description": "Real-time profile viewer entries readable and clearable strictly by the profile owner."
     }
   }
 }

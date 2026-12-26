@@ -2221,10 +2221,39 @@ async function startServer() {
         body: `${callerName} is calling you on MingleWaveChat`,
         callId,
         callType,
+        sentAtMs: Date.now(),
         tag: `call_${callId || verified.uid}`,
         url: callId ? `./?incoming_call=${encodeURIComponent(callId)}` : './',
       },
-      { urgency: 'high', ttl: 45 }
+      { urgency: 'high', ttl: 30 }
+    );
+    return res.json({ ok: true, sent: result.sent });
+  });
+
+  app.post('/api/push/cancel-call', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    const body = req.body as {
+      calleeId?: string;
+      callId?: string;
+    };
+    const calleeId = String(body.calleeId || '').slice(0, 128);
+    const callId = String(body.callId || '').slice(0, 128);
+    if (!calleeId || !callId || calleeId === verified.uid) {
+      return res.json({ ok: true, sent: 0 });
+    }
+    const result = await sendPushToUserIds(
+      [calleeId],
+      {
+        type: 'cancel_call',
+        title: '',
+        body: '',
+        callId,
+        tag: `call_${callId}`,
+      },
+      { urgency: 'high', ttl: 30 }
     );
     return res.json({ ok: true, sent: result.sent });
   });

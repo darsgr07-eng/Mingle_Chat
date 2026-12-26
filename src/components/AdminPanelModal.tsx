@@ -61,6 +61,10 @@ import {
   setUserModerationInFirestore,
   type UserModerationDoc,
 } from '../lib/moderationFirestore';
+import type {
+  UserReportDoc,
+  UserReportStatus,
+} from '../lib/reportsFirestore';
 import { Avatar } from './Avatar';
 
 export type AdminTabId =
@@ -432,10 +436,17 @@ interface AdminPanelModalProps {
   communities: Community[];
   calls: CallLog[];
   bugReports: BugReport[];
+  userReports?: UserReportDoc[];
   peerProfilesByUid: Record<string, UserLookupProfile>;
   onlineUidSet: Set<string>;
   premiumStatus: PremiumStatusSnapshot | null;
+  initialTab?: AdminTabId;
+  initialSafetyView?: 'tickets' | 'groups' | 'channels' | 'reports' | 'abuse';
   onUpdateBugStatus?: (reportId: string, nextStatus: 'open' | 'resolved') => Promise<void>;
+  onUpdateUserReport?: (
+    reportId: string,
+    patch: { status: UserReportStatus; adminNote?: string }
+  ) => Promise<void>;
   onOpenPremium: () => void;
   onClose: () => void;
 }
@@ -461,14 +472,18 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   communities,
   calls,
   bugReports,
+  userReports = [],
   peerProfilesByUid,
   onlineUidSet,
   premiumStatus,
+  initialTab = 'overview',
+  initialSafetyView = 'tickets',
   onUpdateBugStatus,
+  onUpdateUserReport,
   onOpenPremium,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<AdminTabId>('overview');
+  const [activeTab, setActiveTab] = useState<AdminTabId>(initialTab);
   const [state, setState] = useState<AdminConsoleState>(() =>
     loadAdminConsoleState(account.uid, account.email, account.displayName)
   );
@@ -500,13 +515,22 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [newAppealReason, setNewAppealReason] = useState('');
 
   // Safety tab inputs
-  const [safetyView, setSafetyView] = useState<'tickets' | 'groups' | 'channels' | 'reports' | 'abuse'>('tickets');
+  const [safetyView, setSafetyView] = useState<'tickets' | 'groups' | 'channels' | 'reports' | 'abuse'>(initialSafetyView);
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+  useEffect(() => {
+    setSafetyView(initialSafetyView);
+  }, [initialSafetyView]);
   const [newKeyword, setNewKeyword] = useState('');
   const [newReportKind, setNewReportKind] = useState<'spam' | 'fraud' | 'content'>('spam');
   const [newReportTarget, setNewReportTarget] = useState('');
   const [newReportSeverity, setNewReportSeverity] = useState<'low' | 'medium' | 'high'>('medium');
   const [newReportSummary, setNewReportSummary] = useState('');
   const [ticketFilter, setTicketFilter] = useState<'all' | 'open' | 'resolved'>('all');
+  const [userReportFilter, setUserReportFilter] = useState<'all' | UserReportStatus>('all');
+  const [reportAdminNotes, setReportAdminNotes] = useState<Record<string, string>>({});
+  const [reportBusyId, setReportBusyId] = useState<string>('');
 
   // Ads tab inputs
   const [newAdTitle, setNewAdTitle] = useState('');
@@ -645,6 +669,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const openTicketsCount = useMemo(
     () => bugReports.filter((b) => b.status === 'open').length,
     [bugReports]
+  );
+  const openUserReportsCount = useMemo(
+    () => userReports.filter((r) => r.status === 'open' || r.status === 'investigating').length,
+    [userReports]
   );
   const subscribers = premiumStatus?.adminSubscribers || [];
   const pendingUpi = premiumStatus?.adminPendingUpi || [];
@@ -872,7 +900,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     { id: 'overview', label: 'Overview', icon: Activity },
     { id: 'admins', label: 'Admins & Roles', icon: UserCog, badge: state.admins.length },
     { id: 'users', label: 'Users', icon: Users, badge: directoryUsers.length },
-    { id: 'safety', label: 'Content & Safety', icon: ShieldAlert, badge: openTicketsCount + state.reports.filter((r) => r.status === 'open').length + abuseHits.length },
+    { id: 'safety', label: 'Content & Safety', icon: ShieldAlert, badge: openTicketsCount + openUserReportsCount + state.reports.filter((r) => r.status === 'open').length + abuseHits.length },
     { id: 'monetization', label: 'Monetization', icon: CreditCard, badge: pendingUpi.length },
     { id: 'system', label: 'System & Ops', icon: Server },
   ];
@@ -1974,7 +2002,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       ['tickets', `Support Tickets (${bugReports.length})`, Bug],
                       ['groups', `Groups (${groupChats.length})`, Users],
                       ['channels', `Channels (${channels.length})`, Radio],
-                      ['reports', `Spam / Fraud / Mod (${state.reports.length})`, Flag],
+                      ['reports', `User & Spam Reports (${userReports.length + state.reports.length})`, Flag],
                       ['abuse', `Abuse Detection (${abuseHits.length})`, MessageSquareWarning],
                     ] as const
                   ).map(([id, label, Icon]) => (
@@ -2239,9 +2267,258 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 {/* Spam, Fraud & Content Moderation Dashboards */}
                 {safetyView === 'reports' && (
                   <div className="space-y-4">
+                    {/* LIVE Firestore User Reports */}
+                    <div className={cardCls}>
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div>
+                          <h4 className="text-sm font-bold text-[#0B1220] dark:text-white flex items-center gap-2">
+                            <Flag className="w-4 h-4 text-rose-500" />
+                            <span>Live User Reports ({userReports.length})</span>
+                          </h4>
+                          <p className="text-[11px] text-[#657A94] dark:text-[#8DA2C0]">
+                            Real-time reports submitted by users directly from chats & profiles.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(['all', 'open', 'investigating', 'resolved', 'dismissed'] as const).map((f) => (
+                            <button
+                              key={f}
+                              type="button"
+                              onClick={() => setUserReportFilter(f)}
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold capitalize cursor-pointer ${
+                                userReportFilter === f
+                                  ? 'bg-[#1682FB] text-white'
+                                  : 'bg-[#EFF3F8] dark:bg-[#0B1220] text-[#657A94] dark:text-[#8DA2C0]'
+                              }`}
+                            >
+                              {f}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {userReports.filter((r) => userReportFilter === 'all' || r.status === userReportFilter).length === 0 ? (
+                        <div className="p-5 rounded-2xl bg-[#EFF3F8] dark:bg-[#0B1220] text-center text-xs text-[#657A94] dark:text-[#8DA2C0]">
+                          No live user reports in this filter. Whenever someone reports a user or group, it will appear here immediately.
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          {userReports
+                            .filter((r) => userReportFilter === 'all' || r.status === userReportFilter)
+                            .map((r) => {
+                              const noteVal =
+                                reportAdminNotes[r.reportId] !== undefined
+                                  ? reportAdminNotes[r.reportId]
+                                  : r.adminNote || '';
+                              const busy = reportBusyId === r.reportId;
+                              const modBusy = Boolean(r.targetUid && modBusyUid === r.targetUid);
+                              return (
+                                <div
+                                  key={r.reportId}
+                                  className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#0B1220] border border-black/5 dark:border-white/[0.06] space-y-2.5 text-xs"
+                                >
+                                  <div className="flex flex-wrap items-start justify-between gap-2">
+                                    <div className="min-w-0 space-y-1">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span
+                                          className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                                            r.severity === 'high'
+                                              ? 'bg-rose-500/15 text-rose-500'
+                                              : r.severity === 'medium'
+                                              ? 'bg-amber-500/15 text-amber-500'
+                                              : 'bg-sky-500/15 text-sky-500'
+                                          }`}
+                                        >
+                                          {r.severity}
+                                        </span>
+                                        <span className="font-bold text-[#0B1220] dark:text-white text-sm">
+                                          {r.reasonLabel}
+                                        </span>
+                                        <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-[#1682FB]/15 text-[#1682FB] font-semibold">
+                                          {r.targetType}
+                                        </span>
+                                        {r.blockAndFlag && (
+                                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-500 font-semibold">
+                                            Caller Blocked
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="text-[11px] text-[#4D627B] dark:text-[#9DB2CB]">
+                                        Reported: <strong className="text-[#0B1220] dark:text-white">{r.targetName}</strong>
+                                        {r.targetUid ? ` (UID: ${r.targetUid})` : ''} · By{' '}
+                                        <strong className="text-[#0B1220] dark:text-white">{r.reporterName}</strong>
+                                        {r.reporterEmail ? ` (${r.reporterEmail})` : ''} · {formatTime(r.createdAtMs)}
+                                      </div>
+                                    </div>
+                                    <span
+                                      className={`text-[10.5px] font-bold uppercase px-2.5 py-1 rounded-full shrink-0 ${
+                                        r.status === 'resolved'
+                                          ? 'bg-emerald-500/15 text-emerald-500'
+                                          : r.status === 'dismissed'
+                                          ? 'bg-slate-500/20 text-slate-400'
+                                          : r.status === 'investigating'
+                                          ? 'bg-amber-500/15 text-amber-500'
+                                          : 'bg-rose-500/15 text-rose-500'
+                                      }`}
+                                    >
+                                      {r.status}
+                                    </span>
+                                  </div>
+
+                                  {r.details ? (
+                                    <div className="p-3 rounded-xl bg-white dark:bg-[#111B2E] text-[#0B1220] dark:text-[#EEF4FC] whitespace-pre-wrap leading-relaxed">
+                                      {r.details}
+                                    </div>
+                                  ) : (
+                                    <div className="italic text-[#657A94] dark:text-[#8DA2C0]">
+                                      No extra description provided by reporter.
+                                    </div>
+                                  )}
+
+                                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                                    <input
+                                      type="text"
+                                      maxLength={500}
+                                      placeholder="Optional admin note..."
+                                      value={noteVal}
+                                      onChange={(e) =>
+                                        setReportAdminNotes((prev) => ({
+                                          ...prev,
+                                          [r.reportId]: e.target.value,
+                                        }))
+                                      }
+                                      className="flex-1 min-w-[180px] px-3 py-1.5 rounded-xl bg-white dark:bg-[#111B2E] border border-black/10 dark:border-white/10 text-xs text-[#0B1220] dark:text-white outline-none focus:border-[#1682FB]"
+                                    />
+                                    {(['open', 'investigating', 'resolved', 'dismissed'] as const).map((st) => (
+                                      <button
+                                        key={st}
+                                        type="button"
+                                        disabled={busy || !onUpdateUserReport}
+                                        onClick={async () => {
+                                          if (!onUpdateUserReport) return;
+                                          setReportBusyId(r.reportId);
+                                          try {
+                                            await onUpdateUserReport(r.reportId, {
+                                              status: st,
+                                              adminNote: noteVal,
+                                            });
+                                            showToast(`Report marked as ${st}.`);
+                                          } catch (err) {
+                                            showToast(
+                                              err instanceof Error ? err.message : 'Failed to update report.',
+                                              'error'
+                                            );
+                                          } finally {
+                                            setReportBusyId('');
+                                          }
+                                        }}
+                                        className={`px-2.5 py-1.5 rounded-lg capitalize font-semibold cursor-pointer disabled:opacity-50 ${
+                                          r.status === st
+                                            ? 'bg-[#1682FB] text-white'
+                                            : 'bg-white dark:bg-[#111B2E] text-[#4D627B] dark:text-[#C5D3E8] hover:border-[#1682FB]'
+                                        }`}
+                                      >
+                                        {st}
+                                      </button>
+                                    ))}
+                                  </div>
+
+                                  {r.targetUid && (
+                                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-black/5 dark:border-white/[0.06]">
+                                      <span className="text-[10.5px] font-semibold text-[#657A94] dark:text-[#8DA2C0] mr-1">
+                                        Quick Action on {r.targetName}:
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={modBusy}
+                                        onClick={() =>
+                                          void handleUserAction(
+                                            {
+                                              uid: r.targetUid,
+                                              name: r.targetName,
+                                              email: '',
+                                              phone: '',
+                                              avatar: '',
+                                              isOnline: false,
+                                              isPremium: false,
+                                              planName: 'Free',
+                                            },
+                                            {
+                                              status: 'restricted',
+                                              reason: `Reported: ${r.reasonLabel}${r.details ? ` — ${r.details.slice(0, 120)}` : ''}`,
+                                              restrictedUntilMs: Date.now() + 24 * 60 * 60 * 1000,
+                                            },
+                                            'Restricted (24h)'
+                                          )
+                                        }
+                                        className="px-2.5 py-1 rounded-lg bg-orange-500/15 text-orange-600 dark:text-orange-400 font-semibold hover:bg-orange-500/25 cursor-pointer disabled:opacity-50"
+                                      >
+                                        Restrict 24h
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={modBusy}
+                                        onClick={() =>
+                                          void handleUserAction(
+                                            {
+                                              uid: r.targetUid,
+                                              name: r.targetName,
+                                              email: '',
+                                              phone: '',
+                                              avatar: '',
+                                              isOnline: false,
+                                              isPremium: false,
+                                              planName: 'Free',
+                                            },
+                                            {
+                                              status: 'suspended',
+                                              reason: `Reported: ${r.reasonLabel}${r.details ? ` — ${r.details.slice(0, 120)}` : ''}`,
+                                            },
+                                            'Suspended'
+                                          )
+                                        }
+                                        className="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 font-semibold hover:bg-amber-500/25 cursor-pointer disabled:opacity-50"
+                                      >
+                                        Suspend
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={modBusy}
+                                        onClick={() =>
+                                          void handleUserAction(
+                                            {
+                                              uid: r.targetUid,
+                                              name: r.targetName,
+                                              email: '',
+                                              phone: '',
+                                              avatar: '',
+                                              isOnline: false,
+                                              isPremium: false,
+                                              planName: 'Free',
+                                            },
+                                            {
+                                              status: 'banned',
+                                              reason: `Reported: ${r.reasonLabel}${r.details ? ` — ${r.details.slice(0, 120)}` : ''}`,
+                                            },
+                                            'Permanently Banned'
+                                          )
+                                        }
+                                        className="px-2.5 py-1 rounded-lg bg-rose-500 text-white font-semibold hover:bg-rose-600 cursor-pointer disabled:opacity-50"
+                                      >
+                                        Ban User
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                        </div>
+                      )}
+                    </div>
+
                     <div className={cardCls}>
                       <h4 className="text-sm font-bold text-[#0B1220] dark:text-white mb-3">
-                        Log Spam / Fraud / Moderation Case
+                        Log Internal Moderation Case
                       </h4>
                       <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
                         <select
@@ -2311,7 +2588,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
                     <div className={cardCls}>
                       <h4 className="text-sm font-bold text-[#0B1220] dark:text-white mb-3">
-                        Active Moderation Queue ({state.reports.length})
+                        Internal Cases Queue ({state.reports.length})
                       </h4>
                       {state.reports.length === 0 ? (
                         <p className="text-xs text-[#657A94] dark:text-[#8DA2C0]">

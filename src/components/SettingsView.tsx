@@ -88,6 +88,7 @@ import {
   FONT_STYLE_OPTIONS,
   type AppearanceSettings,
 } from '../lib/suiteStore';
+import type { ProfileViewDoc } from '../lib/profileViewsFirestore';
 import type {
   BugReport,
   ChatMessage,
@@ -156,6 +157,9 @@ interface SettingsViewProps {
   onLockNow?: () => void;
   fontFamily?: AppearanceSettings['fontFamily'];
   onChangeFontFamily?: (next: AppearanceSettings['fontFamily']) => void;
+  profileViews?: ProfileViewDoc[];
+  onClearProfileViews?: () => Promise<void>;
+  onToggleIncognito?: () => void;
 }
 
 const BUG_CATEGORIES = [
@@ -205,6 +209,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onLockNow,
   fontFamily = 'default',
   onChangeFontFamily,
+  profileViews = [],
+  onClearProfileViews,
+  onToggleIncognito,
 }) => {
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [testingRing, setTestingRing] = useState(false);
@@ -1711,6 +1718,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   {(
                     [
                       {
+                        key: 'incognitoMode',
+                        title: 'Incognito Mode',
+                        sub: 'Hide online, typing, read ticks, status views & profile visits',
+                      },
+                      {
                         key: 'hidePhoneNumber',
                         title: 'Hide Phone Number',
                         sub: 'Mask your mobile number across profile & chats',
@@ -1763,12 +1775,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     ] as const
                   ).map((row) => {
                     const isPremiumOnly =
-                      row.key === 'hidePhoneNumber' || row.key === 'showGoldenCrown';
+                      row.key === 'incognitoMode' ||
+                      row.key === 'hidePhoneNumber' ||
+                      row.key === 'showGoldenCrown';
                     const isUnlocked =
                       !isPremiumOnly ||
-                      (row.key === 'hidePhoneNumber'
-                        ? hasPremiumFeature(features, 'hidePhoneNumber')
-                        : hasPremiumFeature(features, 'premiumBadge'));
+                      (row.key === 'incognitoMode'
+                        ? hasPremiumFeature(features, 'incognitoMode')
+                        : row.key === 'hidePhoneNumber'
+                          ? hasPremiumFeature(features, 'hidePhoneNumber')
+                          : hasPremiumFeature(features, 'premiumBadge'));
                     const active = isUnlocked && Boolean(features[row.key]);
                     return (
                       <div
@@ -1797,9 +1813,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           </div>
                           <div className="text-xs text-[#657A94] dark:text-[#7C92AD]">
                             {isPremiumOnly && !isUnlocked
-                              ? row.key === 'hidePhoneNumber'
-                                ? 'Privacy Pro & above · Upgrade to mask your phone number'
-                                : 'Premium Starter & above · Unlock Golden Crown badge'
+                              ? row.key === 'incognitoMode'
+                                ? 'Privacy Pro & above · Browse invisibly across chats & status'
+                                : row.key === 'hidePhoneNumber'
+                                  ? 'Privacy Pro & above · Upgrade to mask your phone number'
+                                  : 'Premium Starter & above · Unlock Golden Crown badge'
                               : row.sub}
                           </div>
                         </div>
@@ -1808,6 +1826,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           onClick={() => {
                             if (isPremiumOnly && !isUnlocked) {
                               onOpenPremium?.();
+                              return;
+                            }
+                            if (row.key === 'incognitoMode' && onToggleIncognito) {
+                              onToggleIncognito();
                               return;
                             }
                             onUpdateFeatures((prev) => ({
@@ -1822,7 +1844,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                 ? 'bg-[#1682FB]'
                                 : 'bg-[#CBD5E1] dark:bg-[#2B3750]'
                           }`}
-                          aria-label={isPremiumOnly && !isUnlocked ? 'Upgrade to unlock Hide Phone Number' : `Toggle ${row.title}`}
+                          aria-label={
+                            isPremiumOnly && !isUnlocked
+                              ? `Upgrade to unlock ${row.title}`
+                              : `Toggle ${row.title}`
+                          }
                         >
                           {isPremiumOnly && !isUnlocked ? (
                             <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300" />
@@ -1837,6 +1863,112 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       </div>
                     );
                   })}
+
+                  {/* Who Viewed My Profile (Real Firestore tracking) */}
+                  {(() => {
+                    const canSeeViewers = hasPremiumFeature(features, 'whoViewedProfile');
+                    return (
+                      <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] border border-black/5 dark:border-white/10 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC] flex items-center gap-1.5 flex-wrap">
+                              <Eye className="w-4 h-4 text-[#1682FB]" />
+                              <span>Who Viewed My Profile</span>
+                              <span
+                                className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold uppercase ${
+                                  canSeeViewers
+                                    ? 'bg-[#1682FB]/15 text-[#1668C7] dark:text-[#2AABEE]'
+                                    : 'bg-amber-400/25 text-amber-700 dark:text-amber-300'
+                                }`}
+                              >
+                                <Crown className="w-2.5 h-2.5" />
+                                <span>{canSeeViewers ? 'PRO' : 'Premium'}</span>
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[#657A94] dark:text-[#7C92AD] mt-0.5">
+                              {profileViews.length === 0
+                                ? 'No profile visits recorded yet.'
+                                : `${profileViews.length} visitor${profileViews.length === 1 ? '' : 's'} tracked in real time`}
+                            </p>
+                          </div>
+                          {canSeeViewers && profileViews.length > 0 && onClearProfileViews && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onClearProfileViews().catch(() => undefined);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-red-500/10 text-red-600 dark:text-red-400 text-[11px] font-semibold cursor-pointer shrink-0"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+
+                        {!canSeeViewers ? (
+                          <div className="p-3 rounded-xl bg-white/70 dark:bg-[#0B1220]/60 border border-amber-500/25 space-y-2.5">
+                            {profileViews.length > 0 && (
+                              <div className="space-y-1.5 select-none pointer-events-none blur-[5px] opacity-70">
+                                {profileViews.slice(0, 3).map((v) => (
+                                  <div
+                                    key={v.viewerId}
+                                    className="flex items-center justify-between gap-2 text-xs"
+                                  >
+                                    <span className="font-medium truncate">{v.viewerName}</span>
+                                    <span className="text-[10px] text-[#657A94]">{v.source}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            <div className="flex items-center justify-between gap-2 pt-0.5">
+                              <span className="text-xs text-[#4D627B] dark:text-[#9DB2CB]">
+                                Unlock to see names, source & visit time.
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => onOpenPremium?.()}
+                                className="px-3 py-1.5 rounded-xl bg-amber-500 text-white text-xs font-bold cursor-pointer shrink-0"
+                              >
+                                Unlock
+                              </button>
+                            </div>
+                          </div>
+                        ) : profileViews.length === 0 ? (
+                          <div className="p-3 rounded-xl bg-white/60 dark:bg-[#0B1220]/50 text-[11px] text-[#657A94] dark:text-[#8DA2C0] text-center">
+                            When contacts open your profile or contact info (and don&apos;t use Incognito Mode), they appear here.
+                          </div>
+                        ) : (
+                          <div className="space-y-2 max-h-60 overflow-y-auto pr-0.5">
+                            {profileViews.map((v) => (
+                              <div
+                                key={v.viewerId}
+                                className="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-white dark:bg-[#233245]"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <Avatar src={v.viewerAvatar} name={v.viewerName} size="sm" />
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-[#0B1220] dark:text-[#EEF4FC] flex items-center gap-1.5">
+                                      <span className="truncate">{v.viewerName}</span>
+                                      {v.viewCount > 1 && (
+                                        <span className="px-1.5 py-0.5 rounded bg-[#1682FB]/15 text-[#1668C7] dark:text-[#2AABEE] text-[9.5px] font-bold shrink-0">
+                                          x{v.viewCount}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[10.5px] text-[#657A94] dark:text-[#8DA2C0]">
+                                      via {v.source}
+                                    </div>
+                                  </div>
+                                </div>
+                                <span className="text-[10.5px] text-[#657A94] dark:text-[#8DA2C0] tabular-nums shrink-0">
+                                  {formatShortTime(v.viewedAtMs)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Two-Step Verification PIN */}
                   <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">

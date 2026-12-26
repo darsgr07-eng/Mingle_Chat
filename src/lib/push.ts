@@ -416,9 +416,9 @@ export async function showIncomingCallNotification(
         icon: './pwa-192x192.png',
         badge: './pwa-192x192.png',
         tag: `call_${callId}`,
-        requireInteraction: true,
+        requireInteraction: false,
         silent: false,
-        vibrate: [500, 220, 500, 220, 500, 220, 500],
+        vibrate: [500, 220, 500, 220, 500],
         actions: [
           { action: 'accept', title: 'Answer' },
           { action: 'decline', title: 'Decline' },
@@ -437,10 +437,41 @@ export async function showIncomingCallNotification(
     new Notification(title, {
       body,
       tag: `call_${callId}`,
-      requireInteraction: true,
+      requireInteraction: false,
     });
   } catch {
     // Ignore browser notification restrictions
+  }
+}
+
+export async function closeIncomingCallNotification(callId: string): Promise<void> {
+  if (!callId || typeof window === 'undefined' || !('Notification' in window)) return;
+  try {
+    const reg = await registerPushServiceWorker();
+    if (reg && 'getNotifications' in reg) {
+      const list = await reg.getNotifications({ tag: `call_${callId}` });
+      list.forEach((n) => n.close());
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+export async function notifyServerOfCancelCall(
+  idToken: string,
+  payload: { calleeId: string; callId: string }
+): Promise<void> {
+  try {
+    await apiFetch('/api/push/cancel-call', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Non-blocking cancel push
   }
 }
 

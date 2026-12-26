@@ -114,6 +114,10 @@ export interface CallLog {
   isGroup?: boolean;
   groupChatId?: string;
   groupTitle?: string;
+  callerPhone?: string;
+  isAnonymous?: boolean;
+  hideNumber?: boolean;
+  callerLabel?: string;
   createdAtMs: number;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -247,6 +251,8 @@ export interface UserLookupProfile {
   activityChatId?: string;
   activityType?: PeerActivityType;
   activityAtMs?: number;
+  isPremium?: boolean;
+  showGoldenCrown?: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

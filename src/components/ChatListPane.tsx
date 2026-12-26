@@ -8,6 +8,7 @@ import {
   Check,
   CheckCheck,
   Crown,
+  EyeOff,
   Laptop,
   Lock,
   LogOut,
@@ -33,7 +34,7 @@ import {
   MINGLE_ASSISTANT_ID,
 } from '../lib/seedData';
 import { stripFormattingMarkers } from '../lib/textFormat';
-import type { ChatThread } from '../types/whatsapp';
+import type { ChatThread, UserLookupProfile } from '../types/whatsapp';
 
 type ChatFilter = 'all' | 'unread' | 'favorites' | 'groups';
 
@@ -61,6 +62,10 @@ interface ChatListPaneProps {
   onOpenAdminPanel?: () => void;
   isPremium?: boolean;
   showGoldenCrown?: boolean;
+  peerProfilesByUid?: Record<string, UserLookupProfile>;
+  incognitoMode?: boolean;
+  canUseIncognito?: boolean;
+  onToggleIncognito?: () => void;
   onQuickCameraStatus: () => void;
   onTogglePin: (chat: ChatThread) => void;
   onToggleArchive: (chat: ChatThread) => void;
@@ -97,6 +102,10 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
   onOpenAdminPanel,
   isPremium = false,
   showGoldenCrown = true,
+  peerProfilesByUid,
+  incognitoMode = false,
+  canUseIncognito = false,
+  onToggleIncognito,
   onQuickCameraStatus,
   onTogglePin,
   onToggleArchive,
@@ -624,6 +633,36 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                       <span>{isPremium ? 'Premium (Active)' : 'MingleWaveChat Premium'}</span>
                     </button>
                   )}
+                  {onToggleIncognito && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onToggleIncognito();
+                      }}
+                      className={`w-full px-4 py-2.5 text-left hover:bg-[#EFF3F8] dark:hover:bg-[#111B2E] flex items-center justify-between gap-2 cursor-pointer ${
+                        incognitoMode && canUseIncognito
+                          ? 'text-indigo-600 dark:text-indigo-300 font-semibold'
+                          : ''
+                      }`}
+                    >
+                      <span className="flex items-center gap-3 min-w-0">
+                        <EyeOff className="w-4 h-4 shrink-0" />
+                        <span className="truncate">Incognito Mode</span>
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-bold uppercase shrink-0 ${
+                          !canUseIncognito
+                            ? 'bg-amber-400/20 text-amber-600 dark:text-amber-300'
+                            : incognitoMode
+                              ? 'bg-indigo-500 text-white'
+                              : 'bg-black/10 dark:bg-white/10 text-[#657A94]'
+                        }`}
+                      >
+                        {!canUseIncognito ? 'PRO' : incognitoMode ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -878,6 +917,32 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
 
       {/* Scrollable Chat List */}
       <div className="flex-1 overflow-y-auto pb-24 md:pb-4 overscroll-contain">
+        {/* Active Incognito Stealth Status Pill */}
+        {!showArchived && !showLocked && !hasSelection && incognitoMode && canUseIncognito && (
+          <div className="px-3 pt-2 pb-0.5">
+            <button
+              type="button"
+              onClick={onToggleIncognito}
+              className="w-full px-3 py-2 rounded-xl bg-indigo-500/12 border border-indigo-500/35 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-indigo-500/18 transition-colors"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <EyeOff className="w-4 h-4 text-indigo-500 shrink-0" />
+                <span className="min-w-0">
+                  <span className="block text-xs font-bold text-indigo-700 dark:text-indigo-200 truncate">
+                    Incognito Mode is ON
+                  </span>
+                  <span className="block text-[10.5px] text-indigo-600/80 dark:text-indigo-300/80 truncate">
+                    Online, read ticks, status & profile views are hidden
+                  </span>
+                </span>
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-indigo-500 text-white text-[10px] font-bold shrink-0">
+                Turn Off
+              </span>
+            </button>
+          </div>
+        )}
+
         {/* Quick Mobile Permissions & APK Banner */}
         {!showArchived && !showLocked && !hasSelection && (
           <div className="px-3 pt-2 pb-1.5">
@@ -1056,9 +1121,17 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                         <span className="text-[15px] font-semibold text-[#0B1220] dark:text-[#EEF4FC] truncate">
                           {displayTitle}
                         </span>
-                        {isPremium && showGoldenCrown && isAssistant && (
+                        {((isAssistant && isPremium && showGoldenCrown) ||
+                          (chat.type === 'direct' &&
+                            !isAssistant &&
+                            otherUid &&
+                            Boolean(
+                              peerProfilesByUid?.[otherUid]?.isPremium &&
+                                peerProfilesByUid?.[otherUid]?.showGoldenCrown !== false
+                            ))) && (
                           <Crown
                             className="w-3.5 h-3.5 text-amber-500 fill-amber-400 shrink-0"
+                            aria-label="Premium Crown"
                           />
                         )}
                         {chat.type === 'group' && (

@@ -45,7 +45,27 @@ self.addEventListener('push', (event) => {
   }
 
   const isCall = payload.type === 'incoming_call';
+  const isCancelCall = payload.type === 'cancel_call';
   const isMessage = payload.type === 'chat_message';
+
+  if (isCancelCall && payload.callId) {
+    const tag = `call_${payload.callId}`;
+    event.waitUntil(
+      self.registration
+        .getNotifications({ tag })
+        .then((list) => list.forEach((n) => n.close()))
+        .catch(() => undefined)
+    );
+    return;
+  }
+
+  // Drop stale incoming call pushes so phones that were offline/switched off never ring hours or days later
+  if (isCall) {
+    const sentAtMs = Number(payload.sentAtMs || 0);
+    if (!sentAtMs || Date.now() - sentAtMs > 45000) {
+      return;
+    }
+  }
 
   const notifOptions = {
     body: payload.body,
@@ -58,12 +78,12 @@ self.addEventListener('push', (event) => {
         : isMessage
           ? `msg_${payload.chatId || Date.now()}`
           : `bug_${payload.reportId || Date.now()}`),
-    renotify: true,
-    requireInteraction: isCall || !isMessage,
+    renotify: !isCall,
+    requireInteraction: !isMessage && !isCall,
     silent: false,
     timestamp: Date.now(),
     vibrate: isCall
-      ? [500, 220, 500, 220, 500, 220, 500, 220, 500]
+      ? [500, 220, 500, 220, 500]
       : [220, 100, 220],
     actions: isCall
       ? [

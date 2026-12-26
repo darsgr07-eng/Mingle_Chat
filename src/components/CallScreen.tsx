@@ -1315,7 +1315,25 @@ export const CallScreen: React.FC<CallScreenProps> = ({
           </div>
         )}
 
-        <h2 className="text-xl sm:text-2xl font-bold tracking-tight">{peerName}</h2>
+        <h2 className="text-xl sm:text-2xl font-bold tracking-tight flex items-center justify-center gap-2">
+          <span>{peerName}</span>
+          {!isOutgoing && call.isAnonymous && (
+            <span className="px-2 py-0.5 rounded-full bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[10px] font-bold uppercase">
+              Anonymous
+            </span>
+          )}
+        </h2>
+        {!isAssistantCall && !isGroupCall && !isOutgoing && (
+          <p className="text-xs font-medium text-white/75 tracking-wide">
+            {call.isAnonymous || call.hideNumber
+              ? call.isAnonymous
+                ? `${call.callerLabel || peerName} · Number Hidden`
+                : 'Number Hidden'
+              : call.callerPhone
+                ? call.callerPhone
+                : ''}
+          </p>
+        )}
         <p className="text-xs sm:text-sm text-white/80 tabular-nums">
           {call.status === 'ringing'
             ? isOutgoing

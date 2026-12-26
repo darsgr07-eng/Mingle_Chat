@@ -129,7 +129,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
       }
 
       if (!getStoredGeminiApiKey()) {
-        setError('Enter your free Google AI Studio Gemini API key in Settings → Help to use AI Toolkit here.');
+        setError('Gemini AI is not configured yet. Ask the app admin to set the Gemini API key in Admin Panel → System & Ops.');
         return;
       }
       const direct = await generateGeminiToolkit({
@@ -204,7 +204,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
         }
       }
       if (!getStoredGeminiApiKey()) {
-        setError('Enter your free Google AI Studio Gemini API key in Settings → Help to run OCR here.');
+        setError('Gemini AI is not configured yet. Ask the app admin to set the Gemini API key in Admin Panel → System & Ops.');
         return;
       }
       const ocrText = await generateGeminiOcr(dataUrl, file.type || 'image/png');
@@ -272,7 +272,7 @@ export const AiToolkitModal: React.FC<AiToolkitModalProps> = ({
         }
       }
       if (!getStoredGeminiApiKey()) {
-        setError('Enter your free Google AI Studio Gemini API key in Settings → Help to generate artwork here.');
+        setError('Gemini AI is not configured yet. Ask the app admin to set the Gemini API key in Admin Panel → System & Ops.');
         return;
       }
       const directImg = await generateGeminiImageSvg(finalPrompt);

@@ -43,10 +43,10 @@ function isTransientNetworkError(err: unknown): boolean {
 
 export function formatApiHttpError(status: number, fallbackMessage?: string): string {
   if (status === 405) {
-    return 'AI backend does not run on static builds like GitHub Pages (HTTP 405). Add your free Google AI Studio Gemini API key in Settings → Help to run full Gemini AI directly here.';
+    return 'AI backend does not run on static builds like GitHub Pages (HTTP 405). Full live Gemini AI can be enabled by the app admin in Admin Panel → System & Ops.';
   }
   if (status === 404 && fallbackMessage && /<!doctype|<html/i.test(fallbackMessage)) {
-    return 'AI backend endpoint was not found on this build (404). Add your free Gemini API key in Settings → Help to run full Gemini AI directly here.';
+    return 'AI backend endpoint was not found on this build (404). Full live Gemini AI can be enabled by the app admin in Admin Panel → System & Ops.';
   }
   const cleanFallback = (fallbackMessage || '').trim();
   if (cleanFallback && !/<!doctype|<html/i.test(cleanFallback)) {

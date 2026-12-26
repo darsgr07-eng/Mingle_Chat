@@ -10,7 +10,7 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { auth, db, sanitizeId } from './firebase';
+import { auth, db, handleFirestoreError, OperationType, sanitizeId } from './firebase';
 
 export const OWNER_ADMIN_EMAIL = 'support.nexxora.msd@gmail.com';
 
@@ -355,6 +355,82 @@ export async function setEntityModerationInFirestore(params: {
     verified,
     featured,
     reason: cleanReason,
+    updatedByEmail: cleanEmail,
+  };
+}
+
+const ADMIN_GEMINI_CONFIG_DOC_ID = 'gemini';
+
+export interface AdminGeminiConfigDoc {
+  configId: string;
+  geminiApiKey: string;
+  updatedByEmail: string;
+}
+
+export async function fetchAdminGeminiConfigFromFirestore(): Promise<AdminGeminiConfigDoc | null> {
+  const path = `adminConfig/${ADMIN_GEMINI_CONFIG_DOC_ID}`;
+  try {
+    const snap = await getDoc(doc(db, 'adminConfig', ADMIN_GEMINI_CONFIG_DOC_ID));
+    if (!snap.exists()) return null;
+    const data = snap.data() as Partial<AdminGeminiConfigDoc>;
+    return {
+      configId: ADMIN_GEMINI_CONFIG_DOC_ID,
+      geminiApiKey: typeof data.geminiApiKey === 'string' ? data.geminiApiKey.trim().slice(0, 256) : '',
+      updatedByEmail: typeof data.updatedByEmail === 'string' ? data.updatedByEmail.trim().slice(0, 200) : '',
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.toLowerCase().includes('missing or insufficient permissions')) {
+      return null;
+    }
+    console.warn(`Admin config fetch warning (${path}):`, err);
+    return null;
+  }
+}
+
+export async function saveAdminGeminiConfigInFirestore(params: {
+  geminiApiKey: string;
+  updatedByEmail: string;
+}): Promise<AdminGeminiConfigDoc> {
+  const claims = await ensureFreshVerifiedToken();
+  if (!claims.emailVerified) {
+    throw new Error(
+      `Your session for ${claims.email} is not email-verified. Please verify your email or sign in with Google.`
+    );
+  }
+  const cleanKey = (params.geminiApiKey || '').trim().replace(/^["']+|["']+$/g, '').trim().slice(0, 256);
+  const cleanEmail = (claims.email || params.updatedByEmail || '').trim().slice(0, 200);
+  const path = `adminConfig/${ADMIN_GEMINI_CONFIG_DOC_ID}`;
+  const ref = doc(db, 'adminConfig', ADMIN_GEMINI_CONFIG_DOC_ID);
+  const existing = await getDoc(ref).catch(() => null);
+
+  if (existing && existing.exists()) {
+    try {
+      await updateDoc(ref, {
+        geminiApiKey: cleanKey,
+        updatedByEmail: cleanEmail,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  } else {
+    try {
+      await setDoc(ref, {
+        configId: ADMIN_GEMINI_CONFIG_DOC_ID,
+        geminiApiKey: cleanKey,
+        updatedByEmail: cleanEmail,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, path);
+    }
+  }
+
+  return {
+    configId: ADMIN_GEMINI_CONFIG_DOC_ID,
+    geminiApiKey: cleanKey,
     updatedByEmail: cleanEmail,
   };
 }

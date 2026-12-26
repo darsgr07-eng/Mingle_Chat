@@ -568,6 +568,19 @@
         "status", "reviewNote", "reviewedByEmail", "createdAtMs", "reviewedAtMs",
         "createdAt", "updatedAt"
       ]
+    },
+    "AdminConfig": {
+      "title": "AdminConfig",
+      "description": "Private admin-only runtime configuration (including Gemini AI API key) readable and writable strictly by verified administrators.",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "geminiApiKey": { "type": "string", "minLength": 0, "maxLength": 256 },
+        "updatedByEmail": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configId", "geminiApiKey", "updatedByEmail", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -662,6 +675,10 @@
     "/upiRequests/{requestId}": {
       "schema": { "$ref": "#/entities/UpiPaymentRequest" },
       "description": "Google Pay / PhonePe UTR verification requests submitted by users and reviewed by admins."
+    },
+    "/adminConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AdminConfig" },
+      "description": "Admin-only system configuration strictly readable and writable by verified administrators."
     }
   }
 }

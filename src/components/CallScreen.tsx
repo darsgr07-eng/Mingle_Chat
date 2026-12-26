@@ -1091,7 +1091,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
       } else if (getStoredGeminiApiKey()) {
         transcript = await generateGeminiTranscribe(savedRecNotice.item.audioDataUrl);
       } else {
-        showNotice('Enter your free Gemini API key in Settings → Help to transcribe calls here.');
+        showNotice('Gemini AI is not configured yet. Ask the app admin to set the Gemini API key in Admin Panel → System & Ops.');
         return;
       }
 
@@ -1163,7 +1163,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
           durationSec: savedRecNotice.item.durationSec,
         });
       } else {
-        showNotice('Enter your free Gemini API key in Settings → Help to summarize calls here.');
+        showNotice('Gemini AI is not configured yet. Ask the app admin to set the Gemini API key in Admin Panel → System & Ops.');
         return;
       }
 
@@ -1236,7 +1236,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
         data = { reply: direct.reply, transcript: direct.transcript };
         ok = true;
       } else {
-        data.error = 'Enter your free Google AI Studio Gemini API key in Settings → Help to use AI Voice Call here.';
+        data.error = 'Gemini AI is not configured yet. Ask the app admin to set the Gemini API key in Admin Panel → System & Ops.';
       }
 
       if (!ok) {

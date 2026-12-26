@@ -96,11 +96,6 @@ import type {
   PrivacyVisibility,
   UserAccount,
 } from '../types/whatsapp';
-import {
-  getStoredGeminiApiKey,
-  setStoredGeminiApiKey,
-  testGeminiApiKey,
-} from '../lib/geminiClient';
 
 export type SettingsSection =
   | 'main'
@@ -234,10 +229,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [testingVoice, setTestingVoice] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [qrTab, setQrTab] = useState<'qr' | 'scan' | null>(null);
-  const [apiKeyInput, setApiKeyInput] = useState(() => getStoredGeminiApiKey());
-  const [showApiKey, setShowApiKey] = useState(false);
-  const [testingApiKey, setTestingApiKey] = useState(false);
-  const [keyStatus, setKeyStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   const handleLogoutClick = async () => {
     if (loggingOut) return;
@@ -3067,114 +3058,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {section === 'help' && (
           <div className="p-4 max-w-lg mx-auto space-y-3">
-            <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
-                  Google AI Studio Gemini API Key
-                </div>
-                {getStoredGeminiApiKey() && (
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
-                    Saved
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-[#657A94] dark:text-[#7C92AD]">
-                To enable full live Gemini AI (chat, images, songs, websites, vision, voice, translation) on GitHub Pages or static builds, paste your free Google Gemini API key below and tap Save & Verify.
-              </p>
-              <div className="flex gap-2 pt-1">
-                <div className="relative flex-1">
-                  <input
-                    type={showApiKey ? 'text' : 'password'}
-                    value={apiKeyInput}
-                    onChange={(e) => {
-                      setApiKeyInput(e.target.value);
-                      setKeyStatus(null);
-                    }}
-                    placeholder="Paste Gemini API key (AIza...)"
-                    className="w-full pl-3 pr-9 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs font-mono text-[#0B1220] dark:text-white border border-black/10 dark:border-white/10 outline-none focus:border-[#1682FB]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowApiKey((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#657A94] dark:text-[#9DB2CB] cursor-pointer"
-                    aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
-                  >
-                    {showApiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  disabled={testingApiKey}
-                  onClick={async () => {
-                    const cleaned = apiKeyInput.trim();
-                    setStoredGeminiApiKey(cleaned);
-                    setApiKeyInput(cleaned);
-                    if (!cleaned) {
-                      setKeyStatus({ ok: true, text: 'API Key cleared.' });
-                      return;
-                    }
-                    setTestingApiKey(true);
-                    setKeyStatus(null);
-                    try {
-                      const res = await testGeminiApiKey(cleaned);
-                      if (res.ok) {
-                        setKeyStatus({
-                          ok: true,
-                          text: `Connected! Full Gemini AI is live (${res.model}).`,
-                        });
-                      } else {
-                        setKeyStatus({
-                          ok: false,
-                          text: res.error || 'Key saved, but verification failed.',
-                        });
-                      }
-                    } finally {
-                      setTestingApiKey(false);
-                    }
-                  }}
-                  className="px-4 py-2 rounded-xl bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer shrink-0 flex items-center gap-1.5"
-                >
-                  {testingApiKey ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-                  <span>{testingApiKey ? 'Verifying...' : 'Save & Verify'}</span>
-                </button>
-              </div>
-              {keyStatus && (
-                <div
-                  className={`text-[11px] font-semibold ${
-                    keyStatus.ok
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-red-600 dark:text-red-400'
-                  }`}
-                >
-                  {keyStatus.text}
-                </div>
-              )}
-              <div className="pt-1 flex items-center justify-between gap-2">
-                <a
-                  href="https://aistudio.google.com/app/apikey"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-xs font-semibold text-[#1682FB] hover:underline inline-flex items-center gap-1"
-                >
-                  <span>Get free key from Google AI Studio</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-                {apiKeyInput && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setApiKeyInput('');
-                      setStoredGeminiApiKey('');
-                      setKeyStatus({ ok: true, text: 'API Key removed.' });
-                    }}
-                    className="text-[11px] font-semibold text-red-500 hover:underline cursor-pointer"
-                  >
-                    Clear Key
-                  </button>
-                )}
-              </div>
-            </div>
-
             <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-1.5">
               <div className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                 MingleWaveChat Assistant

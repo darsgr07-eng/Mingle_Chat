@@ -943,7 +943,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
       } else if (getStoredGeminiApiKey()) {
         translated = await generateGeminiTranslate(stripViewOncePrefix(msg.text), targetLanguage);
       } else {
-        showToast('Enter your free Gemini API key in Settings → Help to translate messages here.');
+        showToast('Gemini AI is not configured yet. Ask the app admin to set the Gemini API key in Admin Panel → System & Ops.');
         return;
       }
 
@@ -1000,7 +1000,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
       } else if (getStoredGeminiApiKey()) {
         transcript = await generateGeminiTranscribe(base64Data, mimeType);
       } else {
-        showToast('Enter your free Gemini API key in Settings → Help to transcribe voice notes here.');
+        showToast('Gemini AI is not configured yet. Ask the app admin to set the Gemini API key in Admin Panel → System & Ops.');
         return;
       }
 

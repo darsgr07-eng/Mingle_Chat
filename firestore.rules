@@ -1616,5 +1616,44 @@ service cloud.firestore {
 
       allow delete: if false;
     }
+
+    // --- Private Admin-Only Runtime Config (Gemini AI Key, etc.) ---
+    function isValidAdminConfig(data) {
+      return data.keys().hasAll([
+        'configId', 'geminiApiKey', 'updatedByEmail', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'configId', 'geminiApiKey', 'updatedByEmail', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.configId)
+      && data.configId.size() <= 64
+      && isStringBounded(data.geminiApiKey, 0, 256)
+      && isStringBounded(data.updatedByEmail, 0, 200)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    match /adminConfig/{configId} {
+      allow get: if isValidId(configId) && isAdmin();
+      allow list: if false;
+
+      allow create: if isValidId(configId)
+        && isAdmin()
+        && isValidAdminConfig(incoming())
+        && incoming().configId == configId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(configId)
+        && isAdmin()
+        && isValidAdminConfig(incoming())
+        && incoming().configId == existing().configId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'geminiApiKey', 'updatedByEmail', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
   }
 }

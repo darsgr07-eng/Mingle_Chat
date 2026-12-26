@@ -13,6 +13,8 @@ import {
   Crown,
   Database,
   Download,
+  ExternalLink,
+  Eye,
   EyeOff,
   Flag,
   Globe,
@@ -20,6 +22,7 @@ import {
   History,
   ImageOff,
   KeyRound,
+  Loader2,
   Lock,
   Megaphone,
   MessageSquareOff,
@@ -72,9 +75,11 @@ import type {
   UserReportStatus,
 } from '../lib/reportsFirestore';
 import {
+  fetchAdminGeminiConfigFromFirestore,
   makeEntityModDocId,
   OWNER_ADMIN_EMAIL,
   removeAdminAccountInFirestore,
+  saveAdminGeminiConfigInFirestore,
   setEntityModerationInFirestore,
   upsertAdminAccountInFirestore,
   type AdminAccountDoc,
@@ -82,6 +87,11 @@ import {
   type GlobalAdminRole,
   type ModeratedEntityType,
 } from '../lib/adminFirestore';
+import {
+  getStoredGeminiApiKey,
+  setStoredGeminiApiKey,
+  testGeminiApiKey,
+} from '../lib/geminiClient';
 import { Avatar } from './Avatar';
 
 function toGlobalAdminRole(role: AdminRole): GlobalAdminRole {
@@ -647,9 +657,28 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [logFilter, setLogFilter] = useState<'all' | 'info' | 'warn' | 'error' | 'security'>('all');
   const [logQuery, setLogQuery] = useState('');
 
+  // Admin-only Gemini API Key settings
+  const [geminiKeyInput, setGeminiKeyInput] = useState(() => getStoredGeminiApiKey());
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [savingGeminiKey, setSavingGeminiKey] = useState(false);
+  const [geminiKeyStatus, setGeminiKeyStatus] = useState<{ ok: boolean; text: string } | null>(null);
+
   useEffect(() => {
     setState(loadAdminConsoleState(account.uid, account.email, account.displayName));
   }, [account.uid, account.email, account.displayName]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let cancelled = false;
+    void fetchAdminGeminiConfigFromFirestore().then((cfg) => {
+      if (cancelled || !cfg) return;
+      setGeminiKeyInput(cfg.geminiApiKey);
+      setStoredGeminiApiKey(cfg.geminiApiKey);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
 
   const syncLiveModerationAndUsers = useCallback(async () => {
     if (!isAdmin) return;
@@ -4152,6 +4181,150 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             {/* ============== TAB 6: SYSTEM & OPS ============== */}
             {activeTab === 'system' && (
               <div className="space-y-4">
+                {/* Admin-Only Gemini AI Key Configuration */}
+                <div className={cardCls}>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <h4 className="text-sm font-bold text-[#0B1220] dark:text-white flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[#1682FB]" />
+                      Gemini AI Engine & API Key (Admin Only)
+                    </h4>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                        geminiKeyInput.trim() || getStoredGeminiApiKey()
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      {geminiKeyInput.trim() || getStoredGeminiApiKey() ? 'CONFIGURED' : 'NOT SET'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#657A94] dark:text-[#8DA2C0] mb-3">
+                    Only administrators can view or change the Google AI Studio Gemini API key. Hidden from regular user Settings → Help and synced securely under admin-only Firestore permissions.
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="relative flex-1">
+                      <input
+                        type={showGeminiKey ? 'text' : 'password'}
+                        value={geminiKeyInput}
+                        onChange={(e) => {
+                          setGeminiKeyInput(e.target.value);
+                          setGeminiKeyStatus(null);
+                        }}
+                        placeholder="Paste Gemini API key (AIza...)"
+                        className="w-full pl-3 pr-9 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#0B1220] border border-black/10 dark:border-white/10 text-xs font-mono text-[#0B1220] dark:text-white outline-none focus:border-[#1682FB]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowGeminiKey((v) => !v)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#657A94] dark:text-[#8DA2C0] cursor-pointer"
+                        aria-label={showGeminiKey ? 'Hide Gemini API key' : 'Show Gemini API key'}
+                      >
+                        {showGeminiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingGeminiKey}
+                      onClick={async () => {
+                        const cleaned = geminiKeyInput.trim();
+                        setSavingGeminiKey(true);
+                        setGeminiKeyStatus(null);
+                        try {
+                          setStoredGeminiApiKey(cleaned);
+                          setGeminiKeyInput(cleaned);
+                          await saveAdminGeminiConfigInFirestore({
+                            geminiApiKey: cleaned,
+                            updatedByEmail: account.email,
+                          });
+                          if (!cleaned) {
+                            setGeminiKeyStatus({ ok: true, text: 'Gemini API key cleared from Admin Config.' });
+                            commit((p) => p, 'Cleared Gemini API Key', 'Removed key', 'security');
+                            showToast('Gemini API key cleared.');
+                            return;
+                          }
+                          const verifyRes = await testGeminiApiKey(cleaned);
+                          if (verifyRes.ok) {
+                            setGeminiKeyStatus({
+                              ok: true,
+                              text: `Saved & connected! Live Gemini AI active (${verifyRes.model}).`,
+                            });
+                            commit((p) => p, 'Updated Gemini API Key', `Verified (${verifyRes.model})`, 'security');
+                            showToast('Gemini API key verified and saved.');
+                          } else {
+                            setGeminiKeyStatus({
+                              ok: false,
+                              text: verifyRes.error || 'Key saved, but Gemini verification failed.',
+                            });
+                          }
+                        } catch (err) {
+                          setGeminiKeyStatus({
+                            ok: false,
+                            text: err instanceof Error ? err.message : 'Failed to save Gemini API key.',
+                          });
+                        } finally {
+                          setSavingGeminiKey(false);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-xl bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer shrink-0 flex items-center justify-center gap-1.5"
+                    >
+                      {savingGeminiKey ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                      <span>{savingGeminiKey ? 'Saving & Verifying...' : 'Save & Verify'}</span>
+                    </button>
+                  </div>
+                  {geminiKeyStatus && (
+                    <div
+                      className={`mt-2 text-[11px] font-semibold ${
+                        geminiKeyStatus.ok
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-rose-500'
+                      }`}
+                    >
+                      {geminiKeyStatus.text}
+                    </div>
+                  )}
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <a
+                      href="https://aistudio.google.com/app/apikey"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs font-semibold text-[#1682FB] hover:underline inline-flex items-center gap-1"
+                    >
+                      <span>Open Google AI Studio API Keys</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                    {(geminiKeyInput || getStoredGeminiApiKey()) && (
+                      <button
+                        type="button"
+                        disabled={savingGeminiKey}
+                        onClick={async () => {
+                          setSavingGeminiKey(true);
+                          try {
+                            setGeminiKeyInput('');
+                            setStoredGeminiApiKey('');
+                            await saveAdminGeminiConfigInFirestore({
+                              geminiApiKey: '',
+                              updatedByEmail: account.email,
+                            });
+                            setGeminiKeyStatus({ ok: true, text: 'Gemini API key removed.' });
+                            commit((p) => p, 'Removed Gemini API Key', 'Admin cleared key', 'security');
+                            showToast('Gemini API key removed.');
+                          } catch (err) {
+                            setGeminiKeyStatus({
+                              ok: false,
+                              text: err instanceof Error ? err.message : 'Could not remove Gemini API key.',
+                            });
+                          } finally {
+                            setSavingGeminiKey(false);
+                          }
+                        }}
+                        className="text-[11px] font-semibold text-rose-500 hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        Clear Key
+                      </button>
+                    )}
+                  </div>
+                </div>
+
                 {/* Feature Enable/Disable Controls */}
                 <div className={cardCls}>
                   <h4 className="text-sm font-bold text-[#0B1220] dark:text-white mb-3 flex items-center gap-2">

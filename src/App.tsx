@@ -160,6 +160,7 @@ import {
   type UserModerationDoc,
 } from './lib/moderationFirestore';
 import {
+  fetchAdminGeminiConfigFromFirestore,
   isOwnerAdminEmail,
   makeEntityModDocId,
   refreshFreshTokenVerification,
@@ -226,6 +227,7 @@ import {
   generateGeminiImageSvg,
   generateGeminiWebsite,
   getStoredGeminiApiKey,
+  setStoredGeminiApiKey,
 } from './lib/geminiClient';
 
 type MingleTab = 'chats' | 'updates' | 'communities' | 'calls' | 'settings';
@@ -353,7 +355,15 @@ export default function App() {
     const unsubAll = subscribeAllAdminAccounts((rows) => {
       setAdminAccounts(rows);
     });
-    return () => unsubAll();
+    let cancelled = false;
+    void fetchAdminGeminiConfigFromFirestore().then((cfg) => {
+      if (cancelled || !cfg) return;
+      setStoredGeminiApiKey(cfg.geminiApiKey);
+    });
+    return () => {
+      cancelled = true;
+      unsubAll();
+    };
   }, [firebaseUser, effectiveIsAdmin]);
 
   useEffect(() => {
@@ -3198,7 +3208,7 @@ export default function App() {
           imgData = { ok: true, ...directImg };
         } else {
           throw new Error(
-            'Enter your free Google AI Studio Gemini API key in Settings → Help to generate AI images here.'
+            'Gemini AI is not configured yet. Ask the app admin to set the Gemini API key in Admin Panel → System & Ops.'
           );
         }
 
@@ -3307,7 +3317,7 @@ export default function App() {
           data = { ok: true, ...directAudio, ttsQuotaExhausted: true };
         } else {
           throw new Error(
-            'Enter your free Google AI Studio Gemini API key in Settings → Help to compose songs & audio here.'
+            'Gemini AI is not configured yet. Ask the app admin to set the Gemini API key in Admin Panel → System & Ops.'
           );
         }
 
@@ -3421,7 +3431,7 @@ export default function App() {
           siteData = { ok: true, ...directSite };
         } else {
           throw new Error(
-            'Enter your free Google AI Studio Gemini API key in Settings → Help to build websites here.'
+            'Gemini AI is not configured yet. Ask the app admin to set the Gemini API key in Admin Panel → System & Ops.'
           );
         }
 
@@ -3555,8 +3565,8 @@ export default function App() {
               ? getLocalAssistantReply(payload.text, safeSenderName)
               : null;
           replyText = localReply
-            ? `${localReply}${!storedApiKey ? '\n\n💡 Tip: Add your free Google AI Studio Gemini API key in Settings → Help to unlock full Gemini AI responses.' : ''}`
-            : `Assistant notice: ${data.error || 'Please enter your free Google AI Studio Gemini API key in Settings → Help to enable full live Gemini AI.'}`;
+            ? `${localReply}${!storedApiKey && effectiveIsAdmin ? '\n\n💡 Admin Tip: Configure the Google AI Studio Gemini API key in Admin Panel → System & Ops to unlock full Gemini AI.' : ''}`
+            : `Assistant notice: ${data.error || 'Gemini AI is not configured yet. Ask the app admin to configure the Gemini API key in Admin Panel → System & Ops.'}`;
         }
       }
 

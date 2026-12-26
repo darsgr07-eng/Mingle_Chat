@@ -80,7 +80,7 @@ function formatGeminiError(err: unknown): { fatalKeyError: boolean; retryNextMod
     return {
       fatalKeyError: true,
       retryNextModel: false,
-      message: 'Invalid Gemini API key. Please check your key from Google AI Studio in Settings → Help.',
+      message: 'Invalid Gemini API key. App admin can update the Google AI Studio key in Admin Panel → System & Ops.',
     };
   }
 

@@ -233,7 +233,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
       } else if (getStoredGeminiApiKey()) {
         transcript = await generateGeminiTranscribe(rec.audioDataUrl);
       } else {
-        setRecNotice('Enter your free Gemini API key in Settings → Help to transcribe calls here.');
+        setRecNotice('Gemini AI is not configured yet. Ask the app admin to set the Gemini API key in Admin Panel → System & Ops.');
         return;
       }
 
@@ -307,7 +307,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
           durationSec: rec.durationSec,
         });
       } else {
-        setRecNotice('Enter your free Gemini API key in Settings → Help to summarize calls here.');
+        setRecNotice('Gemini AI is not configured yet. Ask the app admin to set the Gemini API key in Admin Panel → System & Ops.');
         return;
       }
 

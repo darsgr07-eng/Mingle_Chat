@@ -61,6 +61,7 @@ import {
   unsubscribeAdminFromBackgroundPush,
   unsubscribeUserFromBackgroundPush,
 } from '../lib/push';
+import { shouldBypassMissingBackend } from '../lib/api';
 import {
   extractIndianTenDigits,
   formatIndianPhone,
@@ -296,6 +297,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   useEffect(() => {
     setPushPermission(getNotificationPermissionState());
+    if (shouldBypassMissingBackend()) {
+      setPushSubscribed(false);
+      return;
+    }
     getExistingPushSubscription().then((sub) => {
       setPushSubscribed(Boolean(sub));
     });
@@ -2447,11 +2452,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() =>
-                  onUpdateAccount({
-                    notificationsEnabled: !account.notificationsEnabled,
-                  })
-                }
+                onClick={async () => {
+                  const nextEnabled = !account.notificationsEnabled;
+                  await onUpdateAccount({
+                    notificationsEnabled: nextEnabled,
+                  });
+                  if (
+                    nextEnabled &&
+                    isPushSupported() &&
+                    getNotificationPermissionState() !== 'denied' &&
+                    !pushSubscribed
+                  ) {
+                    await handleEnableUserPush();
+                  }
+                }}
                 className={`w-12 h-7 rounded-full transition-colors p-1 cursor-pointer shrink-0 ${
                   account.notificationsEnabled ? 'bg-[#1682FB]' : 'bg-[#7C92AD]/40'
                 }`}

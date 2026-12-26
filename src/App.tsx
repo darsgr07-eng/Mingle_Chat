@@ -83,9 +83,11 @@ import {
 } from './lib/push';
 import {
   isAssistantVoiceId,
+  playIncomingRingtone,
   playReceivePop,
   playSendPop,
   speakAssistantText,
+  stopIncomingRingtone,
   unlockAudioPlayback,
   type AssistantVoiceId,
   type PreferredLanguage,
@@ -1163,6 +1165,19 @@ export default function App() {
               updatedAt: serverTimestamp(),
             }).catch(() => undefined);
           }
+        } else if (event.data?.type === 'PUSH_RECEIVED_ALERT') {
+          const alertType = String(event.data.alertType || '');
+          if (alertType === 'incoming_call') {
+            playIncomingRingtone();
+            window.setTimeout(() => stopIncomingRingtone(), 12000);
+          } else if (alertType === 'chat_message') {
+            playReceivePop(true);
+            try {
+              navigator.vibrate?.([250, 120, 250]);
+            } catch {
+              // Ignore vibration restrictions
+            }
+          }
         }
       };
       navigator.serviceWorker.addEventListener('message', handleSwMessage);
@@ -1411,17 +1426,23 @@ export default function App() {
 
     seenIncomingCallIdsRef.current = null;
     if (
+      account?.notificationsEnabled !== false &&
       typeof window !== 'undefined' &&
       'Notification' in window &&
       Notification.permission === 'granted' &&
+      !shouldBypassMissingBackend() &&
       userPushRegisteredUidRef.current !== uid
     ) {
-      userPushRegisteredUidRef.current = uid;
       firebaseUser
         .getIdToken()
         .then((token) =>
           subscribeUserToBackgroundPush(token, { promptIfNeeded: false })
         )
+        .then((res) => {
+          if (res.backgroundPushActive) {
+            userPushRegisteredUidRef.current = uid;
+          }
+        })
         .catch(() => {
           userPushRegisteredUidRef.current = null;
         });
@@ -1742,6 +1763,11 @@ export default function App() {
                 const latest = freshMsgs[freshMsgs.length - 1];
                 playReceivePop(true);
                 if (isTabHidden || cid !== activeChatIdRef.current) {
+                  try {
+                    navigator.vibrate?.([250, 120, 250]);
+                  } catch {
+                    // Ignore vibration restrictions
+                  }
                   const previewBody =
                     latest.type === 'image'
                       ? '📷 Photo'

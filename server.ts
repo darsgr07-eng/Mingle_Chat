@@ -964,12 +964,25 @@ function getFirebaseWebApiKey(): string {
 }
 
 function loadPushStore(): PushStoreData {
+  const envPublic = (process.env.VAPID_PUBLIC_KEY || '').trim();
+  const envPrivate = (process.env.VAPID_PRIVATE_KEY || '').trim();
+
   try {
     if (fs.existsSync(PUSH_STORE_PATH)) {
       const parsed = JSON.parse(
         fs.readFileSync(PUSH_STORE_PATH, 'utf8')
       ) as Partial<PushStoreData>;
       if (parsed.vapidPublicKey && parsed.vapidPrivateKey) {
+        if (envPublic && envPrivate && parsed.vapidPublicKey !== envPublic) {
+          const updated: PushStoreData = {
+            vapidPublicKey: envPublic,
+            vapidPrivateKey: envPrivate,
+            adminSubscriptions: [],
+            userSubscriptions: {},
+          };
+          savePushStore(updated);
+          return updated;
+        }
         return {
           vapidPublicKey: parsed.vapidPublicKey,
           vapidPrivateKey: parsed.vapidPrivateKey,
@@ -988,10 +1001,10 @@ function loadPushStore(): PushStoreData {
   }
 
   const keys =
-    process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY
+    envPublic && envPrivate
       ? {
-          publicKey: process.env.VAPID_PUBLIC_KEY,
-          privateKey: process.env.VAPID_PRIVATE_KEY,
+          publicKey: envPublic,
+          privateKey: envPrivate,
         }
       : webpush.generateVAPIDKeys();
 
@@ -1078,7 +1091,7 @@ async function broadcastAdminPush(payload: {
         sent += 1;
       } catch (err) {
         const statusCode = (err as { statusCode?: number })?.statusCode;
-        if (statusCode === 404 || statusCode === 410) {
+        if (statusCode === 401 || statusCode === 403 || statusCode === 404 || statusCode === 410) {
           expiredEndpoints.add(sub.endpoint);
         }
       }
@@ -1136,7 +1149,7 @@ async function sendPushToUserIds(
             sent += 1;
           } catch (err) {
             const statusCode = (err as { statusCode?: number })?.statusCode;
-            if (statusCode === 404 || statusCode === 410) {
+            if (statusCode === 401 || statusCode === 403 || statusCode === 404 || statusCode === 410) {
               expired.add(sub.endpoint);
             }
           }
@@ -2148,6 +2161,7 @@ async function startServer() {
         body: 'Background alerts and incoming call ringing are active even when your screen is locked.',
         callId: 'test_ring',
         callType: 'audio',
+        sentAtMs: Date.now(),
         tag: 'mingle-test-user-push',
         url: './',
       },
@@ -2186,6 +2200,7 @@ async function startServer() {
         title: senderName,
         body: preview,
         chatId,
+        sentAtMs: Date.now(),
         tag: `msg_${chatId || verified.uid}`,
         url: chatId ? `./?chatId=${encodeURIComponent(chatId)}` : './',
       },

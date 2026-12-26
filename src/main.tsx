@@ -4,9 +4,11 @@ import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import './index.css';
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  const swUrl = `${import.meta.env.BASE_URL}sw.js`;
   navigator.serviceWorker
     .getRegistrations()
     .then((registrations) => {
+      let hasPrimarySw = false;
       for (const reg of registrations) {
         const scriptUrl =
           reg.active?.scriptURL ||
@@ -14,10 +16,14 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
           reg.installing?.scriptURL ||
           '';
         if (scriptUrl.endsWith('/sw.js')) {
+          hasPrimarySw = true;
           reg.update().catch(() => undefined);
         } else {
           reg.unregister().catch(() => undefined);
         }
+      }
+      if (!hasPrimarySw) {
+        navigator.serviceWorker.register(swUrl).catch(() => undefined);
       }
     })
     .catch(() => undefined);

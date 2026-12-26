@@ -1,4 +1,9 @@
-import { apiFetch } from './api';
+import {
+  apiFetch,
+  isStaticMissingBackendResponse,
+  markStaticBackendMissing,
+  shouldBypassMissingBackend,
+} from './api';
 
 let swRegistrationPromise: Promise<ServiceWorkerRegistration | null> | null = null;
 
@@ -27,10 +32,22 @@ export async function registerPushServiceWorker(): Promise<ServiceWorkerRegistra
   }
   if (!swRegistrationPromise) {
     const swUrl = `${import.meta.env.BASE_URL}sw.js`;
-    swRegistrationPromise = navigator.serviceWorker
-      .register(swUrl)
-      .then((reg) => reg)
-      .catch(() => null);
+    swRegistrationPromise = (async () => {
+      try {
+        const reg = await navigator.serviceWorker.register(swUrl);
+        reg.update().catch(() => undefined);
+        const readyReg = await Promise.race<ServiceWorkerRegistration>([
+          navigator.serviceWorker.ready,
+          new Promise<ServiceWorkerRegistration>((resolve) =>
+            window.setTimeout(() => resolve(reg), 6000)
+          ),
+        ]);
+        return readyReg || reg;
+      } catch {
+        swRegistrationPromise = null;
+        return null;
+      }
+    })();
   }
   return swRegistrationPromise;
 }
@@ -47,6 +64,14 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
+function uint8ArraysEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 export async function getExistingPushSubscription(): Promise<PushSubscription | null> {
   if (!isBackgroundPushSupported()) return null;
   const reg = await registerPushServiceWorker();
@@ -55,20 +80,52 @@ export async function getExistingPushSubscription(): Promise<PushSubscription | 
 }
 
 async function ensurePushSubscription(reg: ServiceWorkerRegistration): Promise<PushSubscription> {
+  if (shouldBypassMissingBackend()) {
+    throw new Error(
+      'Static build detected without a push server (set VITE_API_BASE_URL or use the Published server URL).'
+    );
+  }
+
   const keyRes = await apiFetch('/api/push/vapid-public-key');
+  const rawKeyText = await keyRes.text().catch(() => '');
+  if (isStaticMissingBackendResponse(keyRes, rawKeyText)) {
+    markStaticBackendMissing();
+    throw new Error(
+      'Push server is not running on this static build (GitHub Pages). Closed-app push works on the Published server URL or when VITE_API_BASE_URL is configured.'
+    );
+  }
   if (!keyRes.ok) {
     throw new Error('Could not fetch push key from server.');
   }
-  const { publicKey } = (await keyRes.json()) as { publicKey?: string };
+
+  let publicKey = '';
+  try {
+    const parsed = JSON.parse(rawKeyText) as { publicKey?: string };
+    publicKey = (parsed.publicKey || '').trim();
+  } catch {
+    throw new Error('Invalid push key response from server.');
+  }
   if (!publicKey) {
     throw new Error('Push public key unavailable.');
   }
 
+  const expectedKey = urlBase64ToUint8Array(publicKey);
   let sub = await reg.pushManager.getSubscription();
+  if (sub) {
+    const currentKeyBuffer = sub.options?.applicationServerKey;
+    const matchesCurrentKey = currentKeyBuffer
+      ? uint8ArraysEqual(new Uint8Array(currentKeyBuffer), expectedKey)
+      : false;
+    if (!matchesCurrentKey) {
+      await sub.unsubscribe().catch(() => false);
+      sub = null;
+    }
+  }
+
   if (!sub) {
     sub = await reg.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(publicKey),
+      applicationServerKey: expectedKey,
     });
   }
   return sub;
@@ -104,8 +161,8 @@ export async function subscribeUserToBackgroundPush(
       backgroundPushActive: false,
       message:
         permission === 'denied'
-          ? 'Notifications are blocked in browser settings. Please allow notifications for this site.'
-          : 'Notification permission is required for background alerts & ringing.',
+          ? 'Notifications are blocked in browser/phone settings. Please allow notifications for MingleWaveChat.'
+          : 'Notification permission is required for lock-screen & closed-app alerts.',
     };
   }
 
@@ -115,7 +172,7 @@ export async function subscribeUserToBackgroundPush(
       ok: true,
       permission,
       backgroundPushActive: false,
-      message: 'Browser notifications enabled while app is active.',
+      message: 'Browser alerts enabled while app is open (PushManager unavailable on this device/browser).',
     };
   }
 
@@ -139,7 +196,7 @@ export async function subscribeUserToBackgroundPush(
       ok: true,
       permission,
       backgroundPushActive: true,
-      message: 'Background push & lock-screen call ring enabled for this device!',
+      message: 'Closed-app push & lock-screen alerts are active for this device!',
     };
   } catch (err) {
     return {
@@ -148,8 +205,8 @@ export async function subscribeUserToBackgroundPush(
       backgroundPushActive: false,
       message:
         err instanceof Error
-          ? `Foreground alerts active; background push note: ${err.message}`
-          : 'Foreground alerts active.',
+          ? `Open-tab alerts active; closed-app push unavailable: ${err.message}`
+          : 'Open-tab alerts active.',
     };
   }
 }
@@ -416,9 +473,10 @@ export async function showIncomingCallNotification(
         icon: './pwa-192x192.png',
         badge: './pwa-192x192.png',
         tag: `call_${callId}`,
-        requireInteraction: false,
+        renotify: true,
+        requireInteraction: true,
         silent: false,
-        vibrate: [500, 220, 500, 220, 500],
+        vibrate: [500, 220, 500, 220, 500, 220, 500],
         actions: [
           { action: 'accept', title: 'Answer' },
           { action: 'decline', title: 'Decline' },
@@ -491,8 +549,9 @@ export async function showIncomingMessageNotification(
         icon: './pwa-192x192.png',
         badge: './pwa-192x192.png',
         tag: `msg_${chatId}`,
+        renotify: true,
         silent: false,
-        vibrate: [220, 100, 220],
+        vibrate: [250, 120, 250],
         data: {
           type: 'chat_message',
           chatId,

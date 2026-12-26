@@ -166,12 +166,10 @@ export function useAppPermissions() {
         notifications: perm as PermissionStatusState,
       }));
       if (perm === 'granted' && auth.currentUser) {
-        auth.currentUser
-          .getIdToken()
-          .then((token) =>
-            subscribeUserToBackgroundPush(token, { promptIfNeeded: false })
-          )
-          .catch(() => undefined);
+        const token = await auth.currentUser.getIdToken();
+        await subscribeUserToBackgroundPush(token, { promptIfNeeded: false }).catch(
+          () => undefined
+        );
       }
       return perm === 'granted';
     } catch {

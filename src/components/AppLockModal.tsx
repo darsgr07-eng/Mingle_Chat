@@ -33,23 +33,39 @@ export const AppLockModal: React.FC<AppLockModalProps> = ({
   const handleBiometricUnlock = async () => {
     setError('');
     try {
-      const credApi = navigator.credentials;
-      if (credApi && typeof window.PublicKeyCredential !== 'undefined') {
-        const available =
-          await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(
-            () => false
-          );
-        if (!available) {
-          setError('Fingerprint / Face lock is not available on this device. Please use your PIN.');
-          return;
-        }
-        // Trigger local user verification check where supported
+      if (typeof window.PublicKeyCredential === 'undefined') {
+        setError('Biometric authentication is not supported in this browser. Please use your PIN.');
+        return;
+      }
+      const available = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(
+        () => false
+      );
+      if (!available) {
+        setError('No platform biometric authenticator (Touch ID / Face ID / Fingerprint) available. Please use PIN.');
+        return;
+      }
+      const challenge = new Uint8Array(32);
+      window.crypto.getRandomValues(challenge);
+
+      const assertion = await navigator.credentials.get({
+        publicKey: {
+          challenge,
+          userVerification: 'required',
+          timeout: 60000,
+        },
+      });
+
+      if (assertion) {
         onUnlock();
       } else {
-        setError('Biometric lock is not supported in this browser. Please enter your PIN.');
+        setError('Biometric verification was not completed. Please use PIN.');
       }
-    } catch {
-      setError('Biometric verification failed. Please enter your PIN.');
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'NotAllowedError') {
+        setError('Biometric access denied or cancelled. Please enter PIN.');
+      } else {
+        setError('Biometric authentication failed. Please enter PIN.');
+      }
     }
   };
 

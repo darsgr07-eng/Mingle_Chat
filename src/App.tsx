@@ -213,6 +213,7 @@ import {
   type ProfileViewDoc,
   type ProfileViewSource,
 } from './lib/profileViewsFirestore';
+import { generateGeminiAssistantReply, getStoredGeminiApiKey } from './lib/geminiClient';
 
 type MingleTab = 'chats' | 'updates' | 'communities' | 'calls' | 'settings';
 
@@ -509,7 +510,7 @@ export default function App() {
         ...(base.myPendingUpi || []).filter((r) => !seenMyUpi.has(r.requestId)),
       ].sort((a, b) => b.createdAtMs - a.createdAtMs);
 
-      const resolvedUpiId = fsUpiCfg?.merchantUpiId || (base.upiConfigured ? base.merchantUpiId : '');
+      const resolvedUpiId = fsUpiCfg?.merchantUpiId || (base.upiConfigured ? base.merchantUpiId : '') || 'support.nexxora.msd@gmail.com';
       const resolvedUpiName = fsUpiCfg?.merchantName || base.merchantName || 'MingleWaveChat';
       const resolvedUpiConfigured = Boolean(resolvedUpiId);
 
@@ -3335,11 +3336,35 @@ export default function App() {
           ? getLocalAssistantReply(payload.text, safeSenderName)
           : null;
 
-      const replyText = res.ok
-        ? (data.reply || 'Here is my answer!').trim()
-        : localReply
+      let replyText = '';
+      let isOkRes = res.ok;
+
+      if (res.ok) {
+        replyText = (data.reply || 'Here is my answer!').trim();
+      } else if (isStaticHostMissingBackend && getStoredGeminiApiKey()) {
+        try {
+          const directGeminiReply = await generateGeminiAssistantReply(
+            payload.replyTo?.text ? `(Replying to "${payload.replyTo.text}") ${payload.text}` : payload.text,
+            history
+          );
+          if (directGeminiReply) {
+            replyText = directGeminiReply.trim();
+            isOkRes = true;
+          }
+        } catch (directErr) {
+          console.warn('Direct Gemini API call failed:', directErr);
+        }
+      }
+
+      if (!isOkRes) {
+        const localReply =
+          !isAudioQuestion && payload.type !== 'image'
+            ? getLocalAssistantReply(payload.text, safeSenderName)
+            : null;
+        replyText = localReply
           ? localReply
-          : `Assistant notice: ${data.error || 'Unable to generate answer right now. Please try again.'}`;
+          : `Assistant notice: ${data.error || 'Unable to generate answer right now. Please enter your Google AI Studio API key in Settings → Help to enable live Gemini AI.'}`;
+      }
 
       const finalReply =
         data.transcript && isAudioQuestion

@@ -96,6 +96,7 @@ import type {
   PrivacyVisibility,
   UserAccount,
 } from '../types/whatsapp';
+import { getStoredGeminiApiKey, setStoredGeminiApiKey } from '../lib/geminiClient';
 
 export type SettingsSection =
   | 'main'
@@ -171,6 +172,8 @@ const BUG_CATEGORIES = [
   'Other',
 ];
 
+
+
 export const SettingsView: React.FC<SettingsViewProps> = ({
   account,
   isAdmin = false,
@@ -227,6 +230,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [testingVoice, setTestingVoice] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [qrTab, setQrTab] = useState<'qr' | 'scan' | null>(null);
+  const [apiKeyInput, setApiKeyInput] = useState(() => getStoredGeminiApiKey());
+  const [keySavedMsg, setKeySavedMsg] = useState('');
 
   const handleLogoutClick = async () => {
     if (loggingOut) return;
@@ -3056,6 +3061,51 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {section === 'help' && (
           <div className="p-4 max-w-lg mx-auto space-y-3">
+            <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">
+              <div className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
+                Google AI Studio Gemini API Key
+              </div>
+              <p className="text-xs text-[#657A94] dark:text-[#7C92AD]">
+                To enable live AI on GitHub Pages or static builds, enter your free Google Gemini API key below.
+              </p>
+              <div className="flex gap-2 pt-1">
+                <input
+                  type="password"
+                  value={apiKeyInput}
+                  onChange={(e) => setApiKeyInput(e.target.value)}
+                  placeholder="Paste Gemini API key (AIza...)"
+                  className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs text-[#0B1220] dark:text-white border border-black/10 dark:border-white/10 outline-none focus:border-[#1682FB]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStoredGeminiApiKey(apiKeyInput);
+                    setKeySavedMsg('API Key saved successfully!');
+                    window.setTimeout(() => setKeySavedMsg(''), 2500);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#1682FB] hover:bg-[#008F72] text-white text-xs font-semibold cursor-pointer shrink-0"
+                >
+                  Save Key
+                </button>
+              </div>
+              {keySavedMsg && (
+                <div className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                  {keySavedMsg}
+                </div>
+              )}
+              <div className="pt-1">
+                <a
+                  href="https://aistudio.google.com/app/apikey"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs font-semibold text-[#1682FB] hover:underline inline-flex items-center gap-1"
+                >
+                  <span>Get free key from Google AI Studio</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            </div>
+
             <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-1.5">
               <div className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
                 MingleWaveChat Assistant

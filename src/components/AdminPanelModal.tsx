@@ -76,10 +76,12 @@ import type {
 } from '../lib/reportsFirestore';
 import {
   fetchAdminGeminiConfigFromFirestore,
+  fetchAppRuntimeConfigFromFirestore,
   makeEntityModDocId,
   OWNER_ADMIN_EMAIL,
   removeAdminAccountInFirestore,
   saveAdminGeminiConfigInFirestore,
+  saveAppRuntimeConfigInFirestore,
   setEntityModerationInFirestore,
   upsertAdminAccountInFirestore,
   type AdminAccountDoc,
@@ -87,6 +89,12 @@ import {
   type GlobalAdminRole,
   type ModeratedEntityType,
 } from '../lib/adminFirestore';
+import {
+  getEffectiveApiBaseUrl,
+  getRuntimeApiBaseUrl,
+  setRuntimeApiBaseUrl,
+  testBackendServerHealth,
+} from '../lib/api';
 import {
   getStoredGeminiApiKey,
   setStoredGeminiApiKey,
@@ -663,6 +671,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [savingGeminiKey, setSavingGeminiKey] = useState(false);
   const [geminiKeyStatus, setGeminiKeyStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
+  // Admin-only Live Backend Server URL (for GitHub Pages AI + Web Push bridge)
+  const [backendUrlInput, setBackendUrlInput] = useState(() => getEffectiveApiBaseUrl());
+  const [savingBackendUrl, setSavingBackendUrl] = useState(false);
+  const [backendUrlStatus, setBackendUrlStatus] = useState<{ ok: boolean; text: string } | null>(null);
+
   useEffect(() => {
     setState(loadAdminConsoleState(account.uid, account.email, account.displayName));
   }, [account.uid, account.email, account.displayName]);
@@ -674,6 +687,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       if (cancelled || !cfg) return;
       setGeminiKeyInput(cfg.geminiApiKey);
       setStoredGeminiApiKey(cfg.geminiApiKey);
+    });
+    void fetchAppRuntimeConfigFromFirestore().then((cfg) => {
+      if (cancelled || !cfg) return;
+      const normalized = setRuntimeApiBaseUrl(cfg.apiBaseUrl);
+      setBackendUrlInput(normalized || getEffectiveApiBaseUrl());
     });
     return () => {
       cancelled = true;
@@ -4181,6 +4199,126 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             {/* ============== TAB 6: SYSTEM & OPS ============== */}
             {activeTab === 'system' && (
               <div className="space-y-4">
+                {/* Live Backend Server URL for GitHub Pages AI & Closed-App Web Push */}
+                <div className={cardCls}>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <h4 className="text-sm font-bold text-[#0B1220] dark:text-white flex items-center gap-2">
+                      <Server className="w-4 h-4 text-[#1682FB]" />
+                      Live Backend Server URL (GitHub Pages AI + Push)
+                    </h4>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                        backendUrlInput.trim() || getRuntimeApiBaseUrl() || getEffectiveApiBaseUrl()
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      {backendUrlInput.trim() || getEffectiveApiBaseUrl() ? 'LINKED' : 'NOT LINKED'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#657A94] dark:text-[#8DA2C0] mb-3">
+                    GitHub Pages is static-only. Deploy your backend once for free (on Render.com using render.yaml or public Cloud Run) with GEMINI_API_KEY + VAPID keys, then paste its public https:// URL here so ALL GitHub Pages users get full AI and closed-app push notifications.
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="url"
+                      value={backendUrlInput}
+                      onChange={(e) => {
+                        setBackendUrlInput(e.target.value);
+                        setBackendUrlStatus(null);
+                      }}
+                      placeholder="https://minglewavechat-backend.onrender.com"
+                      className="flex-1 px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#0B1220] border border-black/10 dark:border-white/10 text-xs font-mono text-[#0B1220] dark:text-white outline-none focus:border-[#1682FB]"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingBackendUrl}
+                      onClick={async () => {
+                        const raw = backendUrlInput.trim();
+                        setSavingBackendUrl(true);
+                        setBackendUrlStatus(null);
+                        try {
+                          if (!raw) {
+                            setRuntimeApiBaseUrl('');
+                            await saveAppRuntimeConfigInFirestore('');
+                            setBackendUrlStatus({ ok: true, text: 'Backend URL cleared.' });
+                            commit((p) => p, 'Cleared Backend URL', 'Static fallback mode', 'security');
+                            showToast('Backend URL cleared.');
+                            return;
+                          }
+                          const check = await testBackendServerHealth(raw);
+                          if (!check.ok) {
+                            setBackendUrlStatus({
+                              ok: false,
+                              text: check.error || 'Could not verify backend server.',
+                            });
+                            return;
+                          }
+                          setRuntimeApiBaseUrl(check.normalizedUrl);
+                          setBackendUrlInput(check.normalizedUrl);
+                          await saveAppRuntimeConfigInFirestore(check.normalizedUrl);
+                          setBackendUrlStatus({
+                            ok: true,
+                            text: `Connected! Push: ${check.pushReady ? 'Ready' : 'Off'} · Server Gemini AI: ${check.hasKey ? 'Ready' : 'Add GEMINI_API_KEY on server'}.`,
+                          });
+                          commit((p) => p, 'Updated Backend Server URL', check.normalizedUrl, 'security');
+                          showToast('Backend server URL verified and synced to all users.');
+                        } catch (err) {
+                          setBackendUrlStatus({
+                            ok: false,
+                            text: err instanceof Error ? err.message : 'Failed to save backend URL.',
+                          });
+                        } finally {
+                          setSavingBackendUrl(false);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-xl bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer shrink-0 flex items-center justify-center gap-1.5"
+                    >
+                      {savingBackendUrl ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                      <span>{savingBackendUrl ? 'Testing & Saving...' : 'Test & Save URL'}</span>
+                    </button>
+                  </div>
+                  {backendUrlStatus && (
+                    <div
+                      className={`mt-2 text-[11px] font-semibold ${
+                        backendUrlStatus.ok
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-rose-500'
+                      }`}
+                    >
+                      {backendUrlStatus.text}
+                    </div>
+                  )}
+                  {(backendUrlInput || getRuntimeApiBaseUrl()) && (
+                    <div className="mt-2 flex justify-end">
+                      <button
+                        type="button"
+                        disabled={savingBackendUrl}
+                        onClick={async () => {
+                          setSavingBackendUrl(true);
+                          try {
+                            setBackendUrlInput('');
+                            setRuntimeApiBaseUrl('');
+                            await saveAppRuntimeConfigInFirestore('');
+                            setBackendUrlStatus({ ok: true, text: 'Backend URL removed.' });
+                            showToast('Backend URL removed.');
+                          } catch (err) {
+                            setBackendUrlStatus({
+                              ok: false,
+                              text: err instanceof Error ? err.message : 'Could not clear backend URL.',
+                            });
+                          } finally {
+                            setSavingBackendUrl(false);
+                          }
+                        }}
+                        className="text-[11px] font-semibold text-rose-500 hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        Clear URL
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 {/* Admin-Only Gemini AI Key Configuration */}
                 <div className={cardCls}>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">

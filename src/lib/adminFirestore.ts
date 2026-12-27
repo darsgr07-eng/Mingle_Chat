@@ -434,3 +434,91 @@ export async function saveAdminGeminiConfigInFirestore(params: {
     updatedByEmail: cleanEmail,
   };
 }
+
+const APP_RUNTIME_CONFIG_DOC_ID = 'runtime';
+
+export interface AppRuntimeConfigDoc {
+  configId: string;
+  apiBaseUrl: string;
+}
+
+function sanitizeRuntimeBaseUrl(raw: string): string {
+  const cleaned = (raw || '').trim().replace(/\/+$/, '');
+  if (!cleaned) return '';
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'https:') {
+      throw new Error('Backend Server URL must start with https://');
+    }
+    return `${parsed.protocol}//${parsed.host}`.slice(0, 240);
+  } catch (err) {
+    throw new Error(
+      err instanceof Error && err.message.includes('https://')
+        ? err.message
+        : 'Please enter a valid https:// backend server URL.'
+    );
+  }
+}
+
+export async function fetchAppRuntimeConfigFromFirestore(): Promise<AppRuntimeConfigDoc | null> {
+  const path = `appConfig/${APP_RUNTIME_CONFIG_DOC_ID}`;
+  try {
+    const snap = await getDoc(doc(db, 'appConfig', APP_RUNTIME_CONFIG_DOC_ID));
+    if (!snap.exists()) return null;
+    const data = snap.data() as Partial<AppRuntimeConfigDoc>;
+    return {
+      configId: APP_RUNTIME_CONFIG_DOC_ID,
+      apiBaseUrl: typeof data.apiBaseUrl === 'string' ? data.apiBaseUrl.trim().slice(0, 240) : '',
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.toLowerCase().includes('missing or insufficient permissions')) {
+      return null;
+    }
+    console.warn(`Runtime config fetch warning (${path}):`, err);
+    return null;
+  }
+}
+
+export async function saveAppRuntimeConfigInFirestore(
+  apiBaseUrl: string
+): Promise<AppRuntimeConfigDoc> {
+  const claims = await ensureFreshVerifiedToken();
+  if (!claims.emailVerified) {
+    throw new Error(
+      `Your session for ${claims.email} is not email-verified. Please verify your email or sign in with Google.`
+    );
+  }
+  const cleanUrl = sanitizeRuntimeBaseUrl(apiBaseUrl);
+  const path = `appConfig/${APP_RUNTIME_CONFIG_DOC_ID}`;
+  const ref = doc(db, 'appConfig', APP_RUNTIME_CONFIG_DOC_ID);
+  const existing = await getDoc(ref).catch(() => null);
+
+  if (existing && existing.exists()) {
+    try {
+      await updateDoc(ref, {
+        apiBaseUrl: cleanUrl,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  } else {
+    try {
+      await setDoc(ref, {
+        configId: APP_RUNTIME_CONFIG_DOC_ID,
+        apiBaseUrl: cleanUrl,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, path);
+    }
+  }
+
+  return {
+    configId: APP_RUNTIME_CONFIG_DOC_ID,
+    apiBaseUrl: cleanUrl,
+  };
+}
+

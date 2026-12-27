@@ -67,6 +67,7 @@ import {
   getLocalAssistantReply,
   isStaticMissingBackendResponse,
   markStaticBackendMissing,
+  setRuntimeApiBaseUrl,
   shouldBypassMissingBackend,
 } from './lib/api';
 import {
@@ -163,6 +164,7 @@ import {
 } from './lib/moderationFirestore';
 import {
   fetchAdminGeminiConfigFromFirestore,
+  fetchAppRuntimeConfigFromFirestore,
   isOwnerAdminEmail,
   makeEntityModDocId,
   refreshFreshTokenVerification,
@@ -348,6 +350,37 @@ export default function App() {
       window.removeEventListener('focus', onFocus);
     };
   }, [firebaseUser?.uid, authEmailVerified]);
+
+  useEffect(() => {
+    if (!firebaseUser) return;
+    let cancelled = false;
+    void fetchAppRuntimeConfigFromFirestore().then((cfg) => {
+      if (cancelled || !cfg) return;
+      const normalized = setRuntimeApiBaseUrl(cfg.apiBaseUrl);
+      if (
+        normalized &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted' &&
+        userPushRegisteredUidRef.current !== firebaseUser.uid
+      ) {
+        firebaseUser
+          .getIdToken()
+          .then((token) =>
+            subscribeUserToBackgroundPush(token, { promptIfNeeded: false })
+          )
+          .then((res) => {
+            if (res.backgroundPushActive) {
+              userPushRegisteredUidRef.current = firebaseUser.uid;
+            }
+          })
+          .catch(() => undefined);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseUser]);
 
   useEffect(() => {
     if (!firebaseUser || !effectiveIsAdmin) {

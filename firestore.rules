@@ -1655,5 +1655,44 @@ service cloud.firestore {
 
       allow delete: if false;
     }
+
+    // --- Shared Runtime Backend URL Config (No PII, signed-in get, admin write) ---
+    function isValidAppRuntimeConfig(data) {
+      return data.keys().hasAll([
+        'configId', 'apiBaseUrl', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'configId', 'apiBaseUrl', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.configId)
+      && data.configId.size() <= 64
+      && isStringBounded(data.apiBaseUrl, 0, 240)
+      && data.apiBaseUrl.matches('^$|^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?$')
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    match /appConfig/{configId} {
+      allow get: if isValidId(configId) && isVerifiedUser();
+      allow list: if false;
+
+      allow create: if isValidId(configId)
+        && isAdmin()
+        && isValidAppRuntimeConfig(incoming())
+        && incoming().configId == configId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(configId)
+        && isAdmin()
+        && isValidAppRuntimeConfig(incoming())
+        && incoming().configId == existing().configId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'apiBaseUrl', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
   }
 }

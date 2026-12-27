@@ -1,6 +1,62 @@
+const RUNTIME_API_BASE_URL_STORAGE = 'mingle_runtime_api_base_url';
+let runtimeApiBaseUrlCache: string | null = null;
+
+export function normalizeApiBaseUrl(raw: string): string {
+  const cleaned = (raw || '').trim().replace(/\/+$/, '');
+  if (!cleaned) return '';
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'https:') return '';
+    return `${parsed.protocol}//${parsed.host}`.slice(0, 240);
+  } catch {
+    return '';
+  }
+}
+
+export function getRuntimeApiBaseUrl(): string {
+  if (runtimeApiBaseUrlCache !== null) return runtimeApiBaseUrlCache;
+  if (typeof window === 'undefined') return '';
+  try {
+    runtimeApiBaseUrlCache = normalizeApiBaseUrl(
+      localStorage.getItem(RUNTIME_API_BASE_URL_STORAGE) || ''
+    );
+  } catch {
+    runtimeApiBaseUrlCache = '';
+  }
+  return runtimeApiBaseUrlCache;
+}
+
+export function setRuntimeApiBaseUrl(raw: string): string {
+  const normalized = normalizeApiBaseUrl(raw);
+  runtimeApiBaseUrlCache = normalized;
+  if (normalized) {
+    sessionStaticBackendMissing = false;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      if (normalized) {
+        localStorage.setItem(RUNTIME_API_BASE_URL_STORAGE, normalized);
+      } else {
+        localStorage.removeItem(RUNTIME_API_BASE_URL_STORAGE);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return normalized;
+}
+
+export function getEffectiveApiBaseUrl(): string {
+  const envBase = normalizeApiBaseUrl(
+    ((import.meta as unknown as { env?: { VITE_API_BASE_URL?: string } }).env
+      ?.VITE_API_BASE_URL || '')
+  );
+  return envBase || getRuntimeApiBaseUrl();
+}
+
 export function getApiUrl(path: string): string {
   const normalized = path.startsWith('/') ? path : `/${path}`;
-  const base = ((import.meta as unknown as { env?: { VITE_API_BASE_URL?: string } }).env?.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  const base = getEffectiveApiBaseUrl();
   return base ? `${base}${normalized}` : normalized;
 }
 
@@ -11,7 +67,7 @@ export function markStaticBackendMissing(): void {
 }
 
 export function shouldBypassMissingBackend(): boolean {
-  const base = ((import.meta as unknown as { env?: { VITE_API_BASE_URL?: string } }).env?.VITE_API_BASE_URL || '').trim();
+  const base = getEffectiveApiBaseUrl();
   if (base) return false;
   if (sessionStaticBackendMissing) return true;
   if (typeof window !== 'undefined') {
@@ -21,6 +77,77 @@ export function shouldBypassMissingBackend(): boolean {
     }
   }
   return false;
+}
+
+export async function testBackendServerHealth(rawUrl: string): Promise<{
+  ok: boolean;
+  normalizedUrl: string;
+  hasKey: boolean;
+  pushReady: boolean;
+  error?: string;
+}> {
+  const normalizedUrl = normalizeApiBaseUrl(rawUrl);
+  if (!normalizedUrl) {
+    return {
+      ok: false,
+      normalizedUrl: '',
+      hasKey: false,
+      pushReady: false,
+      error: 'Please enter a valid https:// server URL (e.g. https://minglewavechat-backend.onrender.com).',
+    };
+  }
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+    const timer = controller
+      ? window.setTimeout(() => controller.abort(), 15000)
+      : undefined;
+    const res = await fetch(`${normalizedUrl}/api/health`, {
+      cache: 'no-store',
+      signal: controller?.signal,
+    });
+    if (timer !== undefined) window.clearTimeout(timer);
+    if (!res.ok) {
+      return {
+        ok: false,
+        normalizedUrl,
+        hasKey: false,
+        pushReady: false,
+        error: `Backend returned HTTP ${res.status}. Make sure the server is publicly deployed.`,
+      };
+    }
+    const text = await res.text();
+    const parsed = JSON.parse(text) as {
+      ok?: boolean;
+      hasKey?: boolean;
+      pushReady?: boolean;
+    };
+    if (!parsed?.ok) {
+      return {
+        ok: false,
+        normalizedUrl,
+        hasKey: false,
+        pushReady: false,
+        error: 'URL did not return a valid MingleWaveChat /api/health response.',
+      };
+    }
+    return {
+      ok: true,
+      normalizedUrl,
+      hasKey: Boolean(parsed.hasKey),
+      pushReady: parsed.pushReady !== false,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      normalizedUrl,
+      hasKey: false,
+      pushReady: false,
+      error:
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Server took too long to reply (if using Render free tier, try again in 20s after wake-up).'
+          : 'Could not reach that backend URL (make sure it is public HTTPS without a login wall).',
+    };
+  }
 }
 
 export function isStaticMissingBackendResponse(res: Response, rawText?: string): boolean {

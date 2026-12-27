@@ -581,6 +581,18 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["configId", "geminiApiKey", "updatedByEmail", "createdAt", "updatedAt"]
+    },
+    "AppRuntimeConfig": {
+      "title": "AppRuntimeConfig",
+      "description": "Shared runtime backend URL configuration readable by signed-in users and writable strictly by verified administrators so static deployments like GitHub Pages can connect to a live AI and Web Push backend.",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "apiBaseUrl": { "type": "string", "minLength": 0, "maxLength": 240, "pattern": "^$|^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configId", "apiBaseUrl", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -679,6 +691,10 @@
     "/adminConfig/{configId}": {
       "schema": { "$ref": "#/entities/AdminConfig" },
       "description": "Admin-only system configuration strictly readable and writable by verified administrators."
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AppRuntimeConfig" },
+      "description": "Shared runtime backend URL configuration readable by signed-in users and writable strictly by verified administrators."
     }
   }
 }

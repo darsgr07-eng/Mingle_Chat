@@ -1438,6 +1438,9 @@ async function startServer() {
         /^https:\/\/[a-z0-9-]+\.web\.app$/i.test(origin!) ||
         /^https:\/\/[a-z0-9-]+\.firebaseapp\.com$/i.test(origin!) ||
         /^https:\/\/[a-z0-9-]+\.run\.app$/i.test(origin!) ||
+        /^https:\/\/[a-z0-9-]+\.onrender\.com$/i.test(origin!) ||
+        /^https:\/\/[a-z0-9-]+\.up\.railway\.app$/i.test(origin!) ||
+        /^https:\/\/[a-z0-9-]+\.koyeb\.app$/i.test(origin!) ||
         /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin!) ||
         /^(capacitor|ionic|app):\/\/localhost(:\d+)?$/i.test(origin!) ||
         /^https:\/\/(www\.)?minglewavechat\.com$/i.test(origin!));
@@ -1477,6 +1480,7 @@ async function startServer() {
     res.json({
       ok: true,
       hasKey: Boolean(process.env.GEMINI_API_KEY),
+      pushReady: Boolean(pushStore.vapidPublicKey && pushStore.vapidPrivateKey),
       emailConfigured: hasAnyEmailProviderConfigured(),
       upiConfigured: cfg.upiConfigured,
       cardConfigured: cfg.cardConfigured,

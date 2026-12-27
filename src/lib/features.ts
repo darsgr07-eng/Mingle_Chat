@@ -381,6 +381,7 @@ export interface MingleFeatureState {
   groupsAddVisibility: VisibilityOption;
   silenceUnknownCallers: boolean;
   announceCallerName: boolean;
+  twoStepEnabled: boolean;
   twoStepPin: string;
   appPasscode: string;
   biometricLockEnabled: boolean;
@@ -474,6 +475,7 @@ export const DEFAULT_FEATURE_STATE: MingleFeatureState = {
   groupsAddVisibility: 'everyone',
   silenceUnknownCallers: false,
   announceCallerName: true,
+  twoStepEnabled: false,
   twoStepPin: '',
   appPasscode: '',
   biometricLockEnabled: false,
@@ -534,6 +536,10 @@ export function loadFeatureState(uid: string): MingleFeatureState {
       premiumExpiresAtMs: 0,
       premiumPlanId: '',
       premiumPaymentId: '',
+      twoStepEnabled:
+        typeof parsed.twoStepEnabled === 'boolean'
+          ? parsed.twoStepEnabled
+          : Boolean(parsed.twoStepPin),
       blockedNumbers: Array.isArray(parsed.blockedNumbers) ? parsed.blockedNumbers : [],
       spamReportedUids: Array.isArray(parsed.spamReportedUids) ? parsed.spamReportedUids : [],
       familyMembers: Array.isArray(parsed.familyMembers) ? parsed.familyMembers : [],

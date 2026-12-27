@@ -289,6 +289,7 @@ export default function App() {
   } | null>(null);
   const [suite, setSuite] = useState<MingleSuiteState>(DEFAULT_SUITE_STATE);
   const [appUnlocked, setAppUnlocked] = useState(false);
+  const [twoStepVerified, setTwoStepVerified] = useState(true);
   const [activeCallIsGhost, setActiveCallIsGhost] = useState(false);
   const loadedFeaturesUidRef = useRef<string>('');
   const featuresRef = useRef<MingleFeatureState>(features);
@@ -463,6 +464,13 @@ export default function App() {
         };
         if (account?.uid) {
           saveFeatureState(account.uid, next);
+          if (next.twoStepEnabled && next.twoStepPin && (!prev.twoStepEnabled || prev.twoStepPin !== next.twoStepPin)) {
+            try {
+              sessionStorage.setItem(`mingle_2sv_${account.uid}`, '1');
+            } catch {
+              // Ignore storage errors
+            }
+          }
         }
         return next;
       });
@@ -746,6 +754,13 @@ export default function App() {
     setFeatures(updated);
     saveFeatureState(account.uid, updated);
     setAppUnlocked(!updated.appPasscode);
+    let session2svOk = false;
+    try {
+      session2svOk = sessionStorage.getItem(`mingle_2sv_${account.uid}`) === '1';
+    } catch {
+      session2svOk = false;
+    }
+    setTwoStepVerified(!(updated.twoStepEnabled && updated.twoStepPin) || session2svOk);
   }, [account?.uid, account?.email, account?.displayName, account?.photoURL]);
   const [preferredLanguage, setPreferredLanguage] = useState<PreferredLanguage>(() => {
     try {
@@ -2009,7 +2024,15 @@ export default function App() {
     setSettingsSection(null);
     setActiveTab('chats');
     setMyModeration(null);
+    if (uidToMarkOffline) {
+      try {
+        sessionStorage.removeItem(`mingle_2sv_${uidToMarkOffline}`);
+      } catch {
+        // Ignore storage errors
+      }
+    }
     setAppUnlocked(false);
+    setTwoStepVerified(false);
     setAuthEmailVerified(false);
     setChats([]);
     setMessagesByChat({});
@@ -5877,6 +5900,27 @@ export default function App() {
           </button>
         </div>
       </div>
+    );
+  }
+
+  if (features.twoStepEnabled && features.twoStepPin && !twoStepVerified) {
+    return (
+      <AppLockModal
+        mode="two_step"
+        expectedPin={features.twoStepPin}
+        biometricEnabled={false}
+        onUnlock={() => {
+          if (account?.uid) {
+            try {
+              sessionStorage.setItem(`mingle_2sv_${account.uid}`, '1');
+            } catch {
+              // Ignore storage errors
+            }
+          }
+          setTwoStepVerified(true);
+        }}
+        onSignOut={() => void handleLogout()}
+      />
     );
   }
 

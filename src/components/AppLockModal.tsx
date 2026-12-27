@@ -1,19 +1,31 @@
-import React, { useState } from 'react';
-import { Fingerprint, Lock, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Fingerprint, KeyRound, Lock, LogOut, ShieldCheck } from 'lucide-react';
 
 interface AppLockModalProps {
   expectedPin: string;
   biometricEnabled: boolean;
   onUnlock: () => void;
+  mode?: 'app_lock' | 'two_step';
+  onSignOut?: () => void;
 }
 
 export const AppLockModal: React.FC<AppLockModalProps> = ({
   expectedPin,
   biometricEnabled,
   onUnlock,
+  mode = 'app_lock',
+  onSignOut,
 }) => {
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    setPin('');
+    setError('');
+  }, [mode, expectedPin]);
+
+  const isTwoStep = mode === 'two_step';
+  const showBiometric = biometricEnabled && !isTwoStep;
 
   const handleDigit = (d: string) => {
     setError('');
@@ -24,7 +36,11 @@ export const AppLockModal: React.FC<AppLockModalProps> = ({
       if (next === expectedPin) {
         onUnlock();
       } else {
-        setError('Incorrect passcode! Please try again.');
+        setError(
+          isTwoStep
+            ? 'Incorrect Two-Step PIN! Please try again.'
+            : 'Incorrect passcode! Please try again.'
+        );
         window.setTimeout(() => setPin(''), 300);
       }
     }
@@ -73,12 +89,20 @@ export const AppLockModal: React.FC<AppLockModalProps> = ({
     <div className="fixed inset-0 z-[100] bg-[#0E1621] text-white flex flex-col items-center justify-center p-6">
       <div className="w-full max-w-xs text-center space-y-6">
         <div className="w-16 h-16 rounded-full bg-[#1682FB]/20 border border-[#1682FB]/40 flex items-center justify-center mx-auto">
-          <Lock className="w-8 h-8 text-[#2AABEE]" />
+          {isTwoStep ? (
+            <KeyRound className="w-8 h-8 text-[#2AABEE]" />
+          ) : (
+            <Lock className="w-8 h-8 text-[#2AABEE]" />
+          )}
         </div>
         <div className="space-y-1">
-          <h2 className="text-xl font-bold">MingleWaveChat Locked</h2>
+          <h2 className="text-xl font-bold">
+            {isTwoStep ? 'Two-Step Verification' : 'MingleWaveChat Locked'}
+          </h2>
           <p className="text-xs text-white/70">
-            Enter your {expectedPin.length}-digit passcode to unlock
+            {isTwoStep
+              ? `Enter your ${expectedPin.length}-digit Two-Step PIN to continue`
+              : `Enter your ${expectedPin.length}-digit passcode to unlock`}
           </p>
         </div>
 
@@ -108,7 +132,7 @@ export const AppLockModal: React.FC<AppLockModalProps> = ({
               {d}
             </button>
           ))}
-          {biometricEnabled ? (
+          {showBiometric ? (
             <button
               type="button"
               onClick={handleBiometricUnlock}
@@ -137,6 +161,17 @@ export const AppLockModal: React.FC<AppLockModalProps> = ({
             DEL
           </button>
         </div>
+
+        {isTwoStep && onSignOut && (
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="mx-auto inline-flex items-center gap-1.5 text-xs font-medium text-white/60 hover:text-white cursor-pointer pt-1"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign Out / Switch Account</span>
+          </button>
+        )}
       </div>
     </div>
   );

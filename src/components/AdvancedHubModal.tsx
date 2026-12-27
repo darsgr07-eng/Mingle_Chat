@@ -327,7 +327,7 @@ export const AdvancedHubModal: React.FC<AdvancedHubModalProps> = ({
 
   const securityScore = useMemo(() => {
     let score = 45;
-    if (features.twoStepPin) score += 15;
+    if (features.twoStepEnabled && features.twoStepPin) score += 15;
     if (features.appPasscode) score += 10;
     if (features.autoBlockSpam) score += 10;
     if (hub.loginAlerts) score += 10;

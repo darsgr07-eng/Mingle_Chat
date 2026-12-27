@@ -276,6 +276,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [updatingReportId, setUpdatingReportId] = useState<string | null>(null);
   const [pinDraft, setPinDraft] = useState('');
   const [twoStepDraft, setTwoStepDraft] = useState('');
+  const [twoStepError, setTwoStepError] = useState('');
   const [bioAvailable, setBioAvailable] = useState(false);
 
   useEffect(() => {
@@ -319,6 +320,142 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const flashSaved = (msg: string) => {
     setSavedNotice(msg);
     window.setTimeout(() => setSavedNotice(''), 2200);
+  };
+
+  const renderTwoStepVerificationCard = () => {
+    if (!features || !onUpdateFeatures) return null;
+    const isTwoStepOn = Boolean(features.twoStepEnabled && features.twoStepPin);
+    const hasSavedPin = Boolean(features.twoStepPin);
+
+    const handleToggleTwoStep = () => {
+      setTwoStepError('');
+      if (isTwoStepOn) {
+        onUpdateFeatures((prev) => ({ ...prev, twoStepEnabled: false }));
+        flashSaved('Two-step verification turned OFF');
+        return;
+      }
+      if (features.twoStepPin.length >= 4) {
+        onUpdateFeatures((prev) => ({ ...prev, twoStepEnabled: true }));
+        flashSaved('Two-step verification turned ON');
+        return;
+      }
+      if (twoStepDraft.length >= 4) {
+        onUpdateFeatures((prev) => ({
+          ...prev,
+          twoStepPin: twoStepDraft,
+          twoStepEnabled: true,
+        }));
+        setTwoStepDraft('');
+        flashSaved('Two-step verification turned ON');
+        return;
+      }
+      setTwoStepError('Please enter a 4-6 digit PIN below first to turn it ON.');
+    };
+
+    const handleSaveTwoStepPin = () => {
+      if (twoStepDraft.length < 4) {
+        setTwoStepError('PIN must be 4 to 6 digits.');
+        return;
+      }
+      setTwoStepError('');
+      onUpdateFeatures((prev) => ({
+        ...prev,
+        twoStepPin: twoStepDraft,
+        twoStepEnabled: true,
+      }));
+      setTwoStepDraft('');
+      flashSaved('Two-step verification turned ON');
+    };
+
+    return (
+      <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <KeyRound className="w-4 h-4 text-[#1682FB] shrink-0" />
+            <span className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC] truncate">
+              Two-Step Verification
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
+                isTwoStepOn
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                  : 'bg-black/10 dark:bg-white/10 text-[#657A94] dark:text-[#8DA2C0]'
+              }`}
+            >
+              {isTwoStepOn ? 'ON' : 'OFF'}
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isTwoStepOn}
+            aria-label="Toggle Two-Step Verification"
+            onClick={handleToggleTwoStep}
+            className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 ${
+              isTwoStepOn ? 'bg-[#1682FB]' : 'bg-[#7C92AD]/40'
+            }`}
+          >
+            <div
+              className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                isTwoStepOn ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <p className="text-[11px] text-[#657A94] dark:text-[#8DA2C0]">
+          {isTwoStepOn
+            ? 'ON — Your PIN is asked when starting a new session or reopening the app.'
+            : hasSavedPin
+              ? 'OFF — Your PIN is saved. Turn the switch ON anytime to re-enable.'
+              : 'OFF — Set a 4-6 digit PIN and turn ON for extra account protection.'}
+        </p>
+
+        <div className="flex gap-2">
+          <input
+            type="password"
+            inputMode="numeric"
+            maxLength={6}
+            value={twoStepDraft}
+            onChange={(e) => {
+              setTwoStepError('');
+              setTwoStepDraft(e.target.value.replace(/\D/g, '').slice(0, 6));
+            }}
+            placeholder={hasSavedPin ? 'Change 4-6 digit PIN' : 'Set 4-6 digit PIN'}
+            className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={handleSaveTwoStepPin}
+            className="px-3.5 py-2 rounded-xl bg-[#1682FB] text-white text-xs font-semibold cursor-pointer shrink-0"
+          >
+            {hasSavedPin ? 'Update' : 'Save & On'}
+          </button>
+          {hasSavedPin && (
+            <button
+              type="button"
+              onClick={() => {
+                setTwoStepError('');
+                setTwoStepDraft('');
+                onUpdateFeatures((prev) => ({
+                  ...prev,
+                  twoStepPin: '',
+                  twoStepEnabled: false,
+                }));
+                flashSaved('Two-step PIN removed');
+              }}
+              className="px-2.5 py-2 rounded-xl bg-red-500/15 text-red-500 text-xs font-semibold cursor-pointer shrink-0"
+            >
+              Remove
+            </button>
+          )}
+        </div>
+
+        {twoStepError && (
+          <p className="text-[11px] font-medium text-red-500">{twoStepError}</p>
+        )}
+      </div>
+    );
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -1450,6 +1587,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </form>
             )}
 
+            {renderTwoStepVerificationCard()}
+
             <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-start gap-3">
               <Shield className="w-5 h-5 text-[#1682FB] shrink-0 mt-0.5" />
               <div>
@@ -1564,7 +1703,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {features && (() => {
               const checks = [
                 hasPremiumFeature(features, 'hidePhoneNumber') && features.hidePhoneNumber,
-                Boolean(features.twoStepPin),
+                Boolean(features.twoStepEnabled && features.twoStepPin),
                 Boolean(features.appPasscode),
                 features.silenceUnknownCallers,
                 features.encryptedBackupsEnabled,
@@ -1979,35 +2118,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     );
                   })()}
 
-                  {/* Two-Step Verification PIN */}
-                  <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">
-                    <div className="text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC]">
-                      Two-Step Verification PIN {features.twoStepPin ? '✓ Enabled' : ''}
-                    </div>
-                    <div className="flex gap-2">
-                      <input
-                        type="password"
-                        inputMode="numeric"
-                        maxLength={6}
-                        value={twoStepDraft}
-                        onChange={(e) => setTwoStepDraft(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                        placeholder={features.twoStepPin ? 'New 4-6 digit PIN' : 'Set 4-6 digit PIN'}
-                        className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (twoStepDraft.length < 4) return;
-                          onUpdateFeatures((prev) => ({ ...prev, twoStepPin: twoStepDraft }));
-                          setTwoStepDraft('');
-                          flashSaved('2-step PIN saved');
-                        }}
-                        className="px-3.5 py-2 rounded-xl bg-[#1682FB] text-white text-xs font-semibold cursor-pointer"
-                      >
-                        Save
-                      </button>
-                    </div>
-                  </div>
+                  {/* Two-Step Verification */}
+                  {renderTwoStepVerificationCard()}
 
                   {/* App Passcode Lock & Biometric */}
                   <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2.5">

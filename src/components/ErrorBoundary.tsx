@@ -47,7 +47,7 @@ export class ErrorBoundary extends React.Component<
             </p>
             <button
               onClick={() => window.location.reload()}
-              className="w-full py-2.5 px-4 rounded-xl bg-[#1682FB] hover:bg-[#008F72] text-white font-medium text-sm transition-colors cursor-pointer"
+              className="w-full py-2.5 px-4 rounded-xl bg-[#3390EC] hover:brightness-110 text-white font-medium text-sm transition-colors cursor-pointer"
             >
               Reload MingleWaveChat
             </button>

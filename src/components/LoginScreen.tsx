@@ -2,7 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Camera,
+  Check,
   CheckCircle2,
+  Copy,
+  ExternalLink,
   Eye,
   EyeOff,
   KeyRound,
@@ -12,11 +15,13 @@ import {
   MessageCircle,
   QrCode,
   RefreshCw,
+  Send,
   ShieldCheck,
   Sparkles,
   User,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
+import { CaptchaWidget } from './CaptchaWidget';
 import { QrCodeModal, type MingleQrPayload } from './QrCodeModal';
 import { apiFetch } from '../lib/api';
 import {
@@ -25,6 +30,11 @@ import {
   isValidIndianTenDigits,
 } from '../lib/firebase';
 import { ABOUT_PRESETS, compressImageToDataUrl } from '../lib/seedData';
+import {
+  calculateAgeFromDob,
+  loadPendingParentalSetup,
+  savePendingParentalSetup,
+} from '../lib/suiteStore';
 import type { UserAccount } from '../types/whatsapp';
 
 interface LoginScreenProps {
@@ -73,6 +83,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [otpBusy, setOtpBusy] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [resetNotice, setResetNotice] = useState<string | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
+  const [dob, setDob] = useState<string>(() => loadPendingParentalSetup()?.dob || '');
+  const [guardianDob, setGuardianDob] = useState<string>('');
+  const [parentPin, setParentPin] = useState<string>(() => loadPendingParentalSetup()?.parentPin || '');
+  const [parentConsentChecked, setParentConsentChecked] = useState<boolean>(
+    () => Boolean(loadPendingParentalSetup()?.parentalApproved)
+  );
+  const [captchaVerified, setCaptchaVerified] = useState(false);
+  const [captchaResetNonce, setCaptchaResetNonce] = useState(0);
   const localOtpRef = useRef<{
     email: string;
     purpose: 'login' | 'signup';
@@ -109,6 +128,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     }
   }, [pendingQrLogin]);
 
+  useEffect(() => {
+    if (error) {
+      setCaptchaVerified(false);
+      setCaptchaResetNonce((n) => n + 1);
+    }
+  }, [error]);
+
   const switchMode = (next: 'signin' | 'signup') => {
     setAuthMode(next);
     setStep('form');
@@ -121,9 +147,57 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     localOtpRef.current = null;
   };
 
-  const validateCredentialsForm = (): boolean => {
+  const calculatedAge = calculateAgeFromDob(dob);
+  const needsParentApproval = calculatedAge !== null && calculatedAge < 13;
+
+  const ensureDobAndParentConsent = (): boolean => {
     setLocalError(null);
     setResetNotice(null);
+    const age = calculateAgeFromDob(dob);
+    if (age === null) {
+      setLocalError('Please enter your valid Birth Date (Date of Birth) before continuing.');
+      return false;
+    }
+    if (age < 13) {
+      const guardianAge = calculateAgeFromDob(guardianDob);
+      if (guardianAge === null || guardianAge < 18) {
+        setLocalError(
+          `Age kam hai (${age} yrs — Under 13): Is app ko use karne ke liye Parent / Guardian (18+) ki permission aur Guardian Birth Date zaroori hai.`
+        );
+        return false;
+      }
+      if (!/^\d{4}$/.test(parentPin.trim())) {
+        setLocalError(
+          'Parent / Guardian approval ke liye 4-digit Parent Control PIN set karna zaroori hai.'
+        );
+        return false;
+      }
+      if (!parentConsentChecked) {
+        setLocalError('Please tick the Parent / Guardian consent checkbox to approve access.');
+        return false;
+      }
+      savePendingParentalSetup({
+        dob,
+        parentalApproved: true,
+        parentPin: parentPin.trim(),
+      });
+      return true;
+    }
+    savePendingParentalSetup({ dob, parentalApproved: false });
+    return true;
+  };
+
+  const ensureCaptchaPassed = (): boolean => {
+    if (!captchaVerified) {
+      setLocalError('Please solve the Human Security CAPTCHA check first.');
+      return false;
+    }
+    return true;
+  };
+
+  const validateCredentialsForm = (): boolean => {
+    if (!ensureDobAndParentConsent()) return false;
+    if (!ensureCaptchaPassed()) return false;
     const cleanEmail = email.trim().toLowerCase();
     if (authMode === 'signup' && fullName.trim().length < 2) {
       setLocalError('Please enter your full name (minimum 2 characters).');
@@ -420,6 +494,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const handleResetPasswordClick = async () => {
     setLocalError(null);
     setResetNotice(null);
+    if (!ensureCaptchaPassed()) return;
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setLocalError('Enter your email address first to receive a password reset link.');
@@ -435,58 +510,34 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   const isBusy = loading || otpBusy;
   const displayError = localError || error;
+  const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+  const showDomainFixCard =
+    Boolean(displayError) &&
+    Boolean(currentHost) &&
+    (displayError?.includes('Authorized Domains') ||
+      displayError?.includes('Authorized domains') ||
+      displayError?.includes('unauthorized-domain') ||
+      displayError?.includes('auth/internal-error'));
 
   return (
-    <div className="min-h-[100dvh] relative overflow-y-auto bg-[#071117] dark:bg-[#060D12] flex flex-col items-center justify-center p-4 sm:p-6">
-      {/* Atmospheric ambient lighting */}
-      <div
-        className="pointer-events-none fixed inset-0 overflow-hidden"
-        aria-hidden="true"
-      >
-        <div className="absolute -top-28 -left-24 w-80 h-80 rounded-full bg-[#1682FB]/25 blur-[110px]" />
-        <div className="absolute -bottom-32 -right-20 w-96 h-96 rounded-full bg-sky-500/20 blur-[130px]" />
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[540px] h-[540px] rounded-full bg-blue-900/25 blur-[140px]" />
-      </div>
-
-      <div className="relative z-10 w-full max-w-[440px] bg-white/95 dark:bg-[#111B2E]/95 backdrop-blur-xl rounded-[28px] shadow-[0_24px_80px_rgba(0,0,0,0.45)] border border-white/20 dark:border-white/10 overflow-hidden">
-        {/* Top Accent Strip */}
-        <div className="h-1 w-full bg-gradient-to-r from-[#2AABEE] via-[#1682FB] to-cyan-400" />
-
-        {/* Modern Brand Header */}
-        <div className="relative px-6 pt-7 pb-5 text-center bg-gradient-to-b from-[#1682FB]/12 via-transparent to-transparent">
-          <div className="relative w-16 h-16 mx-auto mb-3.5">
-            <div className="absolute inset-0 rounded-2xl bg-gradient-to-tr from-[#1682FB] to-[#2AABEE] blur-md opacity-55" />
-            <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-tr from-[#1668C7] via-[#1682FB] to-[#2AABEE] text-white flex items-center justify-center shadow-lg border border-white/25">
-              <MessageCircle className="w-8 h-8 fill-white/20" />
-            </div>
+    <div className="min-h-[100dvh] relative overflow-y-auto bg-[#F4F4F5] dark:bg-[#0E1621] flex flex-col items-center justify-center p-4 sm:p-6">
+      <div className="relative z-10 w-full max-w-[420px] bg-white dark:bg-[#17212B] rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.08)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.45)] border border-black/[0.06] dark:border-white/[0.07] overflow-hidden">
+        {/* Telegram Paper Plane Header */}
+        <div className="px-6 pt-8 pb-4 text-center">
+          <div className="w-16 h-16 mx-auto mb-3.5 rounded-full bg-[#3390EC] text-white flex items-center justify-center shadow-md shadow-[#3390EC]/25">
+            <Send className="w-7 h-7 -ml-0.5 mt-0.5" />
           </div>
-          <h1 className="text-[22px] font-bold text-[#0B1220] dark:text-white tracking-tight">
+          <h1 className="text-[22px] font-bold text-[#0F1419] dark:text-white tracking-tight">
             MingleWaveChat
           </h1>
-          <p className="text-xs text-[#4D627B] dark:text-[#9FB0BA] mt-1 leading-relaxed">
-            Private messaging, HD voice & video calls, and smart AI in Kashmiri, Urdu, Hindi & English.
+          <p className="text-xs text-[#707579] dark:text-[#7F91A4] mt-1 leading-relaxed">
+            Fast, encrypted Telegram-style messaging, voice & video calls, and smart AI.
           </p>
-          <div className="mt-3 flex items-center justify-center gap-3 text-[10.5px] font-semibold text-[#1668C7] dark:text-[#2AABEE]">
-            <span className="inline-flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Encrypted
-            </span>
-            <span className="opacity-35">•</span>
-            <span className="inline-flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5" />
-              AI Built-In
-            </span>
-            <span className="opacity-35">•</span>
-            <span className="inline-flex items-center gap-1">
-              <QrCode className="w-3.5 h-3.5" />
-              QR Sign-In
-            </span>
-          </div>
         </div>
 
         <div className="px-5 sm:px-6 pb-6 space-y-4">
           {pendingQrLogin && (
-            <div className="p-3.5 rounded-2xl bg-[#1682FB]/12 border border-[#1682FB]/35 text-xs text-[#1668C7] dark:text-[#2AABEE] space-y-1">
+            <div className="p-3.5 rounded-xl bg-[#3390EC]/10 border border-[#3390EC]/30 text-xs text-[#3390EC] dark:text-[#6AB2F2] space-y-1">
               <div className="font-semibold">
                 QR Code scanned for {pendingQrLogin.displayName}
               </div>
@@ -496,16 +547,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
           )}
 
-          {/* Segmented Mode Tabs */}
-          <div className="grid grid-cols-2 p-1 rounded-2xl bg-[#E9EDF0] dark:bg-[#0E1621] border border-black/5 dark:border-white/5 gap-1">
+          {/* Telegram Clean Underline Tabs */}
+          <div className="grid grid-cols-2 border-b border-black/[0.08] dark:border-white/[0.08]">
             <button
               type="button"
               onClick={() => switchMode('signin')}
               disabled={isBusy}
-              className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              className={`py-2.5 px-3 text-xs font-bold transition-colors cursor-pointer border-b-2 -mb-px ${
                 authMode === 'signin'
-                  ? 'bg-white dark:bg-[#1E2B33] text-[#1668C7] dark:text-[#2AABEE] shadow-sm'
-                  : 'text-[#4D627B] dark:text-[#8FA1AB] hover:text-[#0B1220] dark:hover:text-white'
+                  ? 'border-[#3390EC] text-[#3390EC]'
+                  : 'border-transparent text-[#707579] dark:text-[#7F91A4] hover:text-[#0F1419] dark:hover:text-white'
               }`}
             >
               Sign In
@@ -514,10 +565,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               type="button"
               onClick={() => switchMode('signup')}
               disabled={isBusy}
-              className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              className={`py-2.5 px-3 text-xs font-bold transition-colors cursor-pointer border-b-2 -mb-px ${
                 authMode === 'signup'
-                  ? 'bg-white dark:bg-[#1E2B33] text-[#1668C7] dark:text-[#2AABEE] shadow-sm'
-                  : 'text-[#4D627B] dark:text-[#8FA1AB] hover:text-[#0B1220] dark:hover:text-white'
+                  ? 'border-[#3390EC] text-[#3390EC]'
+                  : 'border-transparent text-[#707579] dark:text-[#7F91A4] hover:text-[#0F1419] dark:hover:text-white'
               }`}
             >
               Create Account
@@ -532,8 +583,53 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           )}
 
           {displayError && (
-            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-xs text-red-600 dark:text-red-400 leading-relaxed">
-              {displayError}
+            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-xs text-red-600 dark:text-red-400 leading-relaxed space-y-2.5">
+              <div>{displayError}</div>
+              {showDomainFixCard && (
+                <div className="p-2.5 rounded-lg bg-white/85 dark:bg-[#0E1621]/90 border border-red-500/20 text-[#0B1220] dark:text-[#EEF4FC] space-y-2">
+                  <div className="font-semibold text-[11px]">
+                    Quick Fix for {currentHost} (Google / GitHub Sign-In):
+                  </div>
+                  <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-[#F2F4F6] dark:bg-[#17212B] font-mono text-[11px]">
+                    <span className="truncate">{currentHost}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(currentHost).catch(() => undefined);
+                        setCopiedDomain(true);
+                        window.setTimeout(() => setCopiedDomain(false), 2000);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#3390EC] text-white text-[10px] font-sans font-semibold shrink-0 cursor-pointer"
+                    >
+                      {copiedDomain ? (
+                        <>
+                          <Check className="w-3 h-3" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" />
+                          <span>Copy Domain</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <a
+                      href="https://console.firebase.google.com/project/gen-lang-client-0845555260/authentication/settings"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#3390EC] text-white text-[11px] font-semibold hover:brightness-110"
+                    >
+                      <span>Open Firebase Authorized Domains</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                    <span className="text-[10.5px] text-[#657A94] dark:text-[#8FA1AB]">
+                      Or sign in immediately with Email & Password above
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -633,10 +729,108 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </div>
               </div>
 
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-[11px] font-semibold text-[#4D627B] dark:text-[#9FB0BA]">
+                    Date of Birth (Birth Date) *
+                  </label>
+                  {calculatedAge !== null && (
+                    <span
+                      className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full ${
+                        calculatedAge < 13
+                          ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                          : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    >
+                      Age: {calculatedAge} yrs {calculatedAge < 13 ? '· Parent Needed' : ''}
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="date"
+                  max={new Date().toISOString().split('T')[0]}
+                  value={dob}
+                  onChange={(e) => {
+                    setLocalError(null);
+                    setDob(e.target.value);
+                  }}
+                  className="w-full bg-[#F2F4F6] dark:bg-[#1B2830] border border-black/5 dark:border-white/5 rounded-2xl px-3.5 py-2.5 text-sm text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:border-[#1682FB] focus:ring-2 focus:ring-[#1682FB]/25"
+                />
+              </div>
+
+              {needsParentApproval && (
+                <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/35 space-y-2.5 text-xs">
+                  <div className="font-bold text-rose-600 dark:text-rose-400">
+                    Age kam hai (Under 13): Parent / Guardian ki zaroorat hai
+                  </div>
+                  <p className="text-[11px] text-[#4D627B] dark:text-[#9FB0BA] leading-relaxed">
+                    Is app ko 13 saal se kam umr ke users bina Parent permission ke use nahi kar sakte. Guardian (18+) Birth Date aur 4-digit Parent PIN enter karein:
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10.5px] font-semibold text-[#4D627B] dark:text-[#9FB0BA] mb-1">
+                        Parent / Guardian DOB (18+)
+                      </label>
+                      <input
+                        type="date"
+                        max={new Date().toISOString().split('T')[0]}
+                        value={guardianDob}
+                        onChange={(e) => {
+                          setLocalError(null);
+                          setGuardianDob(e.target.value);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-[#0E1621] border border-black/10 dark:border-white/10 text-xs text-[#0B1220] dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10.5px] font-semibold text-[#4D627B] dark:text-[#9FB0BA] mb-1">
+                        Set 4-Digit Parent PIN
+                      </label>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={parentPin}
+                        onChange={(e) => {
+                          setLocalError(null);
+                          setParentPin(e.target.value.replace(/\D/g, '').slice(0, 4));
+                        }}
+                        placeholder="e.g. 1234"
+                        className="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-[#0E1621] border border-black/10 dark:border-white/10 text-xs font-mono tracking-widest text-[#0B1220] dark:text-white"
+                      />
+                    </div>
+                  </div>
+                  <label className="flex items-start gap-2 text-[11px] font-medium text-[#0B1220] dark:text-[#EEF4FC] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={parentConsentChecked}
+                      onChange={(e) => {
+                        setLocalError(null);
+                        setParentConsentChecked(e.target.checked);
+                      }}
+                      className="mt-0.5 accent-[#3390EC]"
+                    />
+                    <span>
+                      Main Parent / Guardian hoon aur Parental Controls + Screen Time limit ke saath access approve karta/karti hoon.
+                    </span>
+                  </label>
+                </div>
+              )}
+
+              <CaptchaWidget
+                verified={captchaVerified}
+                onVerifiedChange={(ok) => {
+                  if (ok) setLocalError(null);
+                  setCaptchaVerified(ok);
+                }}
+                resetSignal={captchaResetNonce}
+                disabled={isBusy}
+              />
+
               <button
                 type="submit"
                 disabled={isBusy}
-                className="w-full min-h-[48px] py-2.5 px-5 rounded-2xl bg-gradient-to-r from-[#1682FB] via-[#009A7A] to-[#1668C7] hover:brightness-110 active:scale-[0.99] disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-[0_8px_24px_rgba(0,168,132,0.32)]"
+                className="w-full min-h-[46px] py-2.5 px-5 rounded-xl bg-[#3390EC] hover:brightness-110 active:scale-[0.99] disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
               >
                 {otpBusy ? (
                   <>
@@ -661,7 +855,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   type="button"
                   onClick={handleDirectPasswordLogin}
                   disabled={isBusy}
-                  className="w-full py-1.5 text-center text-xs font-semibold text-[#4D627B] dark:text-[#9FB0BA] hover:text-[#1668C7] dark:hover:text-[#2AABEE] cursor-pointer"
+                  className="w-full py-1.5 text-center text-xs font-semibold text-[#3390EC] hover:underline cursor-pointer"
                 >
                   Or sign in directly with password
                 </button>
@@ -669,7 +863,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </form>
           ) : (
             <form onSubmit={handleVerifyOtpAndContinue} className="space-y-3">
-              <div className="flex items-center justify-between text-xs text-[#4D627B] dark:text-[#9DB2CB] bg-[#EFF3F8] dark:bg-[#233245] px-3 py-2 rounded-xl">
+              <div className="flex items-center justify-between text-xs text-[#707579] dark:text-[#7F91A4] bg-[#F4F4F5] dark:bg-[#242F3D] px-3 py-2 rounded-xl">
                 <span className="truncate font-medium">
                   Verifying: {email.trim().toLowerCase()}
                 </span>
@@ -680,14 +874,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     setOtpInput('');
                     setLocalError(null);
                   }}
-                  className="text-[#1668C7] dark:text-[#1682FB] font-semibold ml-2 shrink-0 cursor-pointer"
+                  className="text-[#3390EC] font-semibold ml-2 shrink-0 cursor-pointer"
                 >
                   Change
                 </button>
               </div>
 
               {otpNotice && (
-                <div className="p-3 rounded-xl bg-[#1682FB]/10 border border-[#1682FB]/30 text-xs text-[#1668C7] dark:text-[#2AABEE] space-y-2">
+                <div className="p-3 rounded-xl bg-[#3390EC]/10 border border-[#3390EC]/25 text-xs text-[#3390EC] dark:text-[#6AB2F2] space-y-2">
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                     <div className="space-y-1">
@@ -700,14 +894,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     </div>
                   </div>
                   {fallbackOtp && (
-                    <div className="flex items-center justify-between gap-2 bg-white dark:bg-[#17212B] rounded-lg px-3 py-2 border border-[#1682FB]/30">
-                      <span className="font-mono text-base font-bold tracking-[0.25em] text-[#0B1220] dark:text-white">
+                    <div className="flex items-center justify-between gap-2 bg-white dark:bg-[#0E1621] rounded-lg px-3 py-2 border border-[#3390EC]/30">
+                      <span className="font-mono text-base font-bold tracking-[0.25em] text-[#0F1419] dark:text-white">
                         {fallbackOtp}
                       </span>
                       <button
                         type="button"
                         onClick={() => setOtpInput(fallbackOtp)}
-                        className="px-2.5 py-1 rounded-full bg-[#1682FB] text-white text-[11px] font-semibold cursor-pointer"
+                        className="px-2.5 py-1 rounded-lg bg-[#3390EC] text-white text-[11px] font-semibold cursor-pointer"
                       >
                         Auto-fill
                       </button>
@@ -718,14 +912,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-semibold text-[#4D627B] dark:text-[#9DB2CB]">
+                  <label className="text-[11px] font-semibold text-[#707579] dark:text-[#7F91A4]">
                     Enter 6-Digit Email OTP
                   </label>
                   <button
                     type="button"
                     disabled={isBusy || resendSec > 0}
                     onClick={handleRequestOtp}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1668C7] dark:text-[#1682FB] disabled:opacity-50 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#3390EC] disabled:opacity-50 cursor-pointer"
                   >
                     <RefreshCw className="w-3 h-3" />
                     <span>{resendSec > 0 ? `Resend (${resendSec}s)` : 'Resend OTP'}</span>
@@ -742,14 +936,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6));
                   }}
                   placeholder="••••••"
-                  className="w-full px-4 py-3 text-center text-lg font-mono font-bold tracking-[0.4em] bg-[#EFF3F8] dark:bg-[#233245] rounded-xl text-[#0B1220] dark:text-[#EEF4FC] placeholder:text-[#7C92AD] focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
+                  className="w-full px-4 py-3 text-center text-lg font-mono font-bold tracking-[0.4em] bg-[#F4F4F5] dark:bg-[#242F3D] rounded-xl text-[#0F1419] dark:text-white placeholder:text-[#707579] focus:outline-none focus:ring-2 focus:ring-[#3390EC]"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={isBusy || otpInput.replace(/\D/g, '').length !== 6}
-                className="w-full min-h-[46px] py-2.5 px-5 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                className="w-full min-h-[46px] py-2.5 px-5 rounded-xl bg-[#3390EC] hover:brightness-110 disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer shadow-sm"
               >
                 {isBusy ? (
                   <>
@@ -780,11 +974,24 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
 
           <div className="space-y-2.5">
+            {step === 'otp' && (
+              <CaptchaWidget
+                verified={captchaVerified}
+                onVerifiedChange={(ok) => {
+                  if (ok) setLocalError(null);
+                  setCaptchaVerified(ok);
+                }}
+                resetSignal={captchaResetNonce}
+                disabled={isBusy}
+              />
+            )}
+
             <button
               type="button"
-              onClick={() =>
-                pendingQrLogin ? onQrLogin(pendingQrLogin) : onGoogleLogin()
-              }
+              onClick={() => {
+                if (!ensureDobAndParentConsent() || !ensureCaptchaPassed()) return;
+                void (pendingQrLogin ? onQrLogin(pendingQrLogin) : onGoogleLogin());
+              }}
               disabled={isBusy}
               className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl bg-[#F2F4F6] dark:bg-[#1B2830] hover:bg-[#E7EBEF] dark:hover:bg-[#23333D] border border-black/5 dark:border-white/8 disabled:opacity-60 text-[#0B1220] dark:text-[#EEF4FC] font-semibold text-sm flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-xs"
             >
@@ -818,7 +1025,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={onGithubLogin}
+                onClick={() => {
+                  if (!ensureDobAndParentConsent() || !ensureCaptchaPassed()) return;
+                  void onGithubLogin();
+                }}
                 disabled={isBusy}
                 className="min-h-[44px] py-2 px-3 rounded-2xl bg-[#1F242B] hover:bg-[#171B20] border border-white/10 disabled:opacity-60 text-white font-semibold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
@@ -831,7 +1041,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <button
                 type="button"
                 disabled={isBusy}
-                onClick={() => setShowQrScanner(true)}
+                onClick={() => {
+                  if (!ensureDobAndParentConsent() || !ensureCaptchaPassed()) return;
+                  setShowQrScanner(true);
+                }}
                 className="min-h-[44px] py-2 px-3 rounded-2xl bg-[#F2F4F6] dark:bg-[#1B2830] hover:bg-[#E7EBEF] dark:hover:bg-[#23333D] border border-black/5 dark:border-white/8 disabled:opacity-60 text-[#0B1220] dark:text-[#EEF4FC] font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <QrCode className="w-4 h-4 text-[#1682FB]" />
@@ -864,16 +1077,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
 interface OnboardingProfileScreenProps {
   account: UserAccount;
+  onGetIdToken?: () => Promise<string>;
   onSaveProfile: (updates: {
     displayName: string;
     phone: string;
     about: string;
     photoURL: string;
+    phoneVerified?: boolean;
+    phoneVerifiedAtMs?: number;
+    dateOfBirth?: string;
+    parentalApproved?: boolean;
   }) => Promise<void>;
 }
 
 export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = ({
   account,
+  onGetIdToken,
   onSaveProfile,
 }) => {
   const [displayName, setDisplayName] = useState(account.displayName || '');
@@ -884,8 +1103,126 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
     account.about || 'Hey there! I am using MingleWaveChat.'
   );
   const [photoURL, setPhotoURL] = useState(account.photoURL || '');
+  const [dobInput, setDobInput] = useState(
+    () => account.dateOfBirth || loadPendingParentalSetup()?.dob || ''
+  );
+  const [guardianDobInput, setGuardianDobInput] = useState('');
+  const [parentPinInput, setParentPinInput] = useState(
+    () => loadPendingParentalSetup()?.parentPin || ''
+  );
+  const [parentConsent, setParentConsent] = useState(
+    () => Boolean(account.parentalApproved || loadPendingParentalSetup()?.parentalApproved)
+  );
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [waOtpCode, setWaOtpCode] = useState('');
+  const [waSentDigits, setWaSentDigits] = useState('');
+  const [waVerifiedDigits, setWaVerifiedDigits] = useState(() =>
+    account.phoneVerified ? extractIndianTenDigits(account.phone || '') : ''
+  );
+  const [waVerifiedAtMs, setWaVerifiedAtMs] = useState(account.phoneVerifiedAtMs || 0);
+  const [waBusy, setWaBusy] = useState(false);
+  const [waResendSec, setWaResendSec] = useState(0);
+  const [waNotice, setWaNotice] = useState('');
+
+  useEffect(() => {
+    if (waResendSec <= 0) return;
+    const t = window.setTimeout(() => setWaResendSec((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [waResendSec]);
+
+  const handleSendWaOtp = async () => {
+    setFormError('');
+    setWaNotice('');
+    if (!isValidIndianTenDigits(phoneDigits)) {
+      setFormError('Please enter a valid 10-digit +91 mobile number first.');
+      return;
+    }
+    if (!onGetIdToken) {
+      setFormError('Authentication session missing. Please sign in again.');
+      return;
+    }
+    setWaBusy(true);
+    try {
+      const token = await onGetIdToken();
+      const res = await apiFetch('/api/auth/whatsapp-otp/send', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ phone: formatIndianPhone(phoneDigits) }),
+      });
+      const raw = await res.text();
+      let data: { ok?: boolean; message?: string; error?: string; needsSetup?: boolean } | null = null;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        data = null;
+      }
+      if (!data) {
+        setFormError('WhatsApp OTP backend is unavailable on this static host.');
+        return;
+      }
+      if (!res.ok || !data.ok) {
+        setFormError(data.error || 'Could not send WhatsApp OTP right now.');
+        return;
+      }
+      setWaSentDigits(phoneDigits);
+      setWaResendSec(30);
+      setWaNotice(data.message || `6-digit OTP sent to +91 ${phoneDigits} on WhatsApp.`);
+    } catch {
+      setFormError('Network error while sending WhatsApp OTP.');
+    } finally {
+      setWaBusy(false);
+    }
+  };
+
+  const handleVerifyWaOtp = async () => {
+    setFormError('');
+    setWaNotice('');
+    const cleanOtp = waOtpCode.replace(/\D/g, '').slice(0, 6);
+    if (cleanOtp.length !== 6) {
+      setFormError('Enter the 6-digit OTP received on WhatsApp.');
+      return;
+    }
+    if (!onGetIdToken) return;
+    setWaBusy(true);
+    try {
+      const token = await onGetIdToken();
+      const res = await apiFetch('/api/auth/whatsapp-otp/verify', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          phone: formatIndianPhone(phoneDigits),
+          otp: cleanOtp,
+        }),
+      });
+      const raw = await res.text();
+      let data: { ok?: boolean; verified?: boolean; verifiedAtMs?: number; error?: string } | null = null;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        data = null;
+      }
+      if (!data || !res.ok || !data.verified) {
+        setFormError(data?.error || 'Incorrect or expired WhatsApp OTP.');
+        return;
+      }
+      setWaVerifiedDigits(phoneDigits);
+      setWaVerifiedAtMs(data.verifiedAtMs || Date.now());
+      setWaOtpCode('');
+      setWaSentDigits('');
+      setWaNotice(`+91 ${phoneDigits} verified via WhatsApp!`);
+    } catch {
+      setFormError('Network error while verifying WhatsApp OTP.');
+    } finally {
+      setWaBusy(false);
+    }
+  };
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -902,6 +1239,8 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
     }
   };
 
+  const onboardingAge = calculateAgeFromDob(dobInput);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
@@ -910,7 +1249,42 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
       setFormError('Please enter an exact 10-digit +91 mobile number.');
       return;
     }
+    if (onboardingAge === null) {
+      setFormError('Please enter a valid Birth Date (Date of Birth).');
+      return;
+    }
+    let parentalApproved = Boolean(account.parentalApproved);
+    if (onboardingAge < 13) {
+      const preApproved = Boolean(
+        loadPendingParentalSetup()?.parentalApproved &&
+          loadPendingParentalSetup()?.dob === dobInput
+      );
+      if (!preApproved) {
+        const gAge = calculateAgeFromDob(guardianDobInput);
+        if (gAge === null || gAge < 18) {
+          setFormError(
+            `Age kam hai (${onboardingAge} yrs — Under 13): Is app ko use karne ke liye Parent / Guardian (18+) ki permission aur DOB zaroori hai.`
+          );
+          return;
+        }
+        if (!/^\d{4}$/.test(parentPinInput.trim())) {
+          setFormError('Under-13 access ke liye 4-digit Parent PIN set karein.');
+          return;
+        }
+        if (!parentConsent) {
+          setFormError('Please confirm Parent / Guardian approval checkbox.');
+          return;
+        }
+        savePendingParentalSetup({
+          dob: dobInput,
+          parentalApproved: true,
+          parentPin: parentPinInput.trim(),
+        });
+      }
+      parentalApproved = true;
+    }
 
+    const isPhoneVerified = Boolean(waVerifiedDigits && waVerifiedDigits === phoneDigits);
     setSaving(true);
     try {
       await onSaveProfile({
@@ -918,6 +1292,11 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
         phone: formatIndianPhone(phoneDigits),
         about: about.trim().slice(0, 140) || 'Available',
         photoURL,
+        dateOfBirth: dobInput,
+        parentalApproved,
+        ...(isPhoneVerified
+          ? { phoneVerified: true, phoneVerifiedAtMs: waVerifiedAtMs || Date.now() }
+          : {}),
       });
     } catch (err) {
       setFormError(
@@ -930,14 +1309,18 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
     }
   };
 
+  const isPhoneVerifiedNow = Boolean(
+    isValidIndianTenDigits(phoneDigits) && waVerifiedDigits === phoneDigits
+  );
+
   return (
-    <div className="min-h-[100dvh] bg-[#EFF3F8] dark:bg-[#0B1220] flex items-center justify-center p-4 sm:p-8">
+    <div className="min-h-[100dvh] bg-[#F4F4F5] dark:bg-[#0E1621] flex items-center justify-center p-4 sm:p-8">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-md bg-white dark:bg-[#17212B] rounded-3xl shadow-sm border border-black/5 dark:border-white/10 p-6 space-y-5"
+        className="w-full max-w-md bg-white dark:bg-[#17212B] rounded-2xl shadow-sm border border-black/5 dark:border-white/10 p-6 space-y-5"
       >
         <div className="text-center">
-          <h1 className="text-xl font-bold text-[#1668C7] dark:text-[#1682FB]">
+          <h1 className="text-xl font-bold text-[#0B1220] dark:text-white">
             MingleWaveChat Profile
           </h1>
           <p className="text-xs text-[#657A94] dark:text-[#7C92AD] mt-1">
@@ -948,7 +1331,7 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
         <div className="flex justify-center">
           <label className="relative cursor-pointer group">
             <Avatar src={photoURL} name={displayName || 'Me'} size="xl" />
-            <span className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-[#1682FB] text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
+            <span className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-[#3390EC] text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
               <Camera className="w-4 h-4" />
             </span>
             <input
@@ -968,7 +1351,7 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
 
         <div className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-[#1668C7] dark:text-[#1682FB] mb-1">
+            <label className="block text-xs font-medium text-[#3390EC] dark:text-[#6AB2F2] mb-1">
               Your name
             </label>
             <input
@@ -978,11 +1361,11 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="Type your name here"
-              className="w-full px-3 py-2.5 text-sm bg-transparent border-b-2 border-[#1682FB] text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none"
+              className="w-full px-3 py-2.5 text-sm bg-transparent border-b-2 border-[#3390EC] text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none"
             />
           </div>
 
-          <div>
+          <div className="space-y-2">
             <div className="flex items-center justify-between mb-1">
               <label className="block text-xs font-medium text-[#657A94] dark:text-[#7C92AD]">
                 Phone number (+91, 10 digits)
@@ -991,8 +1374,8 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
                 {phoneDigits.length}/10
               </span>
             </div>
-            <div className="flex items-center gap-2 bg-[#EFF3F8] dark:bg-[#233245] rounded-xl px-3 py-2.5 focus-within:ring-2 focus-within:ring-[#1682FB]">
-              <span className="text-sm font-semibold text-[#1668C7] dark:text-[#1682FB] shrink-0 select-none">
+            <div className="flex items-center gap-2 bg-[#F4F4F5] dark:bg-[#242F3D] rounded-xl px-3 py-2.5 focus-within:ring-2 focus-within:ring-[#3390EC]">
+              <span className="text-sm font-semibold text-[#3390EC] dark:text-[#6AB2F2] shrink-0 select-none">
                 +91
               </span>
               <input
@@ -1003,12 +1386,65 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
                 value={phoneDigits}
                 onChange={(e) => {
                   setFormError('');
+                  setWaNotice('');
                   setPhoneDigits(extractIndianTenDigits(e.target.value));
                 }}
                 placeholder="Enter 10-digit number"
                 className="w-full bg-transparent text-sm text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none tabular-nums"
               />
+              {isPhoneVerifiedNow ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold shrink-0">
+                  <CheckCircle2 className="w-3 h-3" />
+                  <span>Verified</span>
+                </span>
+              ) : (
+                onGetIdToken &&
+                isValidIndianTenDigits(phoneDigits) && (
+                  <button
+                    type="button"
+                    disabled={waBusy || waResendSec > 0}
+                    onClick={handleSendWaOtp}
+                    className="px-2.5 py-1 rounded-lg bg-[#3390EC] text-white text-[11px] font-semibold shrink-0 disabled:opacity-50 cursor-pointer"
+                  >
+                    {waBusy
+                      ? 'Sending...'
+                      : waResendSec > 0
+                      ? `Resend (${waResendSec}s)`
+                      : 'Verify WhatsApp'}
+                  </button>
+                )
+              )}
             </div>
+
+            {waNotice && (
+              <p className="text-[11px] text-[#3390EC] dark:text-[#6AB2F2] px-1">
+                {waNotice}
+              </p>
+            )}
+
+            {waSentDigits === phoneDigits && !isPhoneVerifiedNow && (
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={waOtpCode}
+                  onChange={(e) =>
+                    setWaOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))
+                  }
+                  placeholder="6-digit WhatsApp OTP"
+                  className="flex-1 px-3 py-2 text-sm font-mono tracking-widest bg-[#F4F4F5] dark:bg-[#242F3D] rounded-xl text-[#0B1220] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#3390EC]"
+                />
+                <button
+                  type="button"
+                  disabled={waBusy || waOtpCode.length !== 6}
+                  onClick={handleVerifyWaOtp}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer shrink-0"
+                >
+                  {waBusy ? 'Checking...' : 'Verify OTP'}
+                </button>
+              </div>
+            )}
           </div>
 
           <div>
@@ -1020,7 +1456,7 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
               maxLength={140}
               value={about}
               onChange={(e) => setAbout(e.target.value)}
-              className="w-full px-3 py-2.5 text-sm bg-[#EFF3F8] dark:bg-[#233245] rounded-xl text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#1682FB]"
+              className="w-full px-3 py-2.5 text-sm bg-[#F4F4F5] dark:bg-[#242F3D] rounded-xl text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#3390EC]"
             />
             <div className="flex flex-wrap gap-1.5 mt-2">
               {ABOUT_PRESETS.slice(0, 4).map((preset) => (
@@ -1035,12 +1471,87 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
               ))}
             </div>
           </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-medium text-[#657A94] dark:text-[#7C92AD]">
+                Date of Birth (Birth Date) *
+              </label>
+              {onboardingAge !== null && (
+                <span
+                  className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full ${
+                    onboardingAge < 13
+                      ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                      : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                  }`}
+                >
+                  Age: {onboardingAge} yrs
+                </span>
+              )}
+            </div>
+            <input
+              type="date"
+              required
+              max={new Date().toISOString().split('T')[0]}
+              value={dobInput}
+              onChange={(e) => {
+                setFormError('');
+                setDobInput(e.target.value);
+              }}
+              className="w-full px-3 py-2.5 text-sm bg-[#F4F4F5] dark:bg-[#242F3D] rounded-xl text-[#0B1220] dark:text-[#EEF4FC] focus:outline-none focus:ring-2 focus:ring-[#3390EC]"
+            />
+          </div>
+
+          {onboardingAge !== null &&
+            onboardingAge < 13 &&
+            !(
+              loadPendingParentalSetup()?.parentalApproved &&
+              loadPendingParentalSetup()?.dob === dobInput
+            ) && (
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 space-y-2 text-xs">
+                <div className="font-bold text-rose-600 dark:text-rose-400">
+                  Age kam hai (Under 13): Parent / Guardian approval zaroori hai
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="date"
+                    max={new Date().toISOString().split('T')[0]}
+                    value={guardianDobInput}
+                    onChange={(e) => setGuardianDobInput(e.target.value)}
+                    placeholder="Guardian DOB"
+                    className="px-2.5 py-2 rounded-lg bg-white dark:bg-[#0E1621] text-xs"
+                  />
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={parentPinInput}
+                    onChange={(e) =>
+                      setParentPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                    }
+                    placeholder="4-Digit Parent PIN"
+                    className="px-2.5 py-2 rounded-lg bg-white dark:bg-[#0E1621] text-xs font-mono tracking-widest"
+                  />
+                </div>
+                <label className="flex items-start gap-2 text-[11px] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={parentConsent}
+                    onChange={(e) => setParentConsent(e.target.checked)}
+                    className="mt-0.5 accent-[#3390EC]"
+                  />
+                  <span>
+                    Parent / Guardian permission & Parental Controls approved.
+                  </span>
+                </label>
+              </div>
+            )}
         </div>
 
         <button
           type="submit"
           disabled={saving || !displayName.trim() || !isValidIndianTenDigits(phoneDigits)}
-          className="w-full min-h-[48px] py-3 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          className="w-full min-h-[48px] py-3 rounded-full bg-[#3390EC] hover:brightness-110 disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
         >
           {saving ? (
             <>

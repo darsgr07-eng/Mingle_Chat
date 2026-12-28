@@ -5,6 +5,7 @@ import {
   Bug,
   Camera,
   Check,
+  CheckCircle2,
   ChevronRight,
   Crown,
   Database,
@@ -21,9 +22,11 @@ import {
   Lock,
   LogOut,
   Mail,
+  MessageCircle,
   MessageSquare,
   Moon,
   QrCode,
+  RefreshCw,
   ScanLine,
   Send,
   Shield,
@@ -61,7 +64,7 @@ import {
   unsubscribeAdminFromBackgroundPush,
   unsubscribeUserFromBackgroundPush,
 } from '../lib/push';
-import { shouldBypassMissingBackend } from '../lib/api';
+import { apiFetch, shouldBypassMissingBackend } from '../lib/api';
 import {
   extractIndianTenDigits,
   formatIndianPhone,
@@ -86,6 +89,7 @@ import {
   type VisibilityOption,
 } from '../lib/features';
 import {
+  calculateAgeFromDob,
   FONT_STYLE_OPTIONS,
   type AppearanceSettings,
 } from '../lib/suiteStore';
@@ -161,6 +165,8 @@ interface SettingsViewProps {
   profileViews?: ProfileViewDoc[];
   onClearProfileViews?: () => Promise<void>;
   onToggleIncognito?: () => void;
+  parentalActive?: boolean;
+  onOpenParentalControls?: () => void;
 }
 
 const BUG_CATEGORIES = [
@@ -215,6 +221,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   profileViews = [],
   onClearProfileViews,
   onToggleIncognito,
+  parentalActive = false,
+  onOpenParentalControls,
 }) => {
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [testingRing, setTestingRing] = useState(false);
@@ -307,12 +315,157 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     });
   }, [isAdmin, section]);
 
+  const [waPhoneDigits, setWaPhoneDigits] = useState(() =>
+    extractIndianTenDigits(account.phone || '')
+  );
+  const [waOtpInput, setWaOtpInput] = useState('');
+  const [waOtpSentToDigits, setWaOtpSentToDigits] = useState('');
+  const [waBusy, setWaBusy] = useState(false);
+  const [waResendSec, setWaResendSec] = useState(0);
+  const [waError, setWaError] = useState('');
+  const [waNotice, setWaNotice] = useState('');
+  const [waNeedsSetup, setWaNeedsSetup] = useState(false);
+
+  useEffect(() => {
+    if (waResendSec <= 0) return;
+    const t = window.setTimeout(() => setWaResendSec((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [waResendSec]);
+
   useEffect(() => {
     setNameInput(account.displayName);
     setUsernameInput(account.username || '');
     setAboutInput(account.about);
-    setPhoneDigits(extractIndianTenDigits(account.phone || ''));
+    const digits = extractIndianTenDigits(account.phone || '');
+    setPhoneDigits(digits);
+    setWaPhoneDigits(digits);
   }, [account.displayName, account.username, account.about, account.phone]);
+
+  const handleSendWhatsAppOtp = async () => {
+    setWaError('');
+    setWaNotice('');
+    setWaNeedsSetup(false);
+    if (!isValidIndianTenDigits(waPhoneDigits)) {
+      setWaError('Please enter a valid 10-digit +91 mobile number.');
+      return;
+    }
+    if (!onGetIdToken) {
+      setWaError('Authentication session missing. Please sign in again.');
+      return;
+    }
+    setWaBusy(true);
+    try {
+      const token = await onGetIdToken();
+      const res = await apiFetch('/api/auth/whatsapp-otp/send', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ phone: formatIndianPhone(waPhoneDigits) }),
+      });
+      const raw = await res.text();
+      let data: {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+        needsSetup?: boolean;
+      } | null = null;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        data = null;
+      }
+      if (!data) {
+        setWaNeedsSetup(true);
+        setWaError(
+          'WhatsApp OTP server route is unavailable on static hosting. Deploy the backend server (e.g. Render) to send real WhatsApp OTPs.'
+        );
+        return;
+      }
+      if (!res.ok || !data.ok) {
+        if (data.needsSetup || res.status === 503) {
+          setWaNeedsSetup(true);
+        }
+        setWaError(data.error || 'Could not send WhatsApp OTP right now.');
+        return;
+      }
+      setWaOtpSentToDigits(waPhoneDigits);
+      setWaResendSec(30);
+      setWaNotice(
+        data.message || `6-digit OTP sent to +91 ${waPhoneDigits} on WhatsApp.`
+      );
+    } catch {
+      setWaError('Network error while sending WhatsApp OTP.');
+    } finally {
+      setWaBusy(false);
+    }
+  };
+
+  const handleVerifyWhatsAppOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setWaError('');
+    setWaNotice('');
+    const cleanOtp = waOtpInput.replace(/\D/g, '').slice(0, 6);
+    if (cleanOtp.length !== 6) {
+      setWaError('Please enter the 6-digit OTP sent to your WhatsApp.');
+      return;
+    }
+    if (!onGetIdToken) {
+      setWaError('Authentication session missing. Please sign in again.');
+      return;
+    }
+    setWaBusy(true);
+    try {
+      const token = await onGetIdToken();
+      const res = await apiFetch('/api/auth/whatsapp-otp/verify', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          phone: formatIndianPhone(waPhoneDigits),
+          otp: cleanOtp,
+        }),
+      });
+      const raw = await res.text();
+      let data: {
+        ok?: boolean;
+        verified?: boolean;
+        phone?: string;
+        verifiedAtMs?: number;
+        error?: string;
+      } | null = null;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        data = null;
+      }
+      if (!data || !res.ok || !data.verified) {
+        setWaError(data?.error || 'Incorrect or expired WhatsApp OTP.');
+        return;
+      }
+      const verifiedPhone = formatIndianPhone(waPhoneDigits);
+      await onUpdateAccount({
+        phone: verifiedPhone,
+        phoneVerified: true,
+        phoneVerifiedAtMs: data.verifiedAtMs || Date.now(),
+      });
+      setWaOtpInput('');
+      setWaOtpSentToDigits('');
+      setWaNotice(`Verified! ${verifiedPhone} is now WhatsApp verified.`);
+      flashSaved('Phone verified via WhatsApp');
+    } catch (err) {
+      setWaError(
+        err instanceof Error
+          ? err.message
+          : 'Verified OTP, but could not save to profile (number may be linked to another account).'
+      );
+    } finally {
+      setWaBusy(false);
+    }
+  };
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const bugImageInputRef = useRef<HTMLInputElement | null>(null);
@@ -746,13 +899,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const approxKb = Math.max(12, totalMessagesCount * 2 + callsCount * 1);
 
   return (
-    <div className="flex flex-col h-full bg-[#F2F5F9] dark:bg-[#080F1D]">
-      <header className="min-h-[56px] pt-safe px-3 flex items-center justify-between bg-[#1668C7] md:bg-white/90 dark:bg-[#0B1222]/95 text-white md:text-[#0B1220] md:dark:text-[#F1F5F9] border-b border-black/5 dark:border-white/[0.06] shrink-0 backdrop-blur-md">
+    <div className="flex flex-col h-full bg-[#F1F2F4] dark:bg-[#0E1621]">
+      <header className="min-h-[56px] pt-safe px-3 flex items-center justify-between bg-white dark:bg-[#17212B] text-[#0F1419] dark:text-white border-b border-black/[0.06] dark:border-white/[0.06] shrink-0">
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => (section === 'main' ? onClose() : setSection('main'))}
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
             aria-label="Back"
           >
             <ArrowLeft className="w-5 h-5" />
@@ -760,7 +913,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <h1 className="text-lg font-semibold">{sectionTitle[section]}</h1>
         </div>
         {savedNotice && (
-          <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#2AABEE]/20 text-white md:text-[#1668C7] md:dark:text-[#2AABEE]">
+          <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#3390EC]/15 text-[#3390EC]">
             {savedNotice}
           </span>
         )}
@@ -1003,6 +1156,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <ChevronRight className="w-4 h-4" />
                 </div>
               </button>
+              {onOpenParentalControls && (
+                <button
+                  type="button"
+                  onClick={onOpenParentalControls}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] text-left cursor-pointer"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <ShieldCheck className="w-[18px] h-[18px] text-[#1682FB] shrink-0" />
+                    <span className="text-[14.5px] font-medium text-[#0B1220] dark:text-[#F1F5F9]">
+                      Parental Controls & Screen Time
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-xs shrink-0">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                        parentalActive
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                          : 'bg-slate-500/15 text-[#657A94] dark:text-[#8DA2C0]'
+                      }`}
+                    >
+                      {parentalActive ? 'Active' : 'Off'}
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-[#657A94] dark:text-[#8DA2C0]" />
+                  </div>
+                </button>
+              )}
               <div className="px-4 py-3 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3.5 min-w-0">
                   <ShieldCheck className="w-[18px] h-[18px] text-[#657A94] dark:text-[#C5D3E8] shrink-0" />
@@ -1338,9 +1517,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-medium text-[#1668C7] dark:text-[#1682FB]">
-                    Phone (+91, 10 digits unique)
-                  </label>
+                  <div className="flex items-center gap-2">
+                    <label className="block text-xs font-medium text-[#1668C7] dark:text-[#1682FB]">
+                      Phone (+91, 10 digits unique)
+                    </label>
+                    {account.phoneVerified &&
+                    extractIndianTenDigits(account.phone || '') === phoneDigits ? (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold">
+                        <CheckCircle2 className="w-3 h-3" />
+                        <span>WhatsApp Verified</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setSection('account')}
+                        className="text-[10px] font-bold text-[#3390EC] hover:underline cursor-pointer"
+                      >
+                        Verify on WhatsApp →
+                      </button>
+                    )}
+                  </div>
                   <span className="text-[11px] tabular-nums text-[#657A94] dark:text-[#7C92AD]">
                     {phoneDigits.length}/10
                   </span>
@@ -1364,12 +1560,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   />
                 </div>
               </div>
+              <div>
+                <label className="block text-xs font-medium text-[#1668C7] dark:text-[#1682FB] mb-1">
+                  Birth Date & Age Status
+                </label>
+                <div className="px-3.5 py-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between text-xs">
+                  <span className="font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
+                    {account.dateOfBirth || 'Not set'}
+                  </span>
+                  {account.dateOfBirth && (() => {
+                    const age = calculateAgeFromDob(account.dateOfBirth);
+                    if (age === null) return null;
+                    return (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          age < 13
+                            ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
+                            : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                        }`}
+                      >
+                        {age} yrs {age < 13 ? '· Parent Approved' : ''}
+                      </span>
+                    );
+                  })()}
+                </div>
+              </div>
             </div>
 
             <button
               type="submit"
               disabled={savingProfile || !nameInput.trim() || !isValidIndianTenDigits(phoneDigits)}
-              className="w-full py-3 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3 rounded-full bg-[#3390EC] hover:brightness-110 disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
             >
               {savingProfile && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>{savingProfile ? 'Saving...' : 'Save Profile'}</span>
@@ -1477,6 +1698,122 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               )}
             </div>
 
+            {/* Phone Verification (WhatsApp OTP) */}
+            <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <MessageCircle className="w-4 h-4 text-[#3390EC]" />
+                  <span className="text-sm font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
+                    Phone Verification (WhatsApp OTP)
+                  </span>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                    account.phoneVerified &&
+                    extractIndianTenDigits(account.phone || '') === waPhoneDigits
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                      : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                  }`}
+                >
+                  {account.phoneVerified &&
+                  extractIndianTenDigits(account.phone || '') === waPhoneDigits
+                    ? 'Verified'
+                    : 'Not Verified'}
+                </span>
+              </div>
+
+              <p className="text-xs text-[#657A94] dark:text-[#8DA2C0]">
+                Verify your 10-digit +91 mobile number by receiving a real 6-digit OTP on WhatsApp.
+              </p>
+
+              <div className="flex items-center gap-2">
+                <div className="flex-1 flex items-center gap-2 px-3 py-2 rounded-xl bg-white dark:bg-[#0E1621] border border-black/8 dark:border-white/10 focus-within:ring-2 focus-within:ring-[#3390EC]">
+                  <span className="text-xs font-bold text-[#3390EC] select-none">+91</span>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={waPhoneDigits}
+                    onChange={(e) => {
+                      setWaError('');
+                      setWaNotice('');
+                      setWaPhoneDigits(extractIndianTenDigits(e.target.value));
+                    }}
+                    placeholder="10-digit WhatsApp number"
+                    className="w-full bg-transparent text-sm text-[#0B1220] dark:text-white focus:outline-none tabular-nums"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={waBusy || waResendSec > 0 || !isValidIndianTenDigits(waPhoneDigits)}
+                  onClick={handleSendWhatsAppOtp}
+                  className="px-3.5 py-2.5 rounded-xl bg-[#3390EC] hover:brightness-110 disabled:opacity-50 text-white text-xs font-semibold shrink-0 flex items-center gap-1.5 cursor-pointer"
+                >
+                  {waBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {waResendSec > 0
+                      ? `Resend (${waResendSec}s)`
+                      : waOtpSentToDigits === waPhoneDigits
+                      ? 'Resend OTP'
+                      : 'Send WhatsApp OTP'}
+                  </span>
+                </button>
+              </div>
+
+              {waOtpSentToDigits === waPhoneDigits && (
+                <form onSubmit={handleVerifyWhatsAppOtp} className="flex items-center gap-2 pt-1">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={waOtpInput}
+                    onChange={(e) => {
+                      setWaError('');
+                      setWaOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    }}
+                    placeholder="Enter 6-digit WhatsApp OTP"
+                    className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-[#0E1621] border border-black/8 dark:border-white/10 text-sm font-mono font-bold tracking-[0.25em] text-[#0B1220] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#3390EC]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={waBusy || waOtpInput.length !== 6}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold shrink-0 cursor-pointer"
+                  >
+                    {waBusy ? 'Verifying...' : 'Verify OTP'}
+                  </button>
+                </form>
+              )}
+
+              {waNotice && (
+                <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-[11px] text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{waNotice}</span>
+                </div>
+              )}
+
+              {waError && (
+                <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-[11px] text-red-600 dark:text-red-400 space-y-1">
+                  <div>{waError}</div>
+                  {waNeedsSetup && (
+                    <div className="text-[10.5px] opacity-90 text-[#4D627B] dark:text-[#9DB2CB]">
+                      Admin setup (Render Environment Variables): add{' '}
+                      <span className="font-mono font-semibold">WHATSAPP_ACCESS_TOKEN</span> &{' '}
+                      <span className="font-mono font-semibold">WHATSAPP_PHONE_NUMBER_ID</span>{' '}
+                      (Meta Cloud API), or{' '}
+                      <span className="font-mono font-semibold">TWILIO_ACCOUNT_SID</span> /{' '}
+                      <span className="font-mono font-semibold">TWILIO_AUTH_TOKEN</span> /{' '}
+                      <span className="font-mono font-semibold">TWILIO_WHATSAPP_FROM</span>, or{' '}
+                      <span className="font-mono font-semibold">WHATSAPP_WEBHOOK_URL</span>.
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
             {!account.email.endsWith('@mingle.local') && onChangePassword && (
               <form
                 onSubmit={handlePasswordSubmit}
@@ -1553,7 +1890,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   type="submit"
                   disabled={pwBusy}
-                  className="w-full py-2.5 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-2.5 rounded-full bg-[#3390EC] hover:brightness-110 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {pwBusy && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>
@@ -1730,6 +2067,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               );
             })()}
+
+            {onOpenParentalControls && (
+              <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-[#0B1220] dark:text-[#EEF4FC] flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-[#1682FB]" />
+                    <span>Parental Controls (PIN Locked)</span>
+                  </div>
+                  <p className="text-xs text-[#657A94] dark:text-[#7C92AD] mt-0.5">
+                    {parentalActive
+                      ? 'Active: Discovery, Payments, Unknown Calls, External Links & Screen Time managed by Parent PIN.'
+                      : 'Protect minors with 4-digit Parent PIN, Screen Time limits, Safe Filter & Payment lock.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenParentalControls}
+                  className="px-3 py-1.5 rounded-full bg-[#1682FB] text-white text-xs font-bold shrink-0 cursor-pointer"
+                >
+                  {parentalActive ? 'Manage' : 'Set Up'}
+                </button>
+              </div>
+            )}
 
             <div className="space-y-3">
               <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B]">
@@ -2498,7 +2858,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       flashSaved(result.error || 'Voice preview unavailable');
                     }
                   }}
-                  className="px-3 py-1.5 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  className="px-3 py-1.5 rounded-full bg-[#3390EC] hover:brightness-110 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
                   <Volume2 className="w-3.5 h-3.5" />
                   <span>{testingVoice ? 'Stop' : 'Test Voice'}</span>
@@ -2637,7 +2997,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     className={`px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
                       pushSubscribed
                         ? 'bg-white dark:bg-[#17212B] text-[#0B1220] dark:text-[#EEF4FC] border border-black/10 dark:border-white/15'
-                        : 'bg-[#1682FB] hover:bg-[#008F72] text-white'
+                        : 'bg-[#3390EC] hover:brightness-110 text-white'
                     }`}
                   >
                     {pushBusy ? (
@@ -2792,7 +3152,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setQrTab('qr')}
-                  className="flex-1 min-h-[44px] py-2 px-3 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 min-h-[44px] py-2 px-3 rounded-full bg-[#3390EC] hover:brightness-110 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <QrCode className="w-4 h-4" />
                   <span>QR Code</span>
@@ -2910,7 +3270,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       className={`px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
                         pushSubscribed
                           ? 'bg-white dark:bg-[#17212B] text-[#0B1220] dark:text-[#EEF4FC] border border-black/10 dark:border-white/15'
-                          : 'bg-[#1682FB] hover:bg-[#008F72] text-white'
+                          : 'bg-[#3390EC] hover:brightness-110 text-white'
                       }`}
                     >
                       {pushBusy ? (
@@ -3050,7 +3410,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="submit"
                 disabled={bugSubmitting || !bugTitle.trim() || !bugDesc.trim()}
-                className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-[#3390EC] hover:brightness-110 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
               >
                 {bugSubmitting ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -3165,7 +3525,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               setUpdatingReportId(null);
                             }
                           }}
-                          className="px-3 py-1 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+                          className="px-3 py-1 rounded-full bg-[#3390EC] hover:brightness-110 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50 shrink-0"
                         >
                           {updatingReportId === rep.reportId
                             ? 'Updating...'

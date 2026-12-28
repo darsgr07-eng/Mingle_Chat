@@ -64,7 +64,12 @@ export function hasFormattingSyntax(input: string): boolean {
 const INLINE_TOKEN_RE =
   /(\[[^\]\n]+\]\(https?:\/\/[^)\s]+\)|https?:\/\/[^\s<>"')]+|www\.[^\s<>"')]+|`[^`\n]+`|\*\*(?!\s)(?:(?!\*\*).)+?(?<!\s)\*\*|~~(?!\s)(?:(?!~~).)+?(?<!\s)~~|__(?!\s)(?:(?!__).)+?(?<!\s)__|(?<![a-zA-Z0-9])\*(?!\*)[^\n*]*?[^\s*](?:\s*)\*(?!\*)(?![a-zA-Z0-9])|(?<![a-zA-Z0-9])_(?!_)[^\n_]*?[^\s_](?:\s*)_(?!_)(?![a-zA-Z0-9])|(?<![a-zA-Z0-9])~(?!~)[^\n~]*?[^\s~](?:\s*)~(?!~)(?![a-zA-Z0-9]))/g;
 
-function renderInlineNodes(text: string, keyPrefix: string, depth = 0): React.ReactNode[] {
+function renderInlineNodes(
+  text: string,
+  keyPrefix: string,
+  depth = 0,
+  blockLinks = false
+): React.ReactNode[] {
   if (!text) return [];
   if (depth > 4) return [text];
 
@@ -85,7 +90,16 @@ function renderInlineNodes(text: string, keyPrefix: string, depth = 0): React.Re
     const mdLink = token.match(/^\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)$/);
     if (mdLink) {
       const safeHref = toSafeHttpUrl(mdLink[2]);
-      if (safeHref) {
+      if (blockLinks && safeHref) {
+        nodes.push(
+          <span
+            key={tokenKey}
+            className="inline-block px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-semibold"
+          >
+            [Blocked Link — Parental Control]
+          </span>
+        );
+      } else if (safeHref) {
         nodes.push(
           <a
             key={tokenKey}
@@ -96,7 +110,7 @@ function renderInlineNodes(text: string, keyPrefix: string, depth = 0): React.Re
             onTouchStart={(e) => e.stopPropagation()}
             className="text-[#027EB5] dark:text-[#53BDEB] underline underline-offset-2 break-all hover:opacity-80"
           >
-            {renderInlineNodes(mdLink[1], `${tokenKey}_ml`, depth + 1)}
+            {renderInlineNodes(mdLink[1], `${tokenKey}_ml`, depth + 1, blockLinks)}
           </a>
         );
       } else {
@@ -112,7 +126,17 @@ function renderInlineNodes(text: string, keyPrefix: string, depth = 0): React.Re
       const stripped = token.replace(/[.,;:!?*_~]+$/, '');
       const trailing = token.slice(stripped.length);
       const safeHref = toSafeHttpUrl(stripped);
-      if (safeHref) {
+      if (blockLinks && safeHref) {
+        nodes.push(
+          <span
+            key={tokenKey}
+            className="inline-block px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-semibold"
+          >
+            [Blocked External Link — Parental Control]
+          </span>
+        );
+        if (trailing) nodes.push(trailing);
+      } else if (safeHref) {
         nodes.push(
           <a
             key={tokenKey}
@@ -149,7 +173,7 @@ function renderInlineNodes(text: string, keyPrefix: string, depth = 0): React.Re
     else if (token.startsWith('**') && token.endsWith('**') && token.length >= 5) {
       nodes.push(
         <strong key={tokenKey} className="font-bold">
-          {renderInlineNodes(token.slice(2, -2).trim(), `${tokenKey}_bb`, depth + 1)}
+          {renderInlineNodes(token.slice(2, -2).trim(), `${tokenKey}_bb`, depth + 1, blockLinks)}
         </strong>
       );
     }
@@ -157,7 +181,7 @@ function renderInlineNodes(text: string, keyPrefix: string, depth = 0): React.Re
     else if (token.startsWith('~~') && token.endsWith('~~') && token.length >= 5) {
       nodes.push(
         <span key={tokenKey} className="line-through opacity-80">
-          {renderInlineNodes(token.slice(2, -2).trim(), `${tokenKey}_ss`, depth + 1)}
+          {renderInlineNodes(token.slice(2, -2).trim(), `${tokenKey}_ss`, depth + 1, blockLinks)}
         </span>
       );
     }
@@ -165,7 +189,7 @@ function renderInlineNodes(text: string, keyPrefix: string, depth = 0): React.Re
     else if (token.startsWith('__') && token.endsWith('__') && token.length >= 5) {
       nodes.push(
         <span key={tokenKey} className="underline underline-offset-2">
-          {renderInlineNodes(token.slice(2, -2).trim(), `${tokenKey}_uu`, depth + 1)}
+          {renderInlineNodes(token.slice(2, -2).trim(), `${tokenKey}_uu`, depth + 1, blockLinks)}
         </span>
       );
     }
@@ -173,7 +197,7 @@ function renderInlineNodes(text: string, keyPrefix: string, depth = 0): React.Re
     else if (token.startsWith('*') && token.endsWith('*') && token.length >= 3) {
       nodes.push(
         <strong key={tokenKey} className="font-bold">
-          {renderInlineNodes(token.slice(1, -1).trim(), `${tokenKey}_b`, depth + 1)}
+          {renderInlineNodes(token.slice(1, -1).trim(), `${tokenKey}_b`, depth + 1, blockLinks)}
         </strong>
       );
     }
@@ -181,7 +205,7 @@ function renderInlineNodes(text: string, keyPrefix: string, depth = 0): React.Re
     else if (token.startsWith('_') && token.endsWith('_') && token.length >= 3) {
       nodes.push(
         <em key={tokenKey} className="italic">
-          {renderInlineNodes(token.slice(1, -1).trim(), `${tokenKey}_i`, depth + 1)}
+          {renderInlineNodes(token.slice(1, -1).trim(), `${tokenKey}_i`, depth + 1, blockLinks)}
         </em>
       );
     }
@@ -189,7 +213,7 @@ function renderInlineNodes(text: string, keyPrefix: string, depth = 0): React.Re
     else if (token.startsWith('~') && token.endsWith('~') && token.length >= 3) {
       nodes.push(
         <span key={tokenKey} className="line-through opacity-80">
-          {renderInlineNodes(token.slice(1, -1).trim(), `${tokenKey}_s`, depth + 1)}
+          {renderInlineNodes(token.slice(1, -1).trim(), `${tokenKey}_s`, depth + 1, blockLinks)}
         </span>
       );
     } else {
@@ -209,8 +233,12 @@ function renderInlineNodes(text: string, keyPrefix: string, depth = 0): React.Re
  * Renders chat & AI message text cleanly with bold, italic, underline, strikethrough,
  * inline/fenced code, headings, bullets, and clickable links — hiding raw symbols.
  */
-export function renderFormattedMessage(text: string): React.ReactNode {
+export function renderFormattedMessage(
+  text: string,
+  options?: { blockLinks?: boolean }
+): React.ReactNode {
   if (!text) return text;
+  const blockLinks = Boolean(options?.blockLinks);
 
   const blocks = text.split(/(```(?:\w*\n)?[\s\S]*?```)/g);
   const out: React.ReactNode[] = [];
@@ -240,7 +268,7 @@ export function renderFormattedMessage(text: string): React.ReactNode {
       if (headingMatch) {
         out.push(
           <strong key={keyBase} className="font-bold">
-            {renderInlineNodes(headingMatch[2], keyBase)}
+            {renderInlineNodes(headingMatch[2], keyBase, 0, blockLinks)}
           </strong>
         );
         return;
@@ -248,10 +276,10 @@ export function renderFormattedMessage(text: string): React.ReactNode {
       const bulletMatch = line.match(/^([ \t]*)\*[ \t]+(.*)$/);
       if (bulletMatch && !bulletMatch[2].includes('*')) {
         out.push(`${bulletMatch[1]}• `);
-        out.push(...renderInlineNodes(bulletMatch[2], keyBase));
+        out.push(...renderInlineNodes(bulletMatch[2], keyBase, 0, blockLinks));
         return;
       }
-      out.push(...renderInlineNodes(line, keyBase));
+      out.push(...renderInlineNodes(line, keyBase, 0, blockLinks));
     });
   });
 

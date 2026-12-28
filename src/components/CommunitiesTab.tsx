@@ -332,9 +332,9 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#EFF3F8] dark:bg-[#0E1621]">
+    <div className="flex flex-col h-full bg-[#F1F2F4] dark:bg-[#0E1621]">
       {/* Header */}
-      <header className="min-h-[56px] pt-safe px-4 flex items-center justify-between bg-[#1668C7] md:bg-white dark:bg-[#17212B] md:dark:bg-[#0B1220] text-white md:text-[#0B1220] md:dark:text-[#EEF4FC] border-b border-black/5 dark:border-white/10 shrink-0">
+      <header className="min-h-[56px] pt-safe px-4 flex items-center justify-between bg-white dark:bg-[#17212B] text-[#0F1419] dark:text-white border-b border-black/[0.06] dark:border-white/[0.06] shrink-0">
         <h1 className="text-xl font-bold tracking-tight">Communities</h1>
         <button
           type="button"
@@ -399,7 +399,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
             <button
               type="button"
               onClick={() => setShowCreateModal(true)}
-              className="px-5 py-2.5 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white text-xs font-semibold cursor-pointer"
+              className="px-5 py-2.5 rounded-full bg-[#3390EC] hover:brightness-110 text-white text-xs font-semibold cursor-pointer"
             >
               Start your community
             </button>
@@ -497,7 +497,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
                         type="button"
                         disabled={commSuspended || joiningId === community.communityId}
                         onClick={() => handleJoin(community)}
-                        className="px-3.5 py-1.5 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold shrink-0 cursor-pointer"
+                        className="px-3.5 py-1.5 rounded-full bg-[#3390EC] hover:brightness-110 disabled:opacity-50 text-white text-xs font-semibold shrink-0 cursor-pointer"
                       >
                         {commSuspended
                           ? 'Suspended'
@@ -735,7 +735,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
             <button
               type="submit"
               disabled={!nameInput.trim() || creating}
-              className="w-full min-h-[46px] py-2.5 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full min-h-[46px] py-2.5 rounded-full bg-[#3390EC] hover:brightness-110 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
             >
               {creating && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>{creating ? 'Creating Community...' : 'Create Community'}</span>
@@ -921,7 +921,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
                     <button
                       type="submit"
                       disabled={savingSettings}
-                      className="w-full py-2.5 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                      className="w-full py-2.5 rounded-full bg-[#3390EC] hover:brightness-110 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                     >
                       {savingSettings ? 'Saving...' : 'Save Settings'}
                     </button>
@@ -1208,7 +1208,7 @@ export const CommunitiesTab: React.FC<CommunitiesTabProps> = ({
             <button
               type="submit"
               disabled={!groupTitle.trim() || addingGroup}
-              className="w-full min-h-[46px] py-2.5 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full min-h-[46px] py-2.5 rounded-full bg-[#3390EC] hover:brightness-110 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
             >
               {addingGroup && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>{addingGroup ? 'Adding Group...' : 'Create & Link Group'}</span>

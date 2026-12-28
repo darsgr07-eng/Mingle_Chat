@@ -4272,7 +4272,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           setSavingBackendUrl(false);
                         }
                       }}
-                      className="px-4 py-2 rounded-xl bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer shrink-0 flex items-center justify-center gap-1.5"
+                      className="px-4 py-2 rounded-xl bg-[#3390EC] hover:brightness-110 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer shrink-0 flex items-center justify-center gap-1.5"
                     >
                       {savingBackendUrl ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
                       <span>{savingBackendUrl ? 'Testing & Saving...' : 'Test & Save URL'}</span>
@@ -4403,7 +4403,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           setSavingGeminiKey(false);
                         }
                       }}
-                      className="px-4 py-2 rounded-xl bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-60 text-white text-xs font-semibold cursor-pointer shrink-0 flex items-center justify-center gap-1.5"
+                      className="px-4 py-2 rounded-xl bg-[#3390EC] hover:brightness-110 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer shrink-0 flex items-center justify-center gap-1.5"
                     >
                       {savingGeminiKey ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
                       <span>{savingGeminiKey ? 'Saving & Verifying...' : 'Save & Verify'}</span>

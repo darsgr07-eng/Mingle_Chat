@@ -21,8 +21,8 @@ export default defineConfig(({ command }) => {
           name: 'MingleWaveChat',
           short_name: 'MingleWave',
           description: 'MingleWaveChat — Mobile-first voice and chat assistant with real-time messaging, calling, status updates, and privacy settings.',
-          theme_color: '#00A884',
-          background_color: '#0B141A',
+          theme_color: '#3390EC',
+          background_color: '#0E1621',
           display: 'standalone',
           orientation: 'portrait',
           start_url: './',
@@ -54,7 +54,7 @@ export default defineConfig(({ command }) => {
           skipWaiting: true,
           navigateFallbackDenylist: [/^\/api\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,jpg,jpeg}'],
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
           runtimeCaching: [
             {
               urlPattern: /\/api\/.*/i,

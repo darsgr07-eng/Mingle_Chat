@@ -288,7 +288,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                     type="button"
                     onClick={handleGrantAll}
                     disabled={grantingAll}
-                    className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#1682FB] hover:bg-[#008F72] text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs cursor-pointer shrink-0"
+                    className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#3390EC] hover:brightness-110 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs cursor-pointer shrink-0"
                   >
                     {grantingAll ? (
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -344,7 +344,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                       <button
                         type="button"
                         onClick={requestMicrophone}
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1682FB] text-white hover:bg-[#008F72] cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#3390EC] text-white hover:brightness-110 cursor-pointer"
                       >
                         Allow
                       </button>
@@ -415,7 +415,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                       <button
                         type="button"
                         onClick={requestCamera}
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1682FB] text-white hover:bg-[#008F72] cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#3390EC] text-white hover:brightness-110 cursor-pointer"
                       >
                         Allow
                       </button>
@@ -478,7 +478,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                   <button
                     type="button"
                     onClick={requestNotifications}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#1682FB] text-white hover:bg-[#008F72] cursor-pointer shrink-0"
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#3390EC] text-white hover:brightness-110 cursor-pointer shrink-0"
                   >
                     Enable
                   </button>
@@ -599,7 +599,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
                   <button
                     type="button"
                     onClick={install}
-                    className="w-full py-3 px-4 rounded-xl bg-[#1682FB] hover:bg-[#008F72] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer transition-transform active:scale-98"
+                    className="w-full py-3 px-4 rounded-xl bg-[#3390EC] hover:brightness-110 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer transition-transform active:scale-98"
                   >
                     <ArrowDownToLine className="w-5 h-5" />
                     <span>Install MingleWaveChat App on Phone</span>
@@ -708,7 +708,7 @@ export const PermissionsAndApkModal: React.FC<PermissionsAndApkModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white text-xs font-bold cursor-pointer"
+            className="px-5 py-2 rounded-full bg-[#3390EC] hover:brightness-110 text-white text-xs font-bold cursor-pointer"
           >
             Done
           </button>

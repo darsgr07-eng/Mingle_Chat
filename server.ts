@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { PushSubscription as WebPushSubscription } from 'web-push';
 import { GoogleGenAI } from '@google/genai';
+import { setupMinecraftMultiplayer } from './server/minecraftWs.ts';
 
 const require = createRequire(import.meta.url);
 const webpush = require('web-push') as typeof import('web-push');
@@ -1175,7 +1176,7 @@ async function sendPushToUserIds(
   return { sent, removed };
 }
 
-type OtpPurpose = 'signup' | 'login';
+type OtpPurpose = 'signup' | 'login' | 'whatsapp';
 
 interface OtpEntry {
   codeHash: string;
@@ -1186,11 +1187,255 @@ interface OtpEntry {
 
 const otpStore = new Map<string, OtpEntry>();
 
-function hashOtp(email: string, purpose: OtpPurpose, code: string): string {
+function hashOtp(subject: string, purpose: OtpPurpose, code: string): string {
   return crypto
     .createHmac('sha256', OTP_HMAC_SECRET)
-    .update(`${purpose}:${email}:${code}`)
+    .update(`${purpose}:${subject}:${code}`)
     .digest('hex');
+}
+
+type WhatsAppProviderName = 'meta_cloud' | 'twilio' | 'webhook';
+
+interface WhatsAppSendResult {
+  sent: boolean;
+  provider?: WhatsAppProviderName;
+  reason?: 'not_configured' | 'send_failed';
+  errorDetail?: string;
+}
+
+function normalizeIndianWaDigits(raw: string): string | null {
+  const trimmed = (raw || '').trim();
+  let digits = trimmed.replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) {
+    digits = digits.slice(2);
+  } else if (digits.length === 11 && digits.startsWith('0')) {
+    digits = digits.slice(1);
+  }
+  if (!/^\d{10}$/.test(digits)) return null;
+  return `91${digits}`;
+}
+
+function isSafeExternalWebhookUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host === '0.0.0.0' ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      host.startsWith('169.254.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal')
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function hasAnyWhatsAppProviderConfigured(): boolean {
+  const hasMeta = Boolean(
+    process.env.WHATSAPP_ACCESS_TOKEN?.trim() &&
+      process.env.WHATSAPP_PHONE_NUMBER_ID?.trim()
+  );
+  const hasTwilio = Boolean(
+    process.env.TWILIO_ACCOUNT_SID?.trim() &&
+      process.env.TWILIO_AUTH_TOKEN?.trim() &&
+      process.env.TWILIO_WHATSAPP_FROM?.trim()
+  );
+  const webhook = (process.env.WHATSAPP_WEBHOOK_URL || '').trim();
+  const hasWebhook = Boolean(webhook && isSafeExternalWebhookUrl(webhook));
+  return hasMeta || hasTwilio || hasWebhook;
+}
+
+function sanitizeWaError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err || 'WhatsApp delivery error');
+  return raw
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/(EAA[A-Za-z0-9]{12,}|AC[a-f0-9]{32})/g, '[REDACTED]')
+    .trim()
+    .slice(0, 180);
+}
+
+async function sendWhatsAppOtpMessage(params: {
+  waDigits: string;
+  code: string;
+  uid: string;
+  displayName?: string;
+}): Promise<WhatsAppSendResult> {
+  const { waDigits, code, uid, displayName } = params;
+  const formattedPhone = `+91 ${waDigits.slice(2)}`;
+  const bodyText = `Your MingleWaveChat verification code is ${code}. Valid for 10 minutes. Never share this code with anyone.`;
+
+  // 1) Meta WhatsApp Business Cloud API
+  const metaToken = (process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
+  const metaPhoneId = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+  if (metaToken && metaPhoneId) {
+    const templateName = (process.env.WHATSAPP_OTP_TEMPLATE || '').trim();
+    const templateLang = (process.env.WHATSAPP_OTP_TEMPLATE_LANG || 'en_US').trim();
+    const payload = templateName
+      ? {
+          messaging_product: 'whatsapp',
+          to: waDigits,
+          type: 'template',
+          template: {
+            name: templateName,
+            language: { code: templateLang },
+            components: [
+              {
+                type: 'body',
+                parameters: [{ type: 'text', text: code }],
+              },
+              {
+                type: 'button',
+                sub_type: 'url',
+                index: '0',
+                parameters: [{ type: 'text', text: code }],
+              },
+            ],
+          },
+        }
+      : {
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: waDigits,
+          type: 'text',
+          text: {
+            preview_url: false,
+            body: bodyText,
+          },
+        };
+    try {
+      const resp = await fetch(
+        `https://graph.facebook.com/v21.0/${encodeURIComponent(metaPhoneId)}/messages`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${metaToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+        }
+      );
+      if (resp.ok) {
+        return { sent: true, provider: 'meta_cloud' };
+      }
+      const errJson = (await resp.json().catch(() => null)) as {
+        error?: { message?: string; code?: number };
+      } | null;
+      const errMsg = errJson?.error?.message || `Meta Cloud API HTTP ${resp.status}`;
+      return {
+        sent: false,
+        provider: 'meta_cloud',
+        reason: 'send_failed',
+        errorDetail: sanitizeWaError(
+          templateName
+            ? errMsg
+            : `${errMsg} (Tip: set WHATSAPP_OTP_TEMPLATE if user has not messaged your WhatsApp Business number in the last 24h)`
+        ),
+      };
+    } catch (err) {
+      return {
+        sent: false,
+        provider: 'meta_cloud',
+        reason: 'send_failed',
+        errorDetail: sanitizeWaError(err),
+      };
+    }
+  }
+
+  // 2) Twilio WhatsApp API
+  const twilioSid = (process.env.TWILIO_ACCOUNT_SID || '').trim();
+  const twilioAuth = (process.env.TWILIO_AUTH_TOKEN || '').trim();
+  const twilioFrom = (process.env.TWILIO_WHATSAPP_FROM || '').trim();
+  if (twilioSid && twilioAuth && twilioFrom) {
+    try {
+      const fromAddr = twilioFrom.startsWith('whatsapp:') ? twilioFrom : `whatsapp:${twilioFrom}`;
+      const toAddr = `whatsapp:+${waDigits}`;
+      const form = new URLSearchParams();
+      form.set('From', fromAddr);
+      form.set('To', toAddr);
+      form.set('Body', bodyText);
+      const basicAuth = Buffer.from(`${twilioSid}:${twilioAuth}`).toString('base64');
+      const resp = await fetch(
+        `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(twilioSid)}/Messages.json`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Basic ${basicAuth}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: form.toString(),
+        }
+      );
+      if (resp.ok) {
+        return { sent: true, provider: 'twilio' };
+      }
+      const errTxt = await resp.text().catch(() => '');
+      return {
+        sent: false,
+        provider: 'twilio',
+        reason: 'send_failed',
+        errorDetail: sanitizeWaError(errTxt || `Twilio HTTP ${resp.status}`),
+      };
+    } catch (err) {
+      return {
+        sent: false,
+        provider: 'twilio',
+        reason: 'send_failed',
+        errorDetail: sanitizeWaError(err),
+      };
+    }
+  }
+
+  // 3) Custom WhatsApp Gateway Webhook
+  const webhookUrl = (process.env.WHATSAPP_WEBHOOK_URL || '').trim();
+  if (webhookUrl && isSafeExternalWebhookUrl(webhookUrl)) {
+    const webhookSecret = (process.env.WHATSAPP_WEBHOOK_SECRET || '').trim();
+    try {
+      const resp = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(webhookSecret ? { Authorization: `Bearer ${webhookSecret}` } : {}),
+        },
+        body: JSON.stringify({
+          uid,
+          phone: formattedPhone,
+          waDigits,
+          otp: code,
+          displayName: (displayName || '').slice(0, 80),
+          message: bodyText,
+        }),
+      });
+      if (resp.ok) {
+        return { sent: true, provider: 'webhook' };
+      }
+      return {
+        sent: false,
+        provider: 'webhook',
+        reason: 'send_failed',
+        errorDetail: `WhatsApp gateway returned HTTP ${resp.status}`,
+      };
+    } catch (err) {
+      return {
+        sent: false,
+        provider: 'webhook',
+        reason: 'send_failed',
+        errorDetail: sanitizeWaError(err),
+      };
+    }
+  }
+
+  return { sent: false, reason: 'not_configured' };
 }
 
 type EmailProviderName = 'resend' | 'brevo' | 'sendgrid' | 'smtp' | 'gmail';
@@ -1482,6 +1727,7 @@ async function startServer() {
       hasKey: Boolean(process.env.GEMINI_API_KEY),
       pushReady: Boolean(pushStore.vapidPublicKey && pushStore.vapidPrivateKey),
       emailConfigured: hasAnyEmailProviderConfigured(),
+      whatsappOtpConfigured: hasAnyWhatsAppProviderConfigured(),
       upiConfigured: cfg.upiConfigured,
       cardConfigured: cfg.cardConfigured,
       redeemEnabled: true,
@@ -2395,6 +2641,138 @@ async function startServer() {
     return res.json({ ok: true, verified: true });
   });
 
+  // Real WhatsApp OTP Phone Verification (Requires signed-in Firebase user & server WhatsApp provider)
+  app.post('/api/auth/whatsapp-otp/send', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified) {
+      return res.status(401).json({ error: 'Please sign in first to verify your phone number.' });
+    }
+
+    const body = req.body as { phone?: string; displayName?: string };
+    const waDigits = normalizeIndianWaDigits(body.phone || '');
+    if (!waDigits) {
+      return res.status(400).json({ error: 'Please enter a valid 10-digit +91 WhatsApp mobile number.' });
+    }
+
+    if (!hasAnyWhatsAppProviderConfigured()) {
+      return res.status(503).json({
+        ok: false,
+        whatsappConfigured: false,
+        needsSetup: true,
+        error:
+          'WhatsApp OTP delivery is not configured on the server yet. Add WHATSAPP_ACCESS_TOKEN + WHATSAPP_PHONE_NUMBER_ID (Meta WhatsApp Cloud API), Twilio WhatsApp credentials, or WHATSAPP_WEBHOOK_URL in your server environment variables.',
+      });
+    }
+
+    const subject = `${verified.uid}:${waDigits}`;
+    const storeKey = `whatsapp:${subject}`;
+    const now = Date.now();
+    const existing = otpStore.get(storeKey);
+    if (existing && now - existing.lastSentAtMs < 30000 && existing.expiresAtMs > now) {
+      const waitSec = Math.ceil((30000 - (now - existing.lastSentAtMs)) / 1000);
+      return res.status(429).json({
+        error: `Please wait ${waitSec}s before requesting another WhatsApp OTP.`,
+      });
+    }
+
+    if (otpStore.size > 2000) {
+      for (const [k, v] of otpStore.entries()) {
+        if (v.expiresAtMs <= now) otpStore.delete(k);
+      }
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const waResult = await sendWhatsAppOtpMessage({
+      waDigits,
+      code,
+      uid: verified.uid,
+      displayName: body.displayName,
+    });
+
+    if (!waResult.sent) {
+      return res.status(waResult.reason === 'not_configured' ? 503 : 502).json({
+        ok: false,
+        whatsappConfigured: waResult.reason !== 'not_configured',
+        error:
+          waResult.errorDetail ||
+          'Could not deliver OTP on WhatsApp right now. Check your WhatsApp provider configuration.',
+      });
+    }
+
+    otpStore.set(storeKey, {
+      codeHash: hashOtp(subject, 'whatsapp', code),
+      expiresAtMs: now + 10 * 60 * 1000,
+      attempts: 0,
+      lastSentAtMs: now,
+    });
+
+    return res.json({
+      ok: true,
+      whatsappConfigured: true,
+      provider: waResult.provider,
+      phone: `+91 ${waDigits.slice(2)}`,
+      expiresInSec: 600,
+      message: `6-digit OTP sent to +91 ${waDigits.slice(2)} on WhatsApp.`,
+    });
+  });
+
+  app.post('/api/auth/whatsapp-otp/verify', async (req, res) => {
+    const verified = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!verified) {
+      return res.status(401).json({ error: 'Please sign in first to verify your phone number.' });
+    }
+
+    const body = req.body as { phone?: string; otp?: string };
+    const waDigits = normalizeIndianWaDigits(body.phone || '');
+    const cleanOtp = (body.otp || '').replace(/\D/g, '').slice(0, 6);
+    if (!waDigits) {
+      return res.status(400).json({ error: 'Invalid +91 mobile number.' });
+    }
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      return res.status(400).json({ error: 'Please enter the exact 6-digit WhatsApp OTP.' });
+    }
+
+    const subject = `${verified.uid}:${waDigits}`;
+    const storeKey = `whatsapp:${subject}`;
+    const entry = otpStore.get(storeKey);
+    const now = Date.now();
+    if (!entry) {
+      return res.status(400).json({
+        error: 'No active WhatsApp OTP found for this number. Tap Send WhatsApp OTP first.',
+      });
+    }
+    if (now > entry.expiresAtMs) {
+      otpStore.delete(storeKey);
+      return res.status(400).json({ error: 'WhatsApp OTP has expired. Please request a new code.' });
+    }
+    if (entry.attempts >= 5) {
+      otpStore.delete(storeKey);
+      return res.status(429).json({
+        error: 'Too many wrong attempts. Please request a new WhatsApp OTP.',
+      });
+    }
+
+    const submittedHash = hashOtp(subject, 'whatsapp', cleanOtp);
+    const a = Buffer.from(submittedHash, 'hex');
+    const b = Buffer.from(entry.codeHash, 'hex');
+    const matched = a.length === b.length && crypto.timingSafeEqual(a, b);
+    if (!matched) {
+      entry.attempts += 1;
+      otpStore.set(storeKey, entry);
+      return res.status(400).json({
+        error: `Incorrect WhatsApp OTP. ${Math.max(0, 5 - entry.attempts)} attempts left.`,
+      });
+    }
+
+    otpStore.delete(storeKey);
+    return res.json({
+      ok: true,
+      verified: true,
+      phone: `+91 ${waDigits.slice(2)}`,
+      verifiedAtMs: now,
+    });
+  });
+
   app.post('/api/ai/image', async (req, res) => {
     try {
       if (!process.env.GEMINI_API_KEY) {
@@ -3195,6 +3573,8 @@ Technical & Design Standards:
         `</urlset>\n`
     );
   });
+
+  setupMinecraftMultiplayer(app, httpServer);
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');

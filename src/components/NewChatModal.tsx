@@ -431,7 +431,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
               <button
                 type="submit"
                 disabled={searching}
-                className="min-w-[44px] min-h-[44px] px-4 rounded-xl bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                className="min-w-[44px] min-h-[44px] px-4 rounded-xl bg-[#3390EC] hover:brightness-110 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
               >
                 {searching ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -468,7 +468,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
                   type="button"
                   disabled={submitting || foundUser.uid === currentUser.uid}
                   onClick={handleStartDirect}
-                  className="px-4 py-2 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer shrink-0"
+                  className="px-4 py-2 rounded-full bg-[#3390EC] hover:brightness-110 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer shrink-0"
                 >
                   {foundUser.uid === currentUser.uid
                     ? 'You'
@@ -480,7 +480,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handleAddMember(foundUser)}
-                  className="px-3.5 py-2 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0"
+                  className="px-3.5 py-2 rounded-full bg-[#3390EC] hover:brightness-110 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   <span>Add</span>
@@ -502,7 +502,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
               type="button"
               disabled={!groupName.trim() || submitting}
               onClick={handleCreateGroupSubmit}
-              className="w-full min-h-[46px] py-2.5 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full min-h-[46px] py-2.5 rounded-full bg-[#3390EC] hover:brightness-110 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
             >
               {submitting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />

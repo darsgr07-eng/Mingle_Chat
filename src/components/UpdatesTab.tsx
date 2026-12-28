@@ -472,9 +472,9 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
   );
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-[#0B1220] relative">
+    <div className="flex flex-col h-full bg-white dark:bg-[#17212B] relative">
       {/* Header */}
-      <header className="min-h-[56px] pt-safe px-4 flex items-center justify-between bg-[#1668C7] md:bg-white dark:bg-[#17212B] md:dark:bg-[#0B1220] text-white md:text-[#0B1220] md:dark:text-[#EEF4FC] border-b border-black/5 dark:border-white/10 shrink-0">
+      <header className="min-h-[56px] pt-safe px-4 flex items-center justify-between bg-white dark:bg-[#17212B] text-[#0F1419] dark:text-white border-b border-black/[0.06] dark:border-white/[0.06] shrink-0">
         <h1 className="text-xl font-bold tracking-tight">Updates</h1>
         <div className="flex items-center gap-0.5">
           <button
@@ -675,7 +675,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                 setChannelError('');
                 setShowCreateChannel(true);
               }}
-              className="px-3 py-1.5 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+              className="px-3 py-1.5 rounded-full bg-[#3390EC] hover:brightness-110 text-white text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Create channel</span>
@@ -900,7 +900,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
             <button
               type="submit"
               disabled={!newChannelName.trim() || creatingChannel}
-              className="w-full min-h-[46px] py-2.5 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full min-h-[46px] py-2.5 rounded-full bg-[#3390EC] hover:brightness-110 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
             >
               {creatingChannel && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>{creatingChannel ? 'Creating...' : 'Create Channel'}</span>
@@ -913,9 +913,9 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
       {activeChannel && (
         <div
           style={{ height: 'var(--visual-viewport-height, 100dvh)' }}
-          className="fixed inset-0 z-40 md:absolute md:inset-0 md:h-full bg-[#D9E6F2] dark:bg-[#0E1621] flex flex-col min-h-0"
+          className="fixed inset-0 z-40 md:absolute md:inset-0 md:h-full bg-[#C8DFC6] dark:bg-[#0E1621] flex flex-col min-h-0"
         >
-          <header className="min-h-[56px] pt-safe px-2 sm:px-4 flex items-center justify-between bg-[#1668C7] dark:bg-[#17212B] text-white shrink-0">
+          <header className="min-h-[56px] pt-safe px-2 sm:px-4 flex items-center justify-between bg-white dark:bg-[#17212B] text-[#0F1419] dark:text-white border-b border-black/[0.06] dark:border-white/[0.06] shrink-0">
             <div className="flex items-center gap-2 min-w-0 flex-1">
               <button
                 type="button"
@@ -1450,7 +1450,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                 type="button"
                 disabled={!postText.trim() || postSubmitting}
                 onClick={handlePublishChannelText}
-                className="w-11 h-11 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                className="w-11 h-11 rounded-full bg-[#3390EC] hover:brightness-110 disabled:opacity-50 text-white flex items-center justify-center shrink-0 cursor-pointer"
                 aria-label="Send channel post"
               >
                 {postSubmitting ? (
@@ -1521,7 +1521,7 @@ export const UpdatesTab: React.FC<UpdatesTabProps> = ({
                   className={`flex-1 min-h-[44px] py-2.5 rounded-full text-sm font-semibold cursor-pointer ${
                     isFollowingChannel(channelInfoTarget)
                       ? 'bg-[#EFF3F8] dark:bg-[#233245] text-[#0B1220] dark:text-[#EEF4FC]'
-                      : 'bg-[#1682FB] hover:bg-[#008F72] text-white'
+                      : 'bg-[#3390EC] hover:brightness-110 text-white'
                   }`}
                 >
                   {isFollowingChannel(channelInfoTarget) ? 'Following' : 'Follow Channel'}

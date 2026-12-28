@@ -7,20 +7,26 @@ import {
   Camera,
   Check,
   CheckCheck,
+  CheckCircle2,
   Crown,
   EyeOff,
+  Gamepad2,
   Laptop,
   Lock,
   LogOut,
   Megaphone,
+  Menu,
   MessageSquarePlus,
+  Moon,
   MoreVertical,
+  Pencil,
   Pin,
   Search,
   Settings,
   ShieldCheck,
   Sparkles,
   Star,
+  Sun,
   Timer,
   Trash2,
   Unlock,
@@ -38,12 +44,14 @@ import {
   makeEntityModDocId,
   type EntityModerationDoc,
 } from '../lib/adminFirestore';
-import type { ChatThread, UserLookupProfile } from '../types/whatsapp';
+import type { ChatThread, UserAccount, UserLookupProfile } from '../types/whatsapp';
 
 type ChatFilter = 'all' | 'unread' | 'favorites' | 'groups';
 
 interface ChatListPaneProps {
   currentUid: string;
+  currentUser?: UserAccount;
+  onToggleTheme?: () => void;
   chats: ChatThread[];
   activeChatId: string | null;
   typingChatIds: Record<string, boolean>;
@@ -54,6 +62,7 @@ interface ChatListPaneProps {
   onOpenNewChat: () => void;
   onOpenNewGroup: () => void;
   onOpenSettings: () => void;
+  onOpenGame?: () => void;
   onOpenStarred: () => void;
   onOpenLinkedDevices: () => void;
   onOpenPermissions?: () => void;
@@ -85,6 +94,8 @@ const MOVE_CANCEL_PX = 10;
 
 export const ChatListPane: React.FC<ChatListPaneProps> = ({
   currentUid,
+  currentUser,
+  onToggleTheme,
   chats,
   activeChatId,
   typingChatIds,
@@ -95,6 +106,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
   onOpenNewChat,
   onOpenNewGroup,
   onOpenSettings,
+  onOpenGame,
   onOpenStarred,
   onOpenLinkedDevices,
   onOpenPermissions,
@@ -125,6 +137,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
   const [showArchived, setShowArchived] = useState(false);
   const [showLocked, setShowLocked] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [contextChatId, setContextChatId] = useState<string | null>(null);
 
   // Long-press multi-selection state
@@ -443,16 +456,217 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-[#0B1220] relative select-none overflow-x-hidden">
-      {/* Top App Bar (switches cleanly to Selection Header on Long-Press) */}
-      <header className="min-h-[56px] pt-safe px-3.5 flex items-center justify-between bg-[#1668C7] md:bg-white dark:bg-[#17212B] md:dark:bg-[#0B1220] text-white md:text-[#0B1220] md:dark:text-[#EEF4FC] border-b border-black/5 dark:border-white/10 shrink-0 gap-2">
+    <div className="flex flex-col h-full bg-white dark:bg-[#17212B] relative select-none overflow-x-hidden">
+      {/* Telegram Slide-Out Navigation Drawer */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-50 flex">
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-[1px]"
+            onClick={() => setDrawerOpen(false)}
+          />
+          <aside className="relative z-10 w-[285px] max-w-[82vw] h-full bg-white dark:bg-[#17212B] shadow-2xl flex flex-col overflow-y-auto">
+            <div className="px-4 pt-safe pt-5 pb-4 bg-[#527DA3] dark:bg-[#1D2B3A] text-white space-y-3">
+              <div className="flex items-start justify-between">
+                <Avatar
+                  src={currentUser?.photoURL || ''}
+                  name={currentUser?.displayName || 'Me'}
+                  size="lg"
+                />
+                <div className="flex items-center gap-1">
+                  {onToggleTheme && (
+                    <button
+                      type="button"
+                      onClick={onToggleTheme}
+                      className="w-9 h-9 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer"
+                      aria-label="Toggle Night Mode"
+                    >
+                      {currentUser?.theme === 'dark' ? (
+                        <Sun className="w-5 h-5" />
+                      ) : (
+                        <Moon className="w-5 h-5" />
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDrawerOpen(false)}
+                    className="w-9 h-9 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer"
+                    aria-label="Close navigation menu"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+              <div className="min-w-0">
+                <div className="text-[15px] font-bold truncate flex items-center gap-1.5">
+                  <span className="truncate">
+                    {currentUser?.displayName || 'MingleWaveChat'}
+                  </span>
+                  {isPremium && showGoldenCrown && (
+                    <Crown className="w-4 h-4 text-amber-300 fill-amber-300 shrink-0" />
+                  )}
+                </div>
+                <div className="text-xs text-white/80 truncate flex items-center gap-1.5 mt-0.5">
+                  <span>{currentUser?.phone || currentUser?.email || ''}</span>
+                  {currentUser?.phoneVerified && (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                  )}
+                </div>
+                {currentUser?.username && (
+                  <div className="text-[11px] text-[#B7D7F5] font-medium mt-0.5">
+                    @{currentUser.username}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="py-2 flex-1 text-sm text-[#0F1419] dark:text-white">
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  onOpenNewGroup();
+                }}
+                className="w-full px-5 py-3 flex items-center gap-4 hover:bg-[#F4F4F5] dark:hover:bg-[#232E3C] cursor-pointer"
+              >
+                <Users className="w-5 h-5 text-[#707579] dark:text-[#7F91A4]" />
+                <span className="font-medium">New Group</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  onOpenNewChat();
+                }}
+                className="w-full px-5 py-3 flex items-center gap-4 hover:bg-[#F4F4F5] dark:hover:bg-[#232E3C] cursor-pointer"
+              >
+                <MessageSquarePlus className="w-5 h-5 text-[#707579] dark:text-[#7F91A4]" />
+                <span className="font-medium">Contacts & New Chat</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  onOpenStarred();
+                }}
+                className="w-full px-5 py-3 flex items-center gap-4 hover:bg-[#F4F4F5] dark:hover:bg-[#232E3C] cursor-pointer"
+              >
+                <Star className="w-5 h-5 text-[#707579] dark:text-[#7F91A4]" />
+                <span className="font-medium">Saved Messages</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  onOpenLinkedDevices();
+                }}
+                className="w-full px-5 py-3 flex items-center gap-4 hover:bg-[#F4F4F5] dark:hover:bg-[#232E3C] cursor-pointer"
+              >
+                <Laptop className="w-5 h-5 text-[#707579] dark:text-[#7F91A4]" />
+                <span className="font-medium">Devices</span>
+              </button>
+              {onOpenGlobalDiscovery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    onOpenGlobalDiscovery();
+                  }}
+                  className="w-full px-5 py-3 flex items-center gap-4 hover:bg-[#F4F4F5] dark:hover:bg-[#232E3C] cursor-pointer"
+                >
+                  <Search className="w-5 h-5 text-[#707579] dark:text-[#7F91A4]" />
+                  <span className="font-medium">Discover Channels & People</span>
+                </button>
+              )}
+              {onOpenGame && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    onOpenGame();
+                  }}
+                  className="w-full px-5 py-3 flex items-center gap-4 hover:bg-[#F4F4F5] dark:hover:bg-[#232E3C] cursor-pointer"
+                >
+                  <Gamepad2 className="w-5 h-5 text-[#3D8B37]" />
+                  <span className="font-semibold">MingleCraft 3D (Multiplayer)</span>
+                </button>
+              )}
+              {onOpenAiToolkit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    onOpenAiToolkit();
+                  }}
+                  className="w-full px-5 py-3 flex items-center gap-4 hover:bg-[#F4F4F5] dark:hover:bg-[#232E3C] cursor-pointer"
+                >
+                  <Sparkles className="w-5 h-5 text-[#3390EC]" />
+                  <span className="font-medium">AI Smart Toolkit</span>
+                </button>
+              )}
+              {onOpenPowerHub && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    onOpenPowerHub();
+                  }}
+                  className="w-full px-5 py-3 flex items-center gap-4 hover:bg-[#F4F4F5] dark:hover:bg-[#232E3C] cursor-pointer"
+                >
+                  <Crown className="w-5 h-5 text-amber-500" />
+                  <span className="font-medium">Pro Power Hub</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  onOpenPermissions?.();
+                }}
+                className="w-full px-5 py-3 flex items-center gap-4 hover:bg-[#F4F4F5] dark:hover:bg-[#232E3C] cursor-pointer"
+              >
+                <ShieldCheck className="w-5 h-5 text-[#3390EC]" />
+                <span className="font-medium">Permissions & App</span>
+              </button>
+              {isAdmin && onOpenAdminPanel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    onOpenAdminPanel();
+                  }}
+                  className="w-full px-5 py-3 flex items-center gap-4 hover:bg-[#F4F4F5] dark:hover:bg-[#232E3C] text-[#3390EC] font-semibold cursor-pointer"
+                >
+                  <ShieldCheck className="w-5 h-5" />
+                  <span>Admin Panel</span>
+                </button>
+              )}
+              <div className="my-1.5 h-px bg-black/[0.06] dark:bg-white/[0.06]" />
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  onOpenSettings();
+                }}
+                className="w-full px-5 py-3 flex items-center gap-4 hover:bg-[#F4F4F5] dark:hover:bg-[#232E3C] cursor-pointer"
+              >
+                <Settings className="w-5 h-5 text-[#707579] dark:text-[#7F91A4]" />
+                <span className="font-medium">Settings</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Telegram Clean Top App Bar */}
+      <header className="min-h-[56px] pt-safe px-3 flex items-center justify-between bg-white dark:bg-[#17212B] text-[#0F1419] dark:text-white border-b border-black/[0.06] dark:border-white/[0.06] shrink-0 gap-2">
         {hasSelection ? (
           <div className="w-full flex items-center justify-between gap-2 py-1.5">
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 onClick={clearSelection}
-                className="min-w-[44px] min-h-[44px] -ml-1.5 flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer shrink-0"
+                className="min-w-[44px] min-h-[44px] -ml-1.5 flex items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
                 aria-label="Cancel selection"
               >
                 <X className="w-5 h-5" />
@@ -461,7 +675,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                 <p className="text-sm font-bold truncate">
                   {selectedChats.length} selected
                 </p>
-                <p className="text-[11px] opacity-80 truncate">
+                <p className="text-[11px] opacity-75 truncate">
                   {selectedChats.length === 1
                     ? getResolvedChatTitle(selectedChats[0], currentUid)
                     : 'Tap more chats to select'}
@@ -472,7 +686,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
               <button
                 type="button"
                 onClick={handleToggleSelectAllVisible}
-                className="min-h-[36px] px-3 py-1.5 rounded-full bg-black/15 md:bg-[#EFF3F8] md:dark:bg-[#233245] text-xs font-semibold cursor-pointer"
+                className="min-h-[36px] px-3 py-1.5 rounded-full bg-[#F4F4F5] dark:bg-[#242F3D] text-xs font-semibold cursor-pointer"
               >
                 {visibleChats.length > 0 &&
                 visibleChats.every((c) => selectedChatIds.includes(c.chatId))
@@ -486,13 +700,13 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
             <button
               type="button"
               onClick={() => setShowLocked(false)}
-              className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+              className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
               aria-label="Back to chats"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-1.5">
-              <Lock className="w-4 h-4 text-white md:text-[#1682FB]" />
+              <Lock className="w-4 h-4 text-[#3390EC]" />
               <h1 className="text-lg font-semibold">Locked chats</h1>
             </div>
           </div>
@@ -501,19 +715,24 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
             <button
               type="button"
               onClick={() => setShowArchived(false)}
-              className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+              className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
               aria-label="Back to chats"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
-            <h1 className="text-lg font-semibold">Archived</h1>
+            <h1 className="text-lg font-semibold">Archived Chats</h1>
           </div>
         ) : (
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="w-7 h-7 rounded-xl bg-gradient-to-tr from-[#1668C7] via-[#1682FB] to-[#2AABEE] text-white hidden md:flex items-center justify-center shadow-sm shrink-0">
-              <Sparkles className="w-3.5 h-3.5" />
-            </span>
-            <h1 className="text-[17px] lg:text-[18px] font-bold tracking-tight text-white md:text-[#0E1621] md:dark:text-[#F2F5F7] whitespace-nowrap">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="w-10 h-10 -ml-1 rounded-full hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-[#707579] dark:text-[#7F91A4] cursor-pointer shrink-0"
+              aria-label="Open Telegram navigation drawer"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <h1 className="text-[18px] font-bold tracking-tight text-[#0F1419] dark:text-white whitespace-nowrap truncate">
               MingleWaveChat
             </h1>
             {isPremium && showGoldenCrown && (
@@ -521,7 +740,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                 className="inline-flex items-center justify-center shrink-0"
                 title="Premium Member — Golden Crown"
               >
-                <Crown className="w-4 h-4 text-amber-300 md:text-amber-500 fill-amber-400" />
+                <Crown className="w-4 h-4 text-amber-500 fill-amber-400" />
               </span>
             )}
           </div>
@@ -869,23 +1088,23 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
         </div>
       )}
 
-      {/* Search & Filter Controls */}
+      {/* Search & Telegram Underline Folder Tabs */}
       {!hasSelection && (
-        <div className="px-3 pt-2.5 pb-2 space-y-2 border-b border-black/5 dark:border-white/5 shrink-0">
-          <div className="relative flex items-center">
-            <Search className="w-4 h-4 text-[#4D627B] dark:text-[#7C92AD] absolute left-3.5 pointer-events-none" />
+        <div className="pt-2 border-b border-black/[0.06] dark:border-white/[0.06] shrink-0">
+          <div className="px-3 pb-2 relative flex items-center">
+            <Search className="w-4 h-4 text-[#707579] dark:text-[#7F91A4] absolute left-6 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search chats, groups, or messages"
-              className="w-full pl-10 pr-9 py-2.5 rounded-full bg-[#EFF3F8] dark:bg-[#17212B] text-sm text-[#0B1220] dark:text-[#EEF4FC] placeholder:text-[#657A94] dark:placeholder:text-[#7C92AD] focus:outline-none focus:ring-1 focus:ring-[#1682FB]"
+              placeholder="Search"
+              className="w-full pl-9 pr-9 py-2 rounded-full bg-[#F4F4F5] dark:bg-[#242F3D] text-sm text-[#0F1419] dark:text-white placeholder:text-[#707579] dark:placeholder:text-[#7F91A4] focus:outline-none focus:ring-1 focus:ring-[#3390EC]"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
-                className="absolute right-2.5 p-1 text-[#657A94] hover:text-[#0B1220] dark:hover:text-white cursor-pointer"
+                className="absolute right-5 p-1 text-[#707579] hover:text-[#0F1419] dark:hover:text-white cursor-pointer"
                 aria-label="Clear search"
               >
                 <X className="w-4 h-4" />
@@ -894,10 +1113,10 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
           </div>
 
           {!showArchived && !showLocked && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <div className="px-3 flex items-center gap-5 overflow-x-auto">
               {(
                 [
-                  { id: 'all', label: 'All' },
+                  { id: 'all', label: 'All Chats' },
                   { id: 'unread', label: 'Unread' },
                   { id: 'favorites', label: 'Pinned' },
                   { id: 'groups', label: 'Groups' },
@@ -907,10 +1126,10 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setFilter(tab.id)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  className={`py-2 text-[13px] font-semibold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
                     filter === tab.id
-                      ? 'bg-[#E3F1FF] text-[#1668C7] dark:bg-[#1682FB]/20 dark:text-[#1682FB]'
-                      : 'bg-[#EFF3F8] text-[#4D627B] dark:bg-[#17212B] dark:text-[#7C92AD] hover:bg-[#E4E7EA] dark:hover:bg-[#233245]'
+                      ? 'border-[#3390EC] text-[#3390EC]'
+                      : 'border-transparent text-[#707579] dark:text-[#7F91A4] hover:text-[#0F1419] dark:hover:text-white'
                   }`}
                 >
                   {tab.label}
@@ -1097,12 +1316,12 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                       onSelectChat(chat.chatId);
                     }
                   }}
-                  className={`w-full px-3.5 py-3 flex items-center gap-3.5 transition-colors cursor-pointer border-b border-black/[0.04] dark:border-white/[0.04] select-none touch-manipulation [-webkit-touch-callout:none] ${
+                  className={`mx-1.5 my-0.5 px-2.5 py-2.5 rounded-xl flex items-center gap-3 transition-colors cursor-pointer select-none touch-manipulation [-webkit-touch-callout:none] ${
                     isLongSelected
-                      ? 'bg-[#E3F1FF]/80 dark:bg-[#1682FB]/25 ring-1 ring-inset ring-[#1682FB]/40'
+                      ? 'bg-[#3390EC]/15 dark:bg-[#3390EC]/25 ring-1 ring-inset ring-[#3390EC]/40'
                       : isSelected
-                        ? 'bg-[#EFF3F8] dark:bg-[#233245]'
-                        : 'hover:bg-[#EDF2F8] dark:hover:bg-[#17212B]'
+                        ? 'bg-[#F4F4F5] dark:bg-[#202B36] md:bg-[#3390EC] md:dark:bg-[#2B5278] md:text-white'
+                        : 'hover:bg-[#F4F4F5] dark:hover:bg-[#202B36]'
                   }`}
                 >
                   <div className="relative shrink-0">
@@ -1115,7 +1334,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                       statusRing={hasStatus && !isLongSelected ? 'unseen' : 'none'}
                     />
                     {isLongSelected && (
-                      <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#1682FB] text-white flex items-center justify-center border-2 border-white dark:border-[#0B1220] shadow-xs">
+                      <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#3390EC] text-white flex items-center justify-center border-2 border-white dark:border-[#17212B] shadow-xs">
                         <Check className="w-3 h-3 stroke-[3]" />
                       </span>
                     )}
@@ -1124,7 +1343,13 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[15px] font-semibold text-[#0B1220] dark:text-[#EEF4FC] truncate">
+                        <span
+                          className={`text-[15px] font-semibold truncate ${
+                            isSelected && !isLongSelected
+                              ? 'text-[#0F1419] dark:text-white md:text-white'
+                              : 'text-[#0F1419] dark:text-white'
+                          }`}
+                        >
                           {displayTitle}
                         </span>
                         {((isAssistant && isPremium && showGoldenCrown) ||
@@ -1141,10 +1366,18 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                           />
                         )}
                         {chat.type === 'group' && (
-                          <Users className="w-3.5 h-3.5 text-[#1682FB] shrink-0" />
+                          <Users
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              isSelected && !isLongSelected ? 'text-[#3390EC] md:text-white/90' : 'text-[#3390EC]'
+                            }`}
+                          />
                         )}
                         {chat.type === 'community' && (
-                          <Megaphone className="w-3.5 h-3.5 text-[#1682FB] shrink-0" />
+                          <Megaphone
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              isSelected && !isLongSelected ? 'text-[#3390EC] md:text-white/90' : 'text-[#3390EC]'
+                            }`}
+                          />
                         )}
                         {(chat.type === 'group' || chat.type === 'community') &&
                           entityModMap[makeEntityModDocId('group', chat.chatId)]?.suspended && (
@@ -1153,17 +1386,27 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                             </span>
                           )}
                         {isLocked && (
-                          <Lock className="w-3 h-3 text-[#1682FB] shrink-0" />
+                          <Lock
+                            className={`w-3 h-3 shrink-0 ${
+                              isSelected && !isLongSelected ? 'text-[#3390EC] md:text-white/90' : 'text-[#3390EC]'
+                            }`}
+                          />
                         )}
                         {chat.disappearingMode !== 'off' && (
-                          <Timer className="w-3.5 h-3.5 text-[#1682FB] shrink-0" />
+                          <Timer
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              isSelected && !isLongSelected ? 'text-[#3390EC] md:text-white/90' : 'text-[#3390EC]'
+                            }`}
+                          />
                         )}
                       </div>
                       <span
                         className={`text-[11px] tabular-nums shrink-0 ${
-                          chat.unreadCount > 0
-                            ? 'text-[#1682FB] font-semibold'
-                            : 'text-[#657A94] dark:text-[#7C92AD]'
+                          isSelected && !isLongSelected
+                            ? 'text-[#707579] dark:text-[#7F91A4] md:text-white/90'
+                            : chat.unreadCount > 0
+                              ? 'text-[#3390EC] font-semibold'
+                              : 'text-[#707579] dark:text-[#7F91A4]'
                         }`}
                       >
                         {formatShortTime(chat.lastMessageAtMs)}
@@ -1173,11 +1416,19 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                     <div className="flex items-center justify-between gap-2 mt-0.5">
                       <div className="flex items-center gap-1 min-w-0 flex-1">
                         {isTyping ? (
-                          <span className="text-[13px] font-medium text-[#1682FB] truncate">
+                          <span
+                            className={`text-[13px] font-medium truncate ${
+                              isSelected && !isLongSelected ? 'text-[#3390EC] md:text-white' : 'text-[#3390EC]'
+                            }`}
+                          >
                             thinking & typing...
                           </span>
                         ) : activity ? (
-                          <span className="text-[13px] font-medium text-[#1682FB] truncate">
+                          <span
+                            className={`text-[13px] font-medium truncate ${
+                              isSelected && !isLongSelected ? 'text-[#3390EC] md:text-white' : 'text-[#3390EC]'
+                            }`}
+                          >
                             {chat.type === 'direct'
                               ? activity.type === 'recording'
                                 ? 'recording audio...'
@@ -1191,15 +1442,33 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                             {isLastMine && (
                               <span className="shrink-0">
                                 {chat.lastMessageStatus === 'read' ? (
-                                  <CheckCheck className="w-4 h-4 text-[#53BDEB]" />
+                                  <CheckCheck
+                                    className={`w-4 h-4 ${
+                                      isSelected && !isLongSelected ? 'text-[#4FAE4E] md:text-white' : 'text-[#4FAE4E] dark:text-[#6AB2F2]'
+                                    }`}
+                                  />
                                 ) : chat.lastMessageStatus === 'delivered' ? (
-                                  <CheckCheck className="w-4 h-4 text-[#657A94] dark:text-[#7C92AD]" />
+                                  <CheckCheck
+                                    className={`w-4 h-4 ${
+                                      isSelected && !isLongSelected ? 'text-[#707579] md:text-white/80' : 'text-[#707579] dark:text-[#7F91A4]'
+                                    }`}
+                                  />
                                 ) : (
-                                  <Check className="w-4 h-4 text-[#657A94] dark:text-[#7C92AD]" />
+                                  <Check
+                                    className={`w-4 h-4 ${
+                                      isSelected && !isLongSelected ? 'text-[#707579] md:text-white/80' : 'text-[#707579] dark:text-[#7F91A4]'
+                                    }`}
+                                  />
                                 )}
                               </span>
                             )}
-                            <span className="text-[13px] text-[#657A94] dark:text-[#7C92AD] truncate">
+                            <span
+                              className={`text-[13px] truncate ${
+                                isSelected && !isLongSelected
+                                  ? 'text-[#707579] dark:text-[#7F91A4] md:text-white/90'
+                                  : 'text-[#707579] dark:text-[#7F91A4]'
+                              }`}
+                            >
                               {stripFormattingMarkers(chat.lastMessageText) || 'Ask me anything'}
                             </span>
                           </>
@@ -1208,13 +1477,29 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
 
                       <div className="flex items-center gap-1.5 shrink-0">
                         {isMuted && (
-                          <BellOff className="w-3.5 h-3.5 text-[#7C92AD]" />
+                          <BellOff
+                            className={`w-3.5 h-3.5 ${
+                              isSelected && !isLongSelected ? 'text-[#707579] md:text-white/80' : 'text-[#707579] dark:text-[#7F91A4]'
+                            }`}
+                          />
                         )}
                         {isPinned && (
-                          <Pin className="w-3.5 h-3.5 text-[#7C92AD] rotate-45" />
+                          <Pin
+                            className={`w-3.5 h-3.5 rotate-45 ${
+                              isSelected && !isLongSelected ? 'text-[#707579] md:text-white/80' : 'text-[#707579] dark:text-[#7F91A4]'
+                            }`}
+                          />
                         )}
                         {chat.unreadCount > 0 && (
-                          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#2AABEE] text-white text-[11px] font-semibold flex items-center justify-center tabular-nums">
+                          <span
+                            className={`min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-semibold flex items-center justify-center tabular-nums ${
+                              isSelected && !isLongSelected
+                                ? 'bg-[#3390EC] text-white md:bg-white md:text-[#3390EC]'
+                                : isMuted
+                                  ? 'bg-[#C4C9CC] dark:bg-[#3E5266] text-white'
+                                  : 'bg-[#3390EC] text-white'
+                            }`}
+                          >
                             {chat.unreadCount}
                           </span>
                         )}
@@ -1227,7 +1512,11 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                                 contextChatId === chat.chatId ? null : chat.chatId
                               );
                             }}
-                            className="p-1.5 rounded-full text-[#7C92AD] hover:bg-black/10 dark:hover:bg-white/10 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
+                            className={`p-1.5 rounded-full opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer ${
+                              isSelected && !isLongSelected
+                                ? 'text-[#707579] md:text-white hover:bg-white/20'
+                                : 'text-[#707579] dark:text-[#7F91A4] hover:bg-black/10 dark:hover:bg-white/10'
+                            }`}
                             aria-label="Chat options"
                           >
                             <MoreVertical className="w-4 h-4" />
@@ -1334,15 +1623,15 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
         )}
       </div>
 
-      {/* Mobile New Chat FAB */}
+      {/* Mobile Telegram Circular Pencil Compose FAB */}
       {!hasSelection && (
         <button
           type="button"
           onClick={onOpenNewChat}
-          className="md:hidden fixed bottom-20 right-4 z-20 w-14 h-14 rounded-2xl bg-[#1682FB] hover:bg-[#008F72] text-white shadow-lg flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+          className="md:hidden fixed bottom-20 right-4 z-20 w-14 h-14 rounded-full bg-[#3390EC] hover:brightness-110 text-white shadow-lg shadow-[#3390EC]/30 flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
           aria-label="Start new chat"
         >
-          <MessageSquarePlus className="w-6 h-6" />
+          <Pencil className="w-6 h-6" />
         </button>
       )}
 
@@ -1425,7 +1714,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
 
               <button
                 type="submit"
-                className="w-full min-h-[46px] rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white text-sm font-semibold cursor-pointer"
+                className="w-full min-h-[46px] rounded-full bg-[#3390EC] hover:brightness-110 text-white text-sm font-semibold cursor-pointer"
               >
                 {pinModalMode === 'create' ? 'Save PIN & Lock Chat' : 'Unlock'}
               </button>

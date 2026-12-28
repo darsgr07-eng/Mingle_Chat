@@ -1656,7 +1656,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
                 type="button"
                 disabled={transcribingRec}
                 onClick={handleTranscribeRecording}
-                className="px-2.5 py-1.5 rounded-lg bg-[#1682FB] hover:bg-[#008F72] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                className="px-2.5 py-1.5 rounded-lg bg-[#3390EC] hover:brightness-110 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
               >
                 {transcribingRec ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
                 <span>Transcribe</span>
@@ -1748,7 +1748,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
               className={`w-full py-2.5 px-4 rounded-full font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer ${
                 listening
                   ? 'bg-red-500 hover:bg-red-600 text-white'
-                  : 'bg-[#1682FB] hover:bg-[#008F72] text-white disabled:opacity-50'
+                  : 'bg-[#3390EC] hover:brightness-110 text-white disabled:opacity-50'
               }`}
             >
               {thinking ? (

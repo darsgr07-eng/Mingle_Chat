@@ -6,13 +6,16 @@ import {
   Download,
   Gamepad2,
   HardDrive,
+  Lock,
   Palette,
   Plus,
   Rocket,
   Settings,
+  ShieldCheck,
   ShoppingBag,
   Sparkles,
   Trash2,
+  Unlock,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -44,6 +47,7 @@ interface SuperSuiteModalProps {
   suite: MingleSuiteState;
   onUpdateSuite: (updater: (prev: MingleSuiteState) => MingleSuiteState) => void;
   onThemeChange?: (mode: 'light' | 'dark') => void;
+  isMinorAccount?: boolean;
   onClose: () => void;
 }
 
@@ -66,6 +70,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
   suite,
   onUpdateSuite,
   onThemeChange,
+  isMinorAccount = false,
   onClose,
 }) => {
   const [tab, setTab] = useState<SuiteTab>(initialTab);
@@ -98,9 +103,21 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
   const [giftTo, setGiftTo] = useState('');
   const [pingStatus, setPingStatus] = useState('');
 
+  // Parental Controls PIN Gate
+  const [parentalUnlocked, setParentalUnlocked] = useState(
+    () => !(suite.nextLevel.parentalControlsEnabled && Boolean(suite.nextLevel.parentalPin))
+  );
+  const [parentPinUnlockInput, setParentPinUnlockInput] = useState('');
+  const [newParentPinInput, setNewParentPinInput] = useState('');
+  const [parentPinError, setParentPinError] = useState('');
+
   // Mini Chat Game: Tic-Tac-Toe
   const [board, setBoard] = useState<(string | null)[]>(Array(9).fill(null));
   const [xTurn, setXTurn] = useState(true);
+
+  const paymentsBlockedByParent = Boolean(
+    suite.nextLevel.parentalControlsEnabled && suite.nextLevel.parentalBlockPayments
+  );
 
   const flash = (msg: string) => {
     setToast(msg);
@@ -188,6 +205,10 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
   };
 
   const placeOrder = () => {
+    if (paymentsBlockedByParent) {
+      flash('Checkout blocked by Parental Controls! Ask your Parent to unlock Payments.');
+      return;
+    }
     if (suite.business.cart.length === 0) return;
     const coupon = suite.business.coupons.find(
       (c) => c.active && c.code.toUpperCase() === couponInput.trim().toUpperCase()
@@ -945,10 +966,19 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                 {suite.business.cart.length > 0 && (
                   <div className="p-3 rounded-2xl bg-[#1682FB]/10 border border-[#1682FB]/30 flex flex-wrap items-center gap-2 text-xs">
                     <span className="font-bold">Cart: ₹{cartTotal}</span>
-                    <input value={couponInput} onChange={(e) => setCouponInput(e.target.value)} placeholder="Coupon (WELCOME10)" className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#233245] text-[11px]" />
-                    <button type="button" onClick={placeOrder} className="px-3 py-1 rounded-full bg-[#1682FB] text-white font-bold text-[11px] cursor-pointer">
-                      Place Order
-                    </button>
+                    {paymentsBlockedByParent ? (
+                      <span className="px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-500 font-bold text-[11px] flex items-center gap-1">
+                        <Lock className="w-3 h-3" />
+                        <span>Checkout Blocked by Parental Controls</span>
+                      </span>
+                    ) : (
+                      <>
+                        <input value={couponInput} onChange={(e) => setCouponInput(e.target.value)} placeholder="Coupon (WELCOME10)" className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#233245] text-[11px]" />
+                        <button type="button" onClick={placeOrder} className="px-3 py-1 rounded-full bg-[#1682FB] text-white font-bold text-[11px] cursor-pointer">
+                          Place Order
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
 
@@ -1036,13 +1066,30 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
           {/* PAYMENTS & BILLS */}
           {tab === 'payments' && (
             <div className="space-y-4">
+              {paymentsBlockedByParent && (
+                <div className="p-3.5 rounded-2xl bg-rose-500/12 border border-rose-500/35 text-xs text-rose-600 dark:text-rose-300 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <Lock className="w-4 h-4 shrink-0" />
+                    <span>
+                      <strong>Parental Controls Active:</strong> UPI & Payments are locked on this account.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('nextlevel')}
+                    className="px-2.5 py-1 rounded-full bg-rose-600 text-white text-[10.5px] font-bold shrink-0 cursor-pointer"
+                  >
+                    Parent PIN
+                  </button>
+                </div>
+              )}
               <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-[#4D627B] dark:text-[#9DB2CB]">
                 <strong>Compliance Note:</strong> Live bank-to-bank transfers & merchant payouts require regulated payment providers (UPI/bank licensing). Below you can use UPI deep links, payment requests, split bills, receipts & expense tracking safely.
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                <input value={suite.payments.upiId} onChange={(e) => onUpdateSuite((p) => ({ ...p, payments: { ...p.payments, upiId: e.target.value } }))} placeholder="Your UPI ID (name@bank)" className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs" />
-                <input value={suite.payments.paymentPin} onChange={(e) => onUpdateSuite((p) => ({ ...p, payments: { ...p.payments, paymentPin: e.target.value.slice(0, 6) } }))} type="password" placeholder="App Payment PIN" className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs" />
-                <select value={suite.payments.currency} onChange={(e) => onUpdateSuite((p) => ({ ...p, payments: { ...p.payments, currency: e.target.value as MingleSuiteState['payments']['currency'] } }))} className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs">
+                <input disabled={paymentsBlockedByParent} value={suite.payments.upiId} onChange={(e) => onUpdateSuite((p) => ({ ...p, payments: { ...p.payments, upiId: e.target.value } }))} placeholder="Your UPI ID (name@bank)" className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs disabled:opacity-50" />
+                <input disabled={paymentsBlockedByParent} value={suite.payments.paymentPin} onChange={(e) => onUpdateSuite((p) => ({ ...p, payments: { ...p.payments, paymentPin: e.target.value.slice(0, 6) } }))} type="password" placeholder="App Payment PIN" className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs disabled:opacity-50" />
+                <select disabled={paymentsBlockedByParent} value={suite.payments.currency} onChange={(e) => onUpdateSuite((p) => ({ ...p, payments: { ...p.payments, currency: e.target.value as MingleSuiteState['payments']['currency'] } }))} className="px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-xs disabled:opacity-50">
                   <option value="INR">INR (₹)</option>
                   <option value="USD">USD ($)</option>
                   <option value="EUR">EUR (€)</option>
@@ -1052,16 +1099,20 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
               <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] space-y-2">
                 <div className="text-xs font-bold">Record Payment / Send Request / Refund</div>
                 <div className="grid grid-cols-3 gap-2">
-                  <input value={payParty} onChange={(e) => setPayParty(e.target.value)} placeholder="Person / Merchant" className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs" />
-                  <input value={payAmt} onChange={(e) => setPayAmt(e.target.value)} type="number" placeholder="Amount" className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs" />
-                  <input value={payNote} onChange={(e) => setPayNote(e.target.value)} placeholder="Note" className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs" />
+                  <input disabled={paymentsBlockedByParent} value={payParty} onChange={(e) => setPayParty(e.target.value)} placeholder="Person / Merchant" className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs disabled:opacity-50" />
+                  <input disabled={paymentsBlockedByParent} value={payAmt} onChange={(e) => setPayAmt(e.target.value)} type="number" placeholder="Amount" className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs disabled:opacity-50" />
+                  <input disabled={paymentsBlockedByParent} value={payNote} onChange={(e) => setPayNote(e.target.value)} placeholder="Note" className="px-2.5 py-2 rounded-xl bg-white dark:bg-[#233245] text-xs disabled:opacity-50" />
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {(['send', 'receive', 'request', 'refund'] as const).map((tp) => (
                     <button
                       key={tp}
                       type="button"
+                      disabled={paymentsBlockedByParent}
                       onClick={() => {
+                        if (paymentsBlockedByParent) {
+                          return flash('Payments locked by Parental Controls.');
+                        }
                         if (!payParty.trim() || !Number(payAmt)) return;
                         onUpdateSuite((p) => ({
                           ...p,
@@ -1088,12 +1139,12 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                         setPayNote('');
                         flash(`${tp.toUpperCase()} entry logged!`);
                       }}
-                      className="px-3 py-1.5 rounded-full bg-[#1682FB] text-white text-[11px] font-bold uppercase cursor-pointer"
+                      className="px-3 py-1.5 rounded-full bg-[#1682FB] disabled:opacity-45 text-white text-[11px] font-bold uppercase cursor-pointer"
                     >
                       + {tp}
                     </button>
                   ))}
-                  {suite.payments.upiId && Number(payAmt) > 0 && (
+                  {!paymentsBlockedByParent && suite.payments.upiId && Number(payAmt) > 0 && (
                     <a
                       href={`upi://pay?pa=${encodeURIComponent(suite.payments.upiId)}&am=${encodeURIComponent(payAmt)}&cu=INR&tn=${encodeURIComponent(payNote || 'MingleWaveChat')}`}
                       className="px-3 py-1.5 rounded-full bg-amber-500 text-[#0B1220] text-[11px] font-bold"
@@ -1163,7 +1214,6 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                     ['nearbyBusinessOptIn', 'Nearby Business'],
                     ['walkieTalkieMode', 'Walkie-Talkie Mode'],
                     ['suspiciousWarningEnabled', 'Suspicious Warnings'],
-                    ['parentalControlsEnabled', 'Parental Controls'],
                     ['creatorMode', 'Creator Mode'],
                   ] as const
                 ).map(([k, lbl]) => (
@@ -1177,6 +1227,208 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                     />
                   </label>
                 ))}
+              </div>
+
+              {/* Real Enforced Parental Controls Panel */}
+              <div className="p-4 rounded-2xl bg-[#1682FB]/10 border border-[#1682FB]/35 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-5 h-5 text-[#1682FB]" />
+                    <div>
+                      <div className="text-xs font-extrabold text-[#0B1220] dark:text-white flex items-center gap-1.5">
+                        <span>Parental Controls & Child Safety</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase ${
+                            suite.nextLevel.parentalControlsEnabled
+                              ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300'
+                              : 'bg-slate-500/20 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {suite.nextLevel.parentalControlsEnabled ? 'ACTIVE' : 'OFF'}
+                        </span>
+                      </div>
+                      <div className="text-[10.5px] text-[#657A94] dark:text-[#8DA2C0]">
+                        {suite.nextLevel.parentalDailyLimitMin > 0
+                          ? `Today Used: ${suite.nextLevel.parentalDailyUsedMin || 0} / ${suite.nextLevel.parentalDailyLimitMin + (suite.nextLevel.parentalBonusMin || 0)} min`
+                          : 'Unlimited daily screen time'}
+                      </div>
+                    </div>
+                  </div>
+                  {suite.nextLevel.parentalControlsEnabled && suite.nextLevel.parentalPin && parentalUnlocked && (
+                    <button
+                      type="button"
+                      onClick={() => setParentalUnlocked(false)}
+                      className="px-2.5 py-1 rounded-full bg-[#1682FB] text-white text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Lock className="w-3 h-3" />
+                      <span>Lock Settings</span>
+                    </button>
+                  )}
+                </div>
+
+                {suite.nextLevel.parentalControlsEnabled &&
+                suite.nextLevel.parentalPin &&
+                !parentalUnlocked ? (
+                  <div className="p-3 rounded-xl bg-white dark:bg-[#0E1621] border border-black/10 dark:border-white/10 space-y-2">
+                    <div className="text-xs font-bold flex items-center gap-1.5 text-[#0B1220] dark:text-white">
+                      <Lock className="w-3.5 h-3.5 text-amber-500" />
+                      <span>Enter 4-Digit Parent PIN to Modify Parental Controls</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={parentPinUnlockInput}
+                        onChange={(e) => {
+                          setParentPinError('');
+                          setParentPinUnlockInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                        }}
+                        placeholder="4-digit Parent PIN"
+                        className="flex-1 px-3 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#17212B] text-xs font-mono tracking-widest"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (parentPinUnlockInput === suite.nextLevel.parentalPin) {
+                            setParentalUnlocked(true);
+                            setParentPinUnlockInput('');
+                            setParentPinError('');
+                            flash('Parental Controls unlocked!');
+                          } else {
+                            setParentPinError('Incorrect Parent PIN.');
+                          }
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-[#1682FB] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Unlock className="w-3.5 h-3.5" />
+                        <span>Unlock</span>
+                      </button>
+                    </div>
+                    {parentPinError && (
+                      <div className="text-[11px] font-semibold text-rose-500">{parentPinError}</div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {!suite.nextLevel.parentalPin && (
+                      <div className="p-2.5 rounded-xl bg-white/80 dark:bg-[#0E1621]/80 flex flex-wrap items-center gap-2">
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={newParentPinInput}
+                          onChange={(e) => {
+                            setParentPinError('');
+                            setNewParentPinInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                          }}
+                          placeholder="Set 4-digit Parent PIN"
+                          className="flex-1 min-w-[140px] px-3 py-1.5 rounded-lg bg-[#EFF3F8] dark:bg-[#17212B] text-xs font-mono tracking-widest"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!/^\d{4}$/.test(newParentPinInput)) {
+                              setParentPinError('Enter an exact 4-digit PIN.');
+                              return;
+                            }
+                            onUpdateSuite((p) => ({
+                              ...p,
+                              nextLevel: {
+                                ...p.nextLevel,
+                                parentalPin: newParentPinInput,
+                                parentalControlsEnabled: true,
+                              },
+                            }));
+                            setNewParentPinInput('');
+                            setParentPinError('');
+                            flash('Parent PIN saved & Parental Controls enabled!');
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#1682FB] text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          Save PIN & Enable
+                        </button>
+                      </div>
+                    )}
+                    {parentPinError && (
+                      <div className="text-[11px] font-semibold text-rose-500">{parentPinError}</div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white dark:bg-[#17212B] text-xs">
+                      <span className="font-bold">Enable Parental Controls</span>
+                      <input
+                        type="checkbox"
+                        disabled={isMinorAccount && suite.nextLevel.parentalControlsEnabled && !suite.nextLevel.parentalPin}
+                        checked={suite.nextLevel.parentalControlsEnabled}
+                        onChange={(e) => {
+                          if (e.target.checked && !suite.nextLevel.parentalPin) {
+                            setParentPinError('Set a 4-digit Parent PIN above first to turn on Parental Controls.');
+                            return;
+                          }
+                          onUpdateSuite((p) => ({
+                            ...p,
+                            nextLevel: { ...p.nextLevel, parentalControlsEnabled: e.target.checked },
+                          }));
+                        }}
+                        className="accent-[#1682FB] w-4 h-4"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {(
+                        [
+                          ['parentalBlockPublicDiscovery', 'Block Public Discovery & Search'],
+                          ['parentalBlockPayments', 'Block Payments, UPI & Checkout'],
+                          ['parentalBlockExternalLinks', 'Block External Links & APKs'],
+                          ['parentalBlockUnknownCalls', 'Block Unknown Calls & Strangers'],
+                          ['parentalSafeWordFilter', 'Safe-Word Profanity Filter'],
+                        ] as const
+                      ).map(([k, lbl]) => (
+                        <label
+                          key={k}
+                          className="p-2.5 rounded-xl bg-white dark:bg-[#17212B] flex items-center justify-between gap-2 text-[11px] font-semibold"
+                        >
+                          <span>{lbl}</span>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(suite.nextLevel[k])}
+                            onChange={(e) =>
+                              onUpdateSuite((p) => ({
+                                ...p,
+                                nextLevel: { ...p.nextLevel, [k]: e.target.checked },
+                              }))
+                            }
+                            className="accent-[#1682FB]"
+                          />
+                        </label>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-white dark:bg-[#17212B] text-xs">
+                      <span className="font-semibold">Daily Screen Time Limit</span>
+                      <select
+                        value={suite.nextLevel.parentalDailyLimitMin}
+                        onChange={(e) =>
+                          onUpdateSuite((p) => ({
+                            ...p,
+                            nextLevel: {
+                              ...p.nextLevel,
+                              parentalDailyLimitMin: Number(e.target.value),
+                            },
+                          }))
+                        }
+                        className="px-2.5 py-1.5 rounded-lg bg-[#EFF3F8] dark:bg-[#233245] text-xs font-bold"
+                      >
+                        <option value={30}>30 min / day</option>
+                        <option value={60}>1 hour / day</option>
+                        <option value={90}>1.5 hours / day</option>
+                        <option value={120}>2 hours / day</option>
+                        <option value={180}>3 hours / day</option>
+                        <option value={0}>Unlimited</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Audio Rooms */}

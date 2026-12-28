@@ -22,7 +22,7 @@ export function formatFirebaseAuthError(err: unknown, providerLabel = 'Sign-in')
   const code = (err as { code?: string })?.code || '';
   const host = typeof window !== 'undefined' ? window.location.hostname : '';
   if (code === 'auth/unauthorized-domain') {
-    return `Domain "${host}" is not added to Firebase Authorized Domains. Add "${host}" in Firebase Console -> Authentication -> Settings -> Authorized domains (project: ${firebaseConfig.projectId}).`;
+    return `Domain "${host}" is not added to Firebase Authorized Domains. Add "${host}" in Firebase Console -> Authentication -> Settings -> Authorized domains (project: ${firebaseConfig.projectId}). Email/Password sign-in above works immediately without adding the domain.`;
   }
   if (code === 'auth/internal-error') {
     return `${providerLabel} failed (auth/internal-error). Please try "Continue with Google" or Email Login — and if on GitHub Pages, make sure "${host}" is added to Firebase Authorized domains.`;

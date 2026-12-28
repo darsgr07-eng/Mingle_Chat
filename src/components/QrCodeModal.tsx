@@ -487,7 +487,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                   type="button"
                   onClick={handleDownloadQr}
                   disabled={!qrDataUrl}
-                  className="flex-1 min-h-[44px] py-2.5 px-3 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 min-h-[44px] py-2.5 px-3 rounded-full bg-[#3390EC] hover:brightness-110 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
                   <span>Save QR</span>
@@ -568,7 +568,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
                         setLoggingIn(false);
                       }
                     }}
-                    className="w-full min-h-[46px] py-2.5 px-5 rounded-full bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-60 text-white font-semibold text-sm cursor-pointer"
+                    className="w-full min-h-[46px] py-2.5 px-5 rounded-full bg-[#3390EC] hover:brightness-110 disabled:opacity-60 text-white font-semibold text-sm cursor-pointer"
                   >
                     {loggingIn ? 'Signing in...' : 'Log in with this QR Code'}
                   </button>

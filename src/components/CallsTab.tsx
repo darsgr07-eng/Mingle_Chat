@@ -329,8 +329,8 @@ export const CallsTab: React.FC<CallsTabProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-[#0B1220]">
-      <header className="min-h-[56px] pt-safe px-4 flex items-center justify-between bg-[#1668C7] md:bg-white dark:bg-[#17212B] md:dark:bg-[#0B1220] text-white md:text-[#0B1220] md:dark:text-[#EEF4FC] border-b border-black/5 dark:border-white/10 shrink-0">
+    <div className="flex flex-col h-full bg-white dark:bg-[#17212B]">
+      <header className="min-h-[56px] pt-safe px-4 flex items-center justify-between bg-white dark:bg-[#17212B] text-[#0F1419] dark:text-white border-b border-black/[0.06] dark:border-white/[0.06] shrink-0">
         <div className="flex items-center gap-2">
           <h1 className="text-xl font-bold tracking-tight">Calls</h1>
           {features.isPremium && (
@@ -411,7 +411,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                   <button
                     type="button"
                     onClick={() => onStartCall('audio')}
-                    className="w-9 h-9 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white flex items-center justify-center cursor-pointer"
+                    className="w-9 h-9 rounded-full bg-[#3390EC] hover:brightness-110 text-white flex items-center justify-center cursor-pointer"
                     aria-label="Voice call AI Assistant"
                   >
                     <Phone className="w-4 h-4" />
@@ -765,7 +765,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                 onClick={(e) => {
                   if (!dialDigits) e.preventDefault();
                 }}
-                className="w-14 h-14 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white flex items-center justify-center shadow-lg"
+                className="w-14 h-14 rounded-full bg-[#3390EC] hover:brightness-110 text-white flex items-center justify-center shadow-lg"
                 aria-label="Dial number"
               >
                 <Phone className="w-6 h-6" />

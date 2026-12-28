@@ -129,8 +129,11 @@ export const GlobalDiscoveryModal: React.FC<GlobalDiscoveryModalProps> = ({
           })
         : [];
 
+    const hidePublicChannels =
+      suite.nextLevel.parentalControlsEnabled && suite.nextLevel.parentalBlockPublicDiscovery;
+
     const matchedChannels =
-      filter === 'all' || filter === 'channels'
+      !hidePublicChannels && (filter === 'all' || filter === 'channels')
         ? channels.filter((ch) => !q || ch.name.toLowerCase().includes(q) || (ch.description || '').toLowerCase().includes(q))
         : [];
 
@@ -140,7 +143,7 @@ export const GlobalDiscoveryModal: React.FC<GlobalDiscoveryModalProps> = ({
       groups: matchedGroups.slice(0, 20),
       channels: matchedChannels.slice(0, 20),
     };
-  }, [currentUid, chats, messagesByChat, contacts, channels, q, filter, sFilter, minDateMs]);
+  }, [currentUid, chats, messagesByChat, contacts, channels, q, filter, sFilter, minDateMs, suite.nextLevel.parentalControlsEnabled, suite.nextLevel.parentalBlockPublicDiscovery]);
 
   const trendingChannels = useMemo(
     () => [...channels].sort((a, b) => (b.followerCount || 0) - (a.followerCount || 0)).slice(0, 8),
@@ -401,6 +404,15 @@ export const GlobalDiscoveryModal: React.FC<GlobalDiscoveryModalProps> = ({
                 )}
               </div>
             </>
+          ) : suite.nextLevel.parentalControlsEnabled && suite.nextLevel.parentalBlockPublicDiscovery ? (
+            <div className="p-6 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-center space-y-2">
+              <div className="text-sm font-bold text-[#0B1220] dark:text-[#EEF4FC]">
+                Public Discovery Blocked (Parental Controls Active)
+              </div>
+              <p className="text-xs text-[#657A94] dark:text-[#7C92AD]">
+                Discover & Trending channels and public profiles are locked by Parental Controls. Enter your Parent PIN in Settings → Parental Controls to change this.
+              </p>
+            </div>
           ) : (
             <div className="space-y-5">
               <div className="space-y-2">

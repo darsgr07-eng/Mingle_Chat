@@ -17,6 +17,8 @@ export interface UserAccount {
   displayName: string;
   username?: string;
   phone: string;
+  phoneVerified?: boolean;
+  phoneVerifiedAtMs?: number;
   about: string;
   photoURL: string;
   theme: ThemeMode;
@@ -28,6 +30,8 @@ export interface UserAccount {
   notificationsEnabled: boolean;
   mediaAutoDownload: boolean;
   fontSize: FontSizeOption;
+  dateOfBirth?: string;
+  parentalApproved?: boolean;
   onboarded: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -246,6 +250,7 @@ export interface UserLookupProfile {
   photoURL: string;
   username?: string;
   phone?: string;
+  phoneVerified?: boolean;
   isOnline?: boolean;
   lastSeenMs?: number;
   activityChatId?: string;

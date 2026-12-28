@@ -33,6 +33,7 @@ import {
 import {
   CircleDot,
   Crown,
+  Gamepad2,
   Lock,
   MessageCircle,
   Moon,
@@ -46,6 +47,7 @@ import {
 import {
   auth,
   db,
+  extractIndianTenDigits,
   formatFirebaseAuthError,
   generateId,
   githubProvider,
@@ -181,8 +183,14 @@ import {
 } from './lib/upiFirestore';
 import {
   applyAppearanceToDocument,
+  calculateAgeFromDob,
+  clearPendingParentalSetup,
   DEFAULT_SUITE_STATE,
+  getTodayDateKey,
+  loadPendingParentalSetup,
   loadSuiteState,
+  maskProfanity,
+  savePendingParentalSetup,
   saveSuiteState,
   type MingleSuiteState,
 } from './lib/suiteStore';
@@ -234,7 +242,9 @@ import {
   setStoredGeminiApiKey,
 } from './lib/geminiClient';
 
-type MingleTab = 'chats' | 'updates' | 'communities' | 'calls' | 'settings';
+import { MinecraftGame, type McMode } from './components/MinecraftGame';
+
+type MingleTab = 'chats' | 'updates' | 'communities' | 'calls' | 'game' | 'settings';
 
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
@@ -247,7 +257,22 @@ export default function App() {
   const isSigningOutRef = useRef(false);
   const authEpochRef = useRef(0);
 
-  const [activeTab, setActiveTab] = useState<MingleTab>('chats');
+  const [initialMcRoomId, setInitialMcRoomId] = useState<string | null>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('mcRoom')?.trim() || null;
+    } catch {
+      return null;
+    }
+  });
+  const [activeTab, setActiveTab] = useState<MingleTab>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('mcRoom') ? 'game' : 'chats';
+    } catch {
+      return 'chats';
+    }
+  });
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [showNexxoraSite, setShowNexxoraSite] = useState<boolean>(() => {
@@ -288,9 +313,18 @@ export default function App() {
     target: { uid: string; name: string; avatar?: string };
   } | null>(null);
   const [suite, setSuite] = useState<MingleSuiteState>(DEFAULT_SUITE_STATE);
+  const suiteRef = useRef<MingleSuiteState>(suite);
   const [appUnlocked, setAppUnlocked] = useState(false);
   const [twoStepVerified, setTwoStepVerified] = useState(true);
   const [activeCallIsGhost, setActiveCallIsGhost] = useState(false);
+  const [dobGateInput, setDobGateInput] = useState('');
+  const [dobGateGuardianInput, setDobGateGuardianInput] = useState('');
+  const [dobGatePinInput, setDobGatePinInput] = useState('');
+  const [dobGateConsent, setDobGateConsent] = useState(false);
+  const [dobGateError, setDobGateError] = useState('');
+  const [dobGateBusy, setDobGateBusy] = useState(false);
+  const [screenLimitPinInput, setScreenLimitPinInput] = useState('');
+  const [screenLimitError, setScreenLimitError] = useState('');
   const loadedFeaturesUidRef = useRef<string>('');
   const featuresRef = useRef<MingleFeatureState>(features);
   const premiumStatusRef = useRef<PremiumStatusSnapshot | null>(null);
@@ -439,6 +473,44 @@ export default function App() {
     },
     [account?.uid]
   );
+
+  // Daily Screen Time Tracker for Parental Controls
+  useEffect(() => {
+    if (!account?.uid || !account?.onboarded) return;
+    const today = getTodayDateKey();
+    if (suiteRef.current.nextLevel.parentalDailyUsageDate !== today) {
+      handleUpdateSuite((prev) => ({
+        ...prev,
+        nextLevel: {
+          ...prev.nextLevel,
+          parentalDailyUsageDate: today,
+          parentalDailyUsedMin: 0,
+          parentalBonusMin: 0,
+        },
+      }));
+    }
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const curToday = getTodayDateKey();
+      handleUpdateSuite((prev) => {
+        const isSameDay = prev.nextLevel.parentalDailyUsageDate === curToday;
+        return {
+          ...prev,
+          nextLevel: {
+            ...prev.nextLevel,
+            parentalDailyUsageDate: curToday,
+            parentalDailyUsedMin: isSameDay ? (prev.nextLevel.parentalDailyUsedMin || 0) + 1 : 1,
+            parentalBonusMin: isSameDay ? (prev.nextLevel.parentalBonusMin || 0) : 0,
+          },
+        };
+      });
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [account?.uid, account?.onboarded, handleUpdateSuite]);
+
+  useEffect(() => {
+    suiteRef.current = suite;
+  }, [suite]);
 
   useEffect(() => {
     featuresRef.current = features;
@@ -1005,6 +1077,7 @@ export default function App() {
         about: string;
         photoURL: string;
         phone?: string;
+        phoneVerified?: boolean;
         username?: string;
       }
     ) => {
@@ -1031,6 +1104,9 @@ export default function App() {
         if (safePhone !== undefined) {
           updatePayload.phone = safePhone;
         }
+        if (profile.phoneVerified !== undefined) {
+          updatePayload.phoneVerified = Boolean(profile.phoneVerified);
+        }
         if (safeUsername !== undefined) {
           updatePayload.username = safeUsername;
         }
@@ -1042,6 +1118,9 @@ export default function App() {
           about: safeAbout,
           photoURL: safePhoto,
           ...(safePhone !== undefined ? { phone: safePhone } : {}),
+          ...(profile.phoneVerified !== undefined
+            ? { phoneVerified: Boolean(profile.phoneVerified) }
+            : {}),
           ...(safeUsername !== undefined ? { username: safeUsername } : {}),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1291,6 +1370,7 @@ export default function App() {
       try {
         const snap = await getDoc(userRef);
         if (epoch !== authEpochRef.current || isSigningOutRef.current) return;
+        const pendingParental = loadPendingParentalSetup();
         if (!snap.exists()) {
           const preferredName = pendingSignupNameRef.current?.trim();
           pendingSignupNameRef.current = null;
@@ -1321,6 +1401,8 @@ export default function App() {
             mediaAutoDownload: true,
             fontSize: 'medium',
             onboarded: false,
+            ...(pendingParental?.dob ? { dateOfBirth: pendingParental.dob } : {}),
+            ...(pendingParental?.parentalApproved ? { parentalApproved: true } : {}),
           };
           await setDoc(userRef, {
             ...initial,
@@ -1358,9 +1440,19 @@ export default function App() {
           const resolvedPhoto =
             (existingData.photoURL || '').slice(0, 50000) ||
             (user.photoURL || '').slice(0, 50000);
+          const patch: Record<string, unknown> = {};
           if (!existingData.photoURL && resolvedPhoto) {
+            patch.photoURL = resolvedPhoto;
+          }
+          if (pendingParental?.dob && (!existingData.dateOfBirth || pendingParental.parentalApproved)) {
+            patch.dateOfBirth = pendingParental.dob;
+            if (pendingParental.parentalApproved) {
+              patch.parentalApproved = true;
+            }
+          }
+          if (Object.keys(patch).length > 0) {
             await updateDoc(userRef, {
-              photoURL: resolvedPhoto,
+              ...patch,
               updatedAt: serverTimestamp(),
             }).catch(() => undefined);
           }
@@ -1371,6 +1463,32 @@ export default function App() {
             photoURL: resolvedPhoto,
             phone: existingData.phone || '',
           }).catch(() => undefined);
+        }
+
+        if (pendingParental) {
+          if (pendingParental.parentalApproved && pendingParental.parentPin) {
+            const loadedSuite = loadSuiteState(user.uid);
+            const nextSuite: MingleSuiteState = {
+              ...loadedSuite,
+              nextLevel: {
+                ...loadedSuite.nextLevel,
+                parentalControlsEnabled: true,
+                parentalPin: pendingParental.parentPin,
+                parentalBlockPublicDiscovery: true,
+                parentalBlockPayments: true,
+                parentalBlockExternalLinks: true,
+                parentalBlockUnknownCalls: true,
+                parentalSafeWordFilter: true,
+                parentalDailyLimitMin: loadedSuite.nextLevel.parentalDailyLimitMin || 90,
+                parentalDailyUsageDate: getTodayDateKey(),
+              },
+            };
+            saveSuiteState(user.uid, nextSuite);
+            setSuite(nextSuite);
+          }
+          if (snap.exists() || pendingParental.dob) {
+            clearPendingParentalSetup();
+          }
         }
       } catch (err) {
         if (epoch !== authEpochRef.current || isSigningOutRef.current) return;
@@ -1524,12 +1642,26 @@ export default function App() {
         };
 
         const filteredList: CallLog[] = [];
+        const parentalBlockUnknown = Boolean(
+          suiteRef.current.nextLevel.parentalControlsEnabled &&
+            suiteRef.current.nextLevel.parentalBlockUnknownCalls
+        );
+        const knownDirectIds = new Set(
+          chatsRef.current
+            .filter((ch) => ch.type === 'direct')
+            .flatMap((ch) => ch.participantIds)
+        );
         for (const c of list) {
           const isIncomingRinging =
             c.status === 'ringing' &&
             c.callerId !== uid &&
             (c.calleeId === uid || (Boolean(c.isGroup) && c.participantIds.includes(uid)));
-          if (isIncomingRinging && f.autoBlockSpam && isSpamCall(c)) {
+          const isUnknownIncoming =
+            isIncomingRinging &&
+            !c.isGroup &&
+            c.callerId !== MINGLE_ASSISTANT_ID &&
+            !knownDirectIds.has(c.callerId);
+          if (isIncomingRinging && ((f.autoBlockSpam && isSpamCall(c)) || (parentalBlockUnknown && isUnknownIncoming))) {
             updateDoc(doc(db, 'calls', c.callId), {
               status: 'declined',
               durationSec: 0,
@@ -2281,7 +2413,7 @@ export default function App() {
     uid: string,
     newPhone: string,
     oldPhone: string,
-    profile: { displayName: string; about: string; photoURL: string }
+    profile: { displayName: string; about: string; photoURL: string; phoneVerified?: boolean }
   ) => {
     const newKey = sanitizePhoneLookupKey(newPhone);
     const oldKey = sanitizePhoneLookupKey(oldPhone);
@@ -2297,6 +2429,9 @@ export default function App() {
           about: profile.about.slice(0, 140),
           photoURL: profile.photoURL.slice(0, 50000),
           phone: safePhone,
+          ...(profile.phoneVerified !== undefined
+            ? { phoneVerified: Boolean(profile.phoneVerified) }
+            : {}),
           updatedAt: serverTimestamp(),
         });
       } else {
@@ -2307,6 +2442,9 @@ export default function App() {
             about: profile.about.slice(0, 140),
             photoURL: profile.photoURL.slice(0, 50000),
             phone: safePhone,
+            ...(profile.phoneVerified !== undefined
+              ? { phoneVerified: Boolean(profile.phoneVerified) }
+              : {}),
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
@@ -2335,7 +2473,7 @@ export default function App() {
     uid: string,
     newUsername: string,
     oldUsername: string,
-    profile: { displayName: string; about: string; photoURL: string; phone?: string }
+    profile: { displayName: string; about: string; photoURL: string; phone?: string; phoneVerified?: boolean }
   ) => {
     const normalizedNew = normalizeUsername(newUsername);
     const normalizedOld = normalizeUsername(oldUsername);
@@ -2367,6 +2505,9 @@ export default function App() {
           photoURL: profile.photoURL.slice(0, 50000),
           username: normalizedNew,
           ...(safePhone !== undefined ? { phone: safePhone } : {}),
+          ...(profile.phoneVerified !== undefined
+            ? { phoneVerified: Boolean(profile.phoneVerified) }
+            : {}),
           updatedAt: serverTimestamp(),
         });
       } else {
@@ -2378,6 +2519,9 @@ export default function App() {
             photoURL: profile.photoURL.slice(0, 50000),
             username: normalizedNew,
             ...(safePhone !== undefined ? { phone: safePhone } : {}),
+            ...(profile.phoneVerified !== undefined
+              ? { phoneVerified: Boolean(profile.phoneVerified) }
+              : {}),
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
@@ -2410,6 +2554,7 @@ export default function App() {
       about: string;
       photoURL: string;
       phone?: string;
+      phoneVerified?: boolean;
       username?: string;
     }
   ) => {
@@ -2427,6 +2572,9 @@ export default function App() {
         about: profile.about.slice(0, 140),
         photoURL: profile.photoURL.slice(0, 50000),
         ...(safePhone !== undefined ? { phone: safePhone } : {}),
+        ...(profile.phoneVerified !== undefined
+          ? { phoneVerified: Boolean(profile.phoneVerified) }
+          : {}),
         ...(safeUsername !== undefined ? { username: safeUsername } : {}),
         updatedAt: serverTimestamp(),
       });
@@ -2437,6 +2585,9 @@ export default function App() {
         about: profile.about.slice(0, 140),
         photoURL: profile.photoURL.slice(0, 50000),
         ...(safePhone !== undefined ? { phone: safePhone } : {}),
+        ...(profile.phoneVerified !== undefined
+          ? { phoneVerified: Boolean(profile.phoneVerified) }
+          : {}),
         ...(safeUsername !== undefined ? { username: safeUsername } : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -2449,18 +2600,59 @@ export default function App() {
     phone: string;
     about: string;
     photoURL: string;
+    phoneVerified?: boolean;
+    phoneVerifiedAtMs?: number;
+    dateOfBirth?: string;
+    parentalApproved?: boolean;
   }) => {
     if (!firebaseUser || !account) return;
     const uid = firebaseUser.uid;
 
     await claimPhoneLookup(uid, updates.phone, account.phone, updates);
 
+    const pendingParental = loadPendingParentalSetup();
+    const resolvedDob = updates.dateOfBirth || pendingParental?.dob || account.dateOfBirth;
+    const resolvedApproved =
+      updates.parentalApproved !== undefined
+        ? updates.parentalApproved
+        : Boolean(pendingParental?.parentalApproved || account.parentalApproved);
+
     try {
       await updateDoc(doc(db, 'users', uid), {
-        ...updates,
+        displayName: updates.displayName,
+        phone: updates.phone,
+        about: updates.about,
+        photoURL: updates.photoURL,
+        ...(resolvedDob ? { dateOfBirth: resolvedDob } : {}),
+        ...(resolvedApproved ? { parentalApproved: true } : {}),
+        ...(updates.phoneVerified !== undefined
+          ? { phoneVerified: Boolean(updates.phoneVerified) }
+          : {}),
+        ...(updates.phoneVerifiedAtMs !== undefined
+          ? { phoneVerifiedAtMs: Math.max(0, Number(updates.phoneVerifiedAtMs) || 0) }
+          : {}),
         onboarded: true,
         updatedAt: serverTimestamp(),
       });
+
+      if (pendingParental?.parentalApproved && pendingParental.parentPin) {
+        handleUpdateSuite((prev) => ({
+          ...prev,
+          nextLevel: {
+            ...prev.nextLevel,
+            parentalControlsEnabled: true,
+            parentalPin: pendingParental.parentPin!,
+            parentalBlockPublicDiscovery: true,
+            parentalBlockPayments: true,
+            parentalBlockExternalLinks: true,
+            parentalBlockUnknownCalls: true,
+            parentalSafeWordFilter: true,
+            parentalDailyLimitMin: prev.nextLevel.parentalDailyLimitMin || 90,
+            parentalDailyUsageDate: getTodayDateKey(),
+          },
+        }));
+      }
+      clearPendingParentalSetup();
 
       await syncUidLookup(uid, updates).catch(() => undefined);
       await syncEmailLookup(uid, account.email, updates);
@@ -2500,11 +2692,28 @@ export default function App() {
       );
     }
 
+    const phoneChanged =
+      updates.phone !== undefined &&
+      extractIndianTenDigits(updates.phone) !== extractIndianTenDigits(account.phone || '');
+    const nextPhoneVerified =
+      updates.phoneVerified !== undefined
+        ? Boolean(updates.phoneVerified)
+        : phoneChanged
+        ? false
+        : Boolean(account.phoneVerified);
+    const nextPhoneVerifiedAtMs =
+      updates.phoneVerifiedAtMs !== undefined
+        ? Math.max(0, Number(updates.phoneVerifiedAtMs) || 0)
+        : phoneChanged
+        ? 0
+        : account.phoneVerifiedAtMs;
+
     const nextProfile = {
       displayName: safeDisplayName,
       about: (updates.about ?? account.about).trim().slice(0, 140),
       photoURL: (updates.photoURL ?? account.photoURL).slice(0, 50000),
       phone: (updates.phone ?? account.phone).trim().slice(0, 30),
+      phoneVerified: nextPhoneVerified,
       username: nextUsername,
     };
     const sanitizedUpdates: Partial<UserAccount> = {
@@ -2513,6 +2722,14 @@ export default function App() {
       ...(updates.about !== undefined ? { about: nextProfile.about } : {}),
       ...(updates.photoURL !== undefined ? { photoURL: nextProfile.photoURL } : {}),
       ...(updates.username !== undefined ? { username: nextUsername } : {}),
+      ...(phoneChanged || updates.phoneVerified !== undefined
+        ? {
+            phoneVerified: nextPhoneVerified,
+            ...(nextPhoneVerifiedAtMs !== undefined
+              ? { phoneVerifiedAtMs: nextPhoneVerifiedAtMs }
+              : {}),
+          }
+        : {}),
     };
 
     if (updates.phone !== undefined) {
@@ -2537,6 +2754,7 @@ export default function App() {
         updates.about !== undefined ||
         updates.photoURL !== undefined ||
         updates.phone !== undefined ||
+        updates.phoneVerified !== undefined ||
         updates.username !== undefined
       ) {
         await syncUidLookup(account.uid, nextProfile).catch(() => undefined);
@@ -3037,6 +3255,11 @@ export default function App() {
     const safeSenderName = (account.displayName || 'MingleWaveChat User').trim().slice(0, 80) || 'MingleWaveChat User';
     const isAssistantThread = targetChat.participantIds.includes(MINGLE_ASSISTANT_ID);
     const initialMsgStatus: MessageStatus = isAssistantThread ? 'read' : 'sent';
+    const rawText =
+      suiteRef.current.nextLevel.parentalControlsEnabled &&
+      suiteRef.current.nextLevel.parentalSafeWordFilter
+        ? maskProfanity(payload.text)
+        : payload.text;
     const msgDoc: ChatMessage = {
       messageId: msgId,
       chatId: targetChat.chatId,
@@ -3044,7 +3267,7 @@ export default function App() {
       senderName: safeSenderName,
       participantIds: targetChat.participantIds,
       type: payload.type,
-      text: payload.text.slice(0, 3800),
+      text: rawText.slice(0, 3800),
       mediaUrl: storedMediaUrl.slice(0, 199000),
       audioDurationSec: Math.min(600, Math.max(0, Math.round(payload.audioDurationSec || 0))),
       replyToId: payload.replyTo?.messageId || '',
@@ -4144,6 +4367,18 @@ export default function App() {
       target!.uid !== MINGLE_ASSISTANT_ID &&
       target!.uid !== account.uid;
 
+    if (
+      isPeerTargetCheck &&
+      suiteRef.current.nextLevel.parentalControlsEnabled &&
+      suiteRef.current.nextLevel.parentalBlockUnknownCalls &&
+      !directContactIds.includes(target!.uid)
+    ) {
+      setModActionNotice(
+        'Parental Controls: Unknown calls are blocked. Add user to contacts or unlock with Parent PIN.'
+      );
+      return;
+    }
+
     // Show Pre-Call Caller ID / Hide Number / Anonymous Call sheet for all peer calls
     if (isPeerTargetCheck && !opts?.skipPreCallPrompt) {
       setPendingCallRequest({ callType, target: target! });
@@ -4395,6 +4630,16 @@ export default function App() {
       if (!effectiveIsAdmin && myModeration?.blockNewChats) {
         setModActionNotice('New chats blocked: An administrator has disabled starting new conversations.');
         throw new Error('Starting new chats is blocked by an administrator.');
+      }
+      if (
+        target.uid !== MINGLE_ASSISTANT_ID &&
+        suiteRef.current.nextLevel.parentalControlsEnabled &&
+        suiteRef.current.nextLevel.parentalBlockUnknownCalls
+      ) {
+        setModActionNotice(
+          'Parental Controls: New chats with unknown users are locked by Parent PIN.'
+        );
+        throw new Error('Parental Controls: New stranger chats are disabled.');
       }
 
       const sortedPair = [account.uid, target.uid].sort();
@@ -5780,6 +6025,7 @@ export default function App() {
       <OnboardingProfileScreen
         account={cleanOnboardingAccount}
         onSaveProfile={handleCompleteOnboarding}
+        onGetIdToken={async () => (firebaseUser ? firebaseUser.getIdToken() : '')}
       />
     );
   }
@@ -5934,6 +6180,295 @@ export default function App() {
     );
   }
 
+  // Mandatory Birth Date & Under-13 Parent Permission Gate for existing accounts missing DOB
+  const verifiedAccountAge = account.dateOfBirth
+    ? calculateAgeFromDob(account.dateOfBirth)
+    : null;
+  if (
+    !account.dateOfBirth ||
+    verifiedAccountAge === null ||
+    (verifiedAccountAge < 13 && !account.parentalApproved)
+  ) {
+    const enteredAge = calculateAgeFromDob(dobGateInput);
+    const needsParentGate = enteredAge !== null && enteredAge < 13;
+    return (
+      <div className="fixed inset-0 z-[95] bg-[#EFF3F8] dark:bg-[#0B1220] flex items-center justify-center p-4 overflow-y-auto">
+        <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#17212B] border border-black/10 dark:border-white/10 shadow-2xl p-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-[#1682FB]/15 text-[#1682FB] flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="text-base font-bold text-[#0B1220] dark:text-white">
+                Date of Birth Verification Required
+              </h1>
+              <p className="text-xs text-[#657A94] dark:text-[#8DA2C0]">
+                Child safety & real Parental Controls ke liye apni Birth Date confirm karein.
+              </p>
+            </div>
+          </div>
+
+          {dobGateError && (
+            <div className="p-3 rounded-xl bg-rose-500/12 border border-rose-500/30 text-xs font-semibold text-rose-600 dark:text-rose-400">
+              {dobGateError}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-semibold text-[#4D627B] dark:text-[#9DB2CB] mb-1">
+              Your Birth Date (Date of Birth) *
+            </label>
+            <input
+              type="date"
+              max={new Date().toISOString().split('T')[0]}
+              value={dobGateInput || account.dateOfBirth || ''}
+              onChange={(e) => {
+                setDobGateError('');
+                setDobGateInput(e.target.value);
+              }}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-sm text-[#0B1220] dark:text-white"
+            />
+          </div>
+
+          {needsParentGate && (
+            <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/35 space-y-2.5 text-xs">
+              <div className="font-bold text-rose-600 dark:text-rose-400">
+                Age kam hai ({enteredAge} yrs — Under 13): Parent / Guardian ki zaroorat hai
+              </div>
+              <p className="text-[11px] text-[#4D627B] dark:text-[#9FB0BA]">
+                Is account ko active rakhne ke liye Parent / Guardian (18+) Birth Date aur 4-digit Parent PIN enter karein:
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10.5px] font-semibold mb-1">
+                    Guardian DOB (18+)
+                  </label>
+                  <input
+                    type="date"
+                    max={new Date().toISOString().split('T')[0]}
+                    value={dobGateGuardianInput}
+                    onChange={(e) => {
+                      setDobGateError('');
+                      setDobGateGuardianInput(e.target.value);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg bg-white dark:bg-[#0E1621] text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10.5px] font-semibold mb-1">
+                    Set 4-Digit Parent PIN
+                  </label>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={dobGatePinInput}
+                    onChange={(e) => {
+                      setDobGateError('');
+                      setDobGatePinInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                    }}
+                    placeholder="1234"
+                    className="w-full px-2.5 py-2 rounded-lg bg-white dark:bg-[#0E1621] text-xs font-mono tracking-widest"
+                  />
+                </div>
+              </div>
+              <label className="flex items-start gap-2 text-[11px] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={dobGateConsent}
+                  onChange={(e) => {
+                    setDobGateError('');
+                    setDobGateConsent(e.target.checked);
+                  }}
+                  className="mt-0.5 accent-[#1682FB]"
+                />
+                <span>
+                  Parent / Guardian supervision aur Parental Controls ke saath permission approved hai.
+                </span>
+              </label>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="button"
+              disabled={dobGateBusy}
+              onClick={async () => {
+                setDobGateError('');
+                const effectiveDob = dobGateInput || account.dateOfBirth || '';
+                const age = calculateAgeFromDob(effectiveDob);
+                if (age === null) {
+                  setDobGateError('Please select a valid Birth Date.');
+                  return;
+                }
+                let approved = false;
+                if (age < 13) {
+                  const gAge = calculateAgeFromDob(dobGateGuardianInput);
+                  if (gAge === null || gAge < 18) {
+                    setDobGateError(
+                      `Age kam hai (${age} yrs — Under 13): Parent / Guardian (18+) ki permission zaroori hai.`
+                    );
+                    return;
+                  }
+                  if (!/^\d{4}$/.test(dobGatePinInput.trim())) {
+                    setDobGateError('4-digit Parent Control PIN set karein.');
+                    return;
+                  }
+                  if (!dobGateConsent) {
+                    setDobGateError('Please check the Parent / Guardian consent box.');
+                    return;
+                  }
+                  approved = true;
+                }
+                setDobGateBusy(true);
+                try {
+                  await handleUpdateAccount({
+                    dateOfBirth: effectiveDob,
+                    parentalApproved: approved,
+                  });
+                  if (approved) {
+                    handleUpdateSuite((prev) => ({
+                      ...prev,
+                      nextLevel: {
+                        ...prev.nextLevel,
+                        parentalControlsEnabled: true,
+                        parentalPin: dobGatePinInput.trim(),
+                        parentalBlockPublicDiscovery: true,
+                        parentalBlockPayments: true,
+                        parentalBlockExternalLinks: true,
+                        parentalBlockUnknownCalls: true,
+                        parentalSafeWordFilter: true,
+                        parentalDailyLimitMin: prev.nextLevel.parentalDailyLimitMin || 90,
+                        parentalDailyUsageDate: getTodayDateKey(),
+                      },
+                    }));
+                    savePendingParentalSetup({
+                      dob: effectiveDob,
+                      parentalApproved: true,
+                      parentPin: dobGatePinInput.trim(),
+                    });
+                    clearPendingParentalSetup();
+                  }
+                } catch (err) {
+                  setDobGateError(
+                    err instanceof Error ? err.message : 'Unable to save Birth Date.'
+                  );
+                } finally {
+                  setDobGateBusy(false);
+                }
+              }}
+              className="flex-1 py-2.5 rounded-xl bg-[#1682FB] text-white text-sm font-bold cursor-pointer disabled:opacity-50"
+            >
+              {dobGateBusy ? 'Saving...' : 'Verify & Continue'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="px-4 py-2.5 rounded-xl bg-black/5 dark:bg-white/10 text-xs font-semibold text-[#4D627B] dark:text-[#CBD5E1] cursor-pointer"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Real Daily Screen Time Limit Lock Overlay
+  const screenTimeLimitReached = Boolean(
+    suite.nextLevel.parentalControlsEnabled &&
+      suite.nextLevel.parentalDailyLimitMin > 0 &&
+      suite.nextLevel.parentalDailyUsageDate === getTodayDateKey() &&
+      (suite.nextLevel.parentalDailyUsedMin || 0) >=
+        suite.nextLevel.parentalDailyLimitMin + (suite.nextLevel.parentalBonusMin || 0)
+  );
+  if (screenTimeLimitReached) {
+    const allowedTotal =
+      suite.nextLevel.parentalDailyLimitMin + (suite.nextLevel.parentalBonusMin || 0);
+    return (
+      <div className="fixed inset-0 z-[96] bg-[#0B1220]/95 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#17212B] p-6 space-y-4 text-center shadow-2xl border border-white/10">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center">
+            <Lock className="w-7 h-7" />
+          </div>
+          <div>
+            <h2 className="text-lg font-extrabold text-[#0B1220] dark:text-white">
+              Daily Screen Time Limit Reached
+            </h2>
+            <p className="text-xs text-[#657A94] dark:text-[#8DA2C0] mt-1">
+              Used {suite.nextLevel.parentalDailyUsedMin} of {allowedTotal} min today. Parent PIN is required to extend time.
+            </p>
+          </div>
+          {screenLimitError && (
+            <div className="text-xs font-semibold text-rose-500">{screenLimitError}</div>
+          )}
+          <input
+            type="password"
+            inputMode="numeric"
+            maxLength={4}
+            value={screenLimitPinInput}
+            onChange={(e) => {
+              setScreenLimitError('');
+              setScreenLimitPinInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+            }}
+            placeholder="Enter 4-Digit Parent PIN"
+            className="w-full px-4 py-3 rounded-xl bg-[#EFF3F8] dark:bg-[#233245] text-center text-base font-mono font-bold tracking-[0.35em]"
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (
+                  suite.nextLevel.parentalPin &&
+                  screenLimitPinInput !== suite.nextLevel.parentalPin
+                ) {
+                  setScreenLimitError('Incorrect Parent PIN.');
+                  return;
+                }
+                handleUpdateSuite((prev) => ({
+                  ...prev,
+                  nextLevel: {
+                    ...prev.nextLevel,
+                    parentalBonusMin: (prev.nextLevel.parentalBonusMin || 0) + 30,
+                  },
+                }));
+                setScreenLimitPinInput('');
+                setScreenLimitError('');
+              }}
+              className="py-2.5 rounded-xl bg-[#1682FB] text-white text-xs font-bold cursor-pointer"
+            >
+              +30 Min Unlock
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (
+                  suite.nextLevel.parentalPin &&
+                  screenLimitPinInput !== suite.nextLevel.parentalPin
+                ) {
+                  setScreenLimitError('Incorrect Parent PIN.');
+                  return;
+                }
+                handleUpdateSuite((prev) => ({
+                  ...prev,
+                  nextLevel: {
+                    ...prev.nextLevel,
+                    parentalDailyLimitMin: 0,
+                  },
+                }));
+                setScreenLimitPinInput('');
+                setScreenLimitError('');
+              }}
+              className="py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+            >
+              Disable Limit
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       style={{ height: 'var(--visual-viewport-height, 100dvh)' }}
@@ -5981,15 +6516,16 @@ export default function App() {
           </button>
         </div>
       )}
-      {/* Tablet & Desktop Left Navigation Rail */}
-      <aside className="hidden md:flex flex-col items-center justify-between w-[60px] lg:w-[68px] py-3 bg-[#EFF3F8] dark:bg-[#17212B] border-r border-black/10 dark:border-white/10 shrink-0">
+      {/* Telegram Desktop Left Folder Rail */}
+      <aside className="hidden md:flex flex-col items-center justify-between w-[62px] lg:w-[68px] py-3 bg-[#F4F4F5] dark:bg-[#0E1621] border-r border-black/[0.07] dark:border-white/[0.07] shrink-0">
         <div className="flex flex-col items-center gap-2">
           {(
             [
-              { id: 'chats', label: 'Chats', icon: MessageCircle, badge: totalUnreadChats },
+              { id: 'chats', label: 'All Chats', icon: MessageCircle, badge: totalUnreadChats },
               { id: 'updates', label: 'Updates', icon: CircleDot, badge: 0 },
-              { id: 'communities', label: 'Communities', icon: Users, badge: 0 },
+              { id: 'communities', label: 'Groups', icon: Users, badge: 0 },
               { id: 'calls', label: 'Calls', icon: Phone, badge: 0 },
+              { id: 'game', label: 'MingleCraft 3D', icon: Gamepad2, badge: 0 },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -6004,15 +6540,15 @@ export default function App() {
                 }}
                 title={item.label}
                 aria-label={item.label}
-                className={`relative w-11 h-11 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                className={`relative w-11 h-11 rounded-2xl flex items-center justify-center transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#E3F1FF] dark:bg-[#1682FB]/20 text-[#1668C7] dark:text-[#1682FB]'
-                    : 'text-[#4D627B] dark:text-[#9DB2CB] hover:bg-black/5 dark:hover:bg-white/10'
+                    ? 'bg-[#3390EC]/15 text-[#3390EC]'
+                    : 'text-[#707579] dark:text-[#7F91A4] hover:bg-black/5 dark:hover:bg-white/10'
                 }`}
               >
                 <Icon className="w-5 h-5" />
                 {item.badge > 0 && (
-                  <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#2AABEE] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                  <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#3390EC] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
                     {item.badge}
                   </span>
                 )}
@@ -6120,6 +6656,28 @@ export default function App() {
         </div>
       </aside>
 
+      {/* Full-Screen 3D Game View when Game tab is active */}
+      {settingsSection === null && activeTab === 'game' ? (
+        <main className="flex-1 min-w-0 min-h-0 h-full">
+          <MinecraftGame
+            currentUser={account}
+            chats={resolvedChats}
+            initialRoomId={initialMcRoomId}
+            onSendInviteToChat={async (targetChat, roomId, roomName, mode: McMode) => {
+              const link = `${window.location.origin}/?mcRoom=${encodeURIComponent(roomId)}`;
+              await handleSendMessage(targetChat, {
+                type: 'text',
+                text: `Join my MingleCraft 3D world "${roomName}" (${mode.toUpperCase()})! Room Code: ${roomId}\nPlay here: ${link}`,
+              });
+            }}
+            onExitGame={() => {
+              setInitialMcRoomId(null);
+              setActiveTab('chats');
+            }}
+          />
+        </main>
+      ) : (
+      <>
       {/* Left/Middle List Column */}
       <section
         className={`w-full md:w-[325px] lg:w-[390px] xl:w-[420px] min-w-0 min-h-0 h-full border-r border-black/10 dark:border-white/10 shrink-0 flex-col bg-white dark:bg-[#0B1220] ${
@@ -6170,6 +6728,8 @@ export default function App() {
             profileViews={profileViews}
             onClearProfileViews={handleClearProfileViews}
             onToggleIncognito={handleToggleIncognito}
+            parentalActive={Boolean(suite.nextLevel.parentalControlsEnabled)}
+            onOpenParentalControls={() => setSuperSuiteTab('nextlevel')}
             fontFamily={suite.appearance.fontFamily}
             onChangeFontFamily={(nextFont) =>
               handleUpdateSuite((prev) => ({
@@ -6218,6 +6778,12 @@ export default function App() {
         ) : activeTab === 'chats' ? (
           <ChatListPane
             currentUid={account.uid}
+            currentUser={account}
+            onToggleTheme={() =>
+              handleUpdateAccount({
+                theme: account.theme === 'dark' ? 'light' : 'dark',
+              })
+            }
             chats={resolvedChats}
             activeChatId={activeChat?.chatId || null}
             typingChatIds={typingChatIds}
@@ -6228,6 +6794,10 @@ export default function App() {
             onOpenNewChat={() => setNewChatModalMode('direct')}
             onOpenNewGroup={() => setNewChatModalMode('group')}
             onOpenSettings={() => setSettingsSection('main')}
+            onOpenGame={() => {
+              setSettingsSection(null);
+              setActiveTab('game');
+            }}
             onOpenStarred={() => setSettingsSection('starred')}
             onOpenLinkedDevices={() => setSettingsSection('devices')}
             onOpenPermissions={() => setSettingsSection('permissions')}
@@ -6417,15 +6987,16 @@ export default function App() {
           />
         )}
 
-        {/* Mobile Bottom Tab Bar */}
+        {/* Mobile Bottom Tab Bar (Telegram Clean Tab Style) */}
         {!showMobileChat && settingsSection === null && (
-          <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 min-h-[64px] pb-safe bg-white/95 dark:bg-[#0B1220]/95 backdrop-blur-md border-t border-black/10 dark:border-white/10 grid grid-cols-5 items-center">
+          <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 min-h-[60px] pb-safe bg-white/95 dark:bg-[#17212B]/95 backdrop-blur-md border-t border-black/[0.07] dark:border-white/[0.07] grid grid-cols-6 items-center">
             {(
               [
                 { id: 'chats', label: 'Chats', icon: MessageCircle, badge: totalUnreadChats },
                 { id: 'updates', label: 'Updates', icon: CircleDot, badge: 0 },
-                { id: 'communities', label: 'Communities', icon: Users, badge: 0 },
+                { id: 'communities', label: 'Groups', icon: Users, badge: 0 },
                 { id: 'calls', label: 'Calls', icon: Phone, badge: 0 },
+                { id: 'game', label: '3D Game', icon: Gamepad2, badge: 0 },
                 { id: 'settings', label: 'Settings', icon: Settings, badge: 0 },
               ] as const
             ).map((tab) => {
@@ -6441,27 +7012,21 @@ export default function App() {
                     }
                     setActiveTab(tab.id);
                   }}
-                  className="flex flex-col items-center justify-center py-2 gap-1 cursor-pointer min-w-0"
+                  className={`flex flex-col items-center justify-center py-1.5 gap-0.5 cursor-pointer min-w-0 ${
+                    active ? 'text-[#3390EC]' : 'text-[#707579] dark:text-[#7F91A4]'
+                  }`}
                 >
-                  <div
-                    className={`relative px-3 py-1 rounded-full transition-colors ${
-                      active
-                        ? 'bg-[#E3F1FF] dark:bg-[#1682FB]/25 text-[#1668C7] dark:text-[#2AABEE]'
-                        : 'text-[#4D627B] dark:text-[#9DB2CB]'
-                    }`}
-                  >
+                  <div className="relative p-1">
                     <Icon className="w-5 h-5" />
                     {tab.badge > 0 && (
-                      <span className="absolute -top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#2AABEE] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                      <span className="absolute -top-0.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[#3390EC] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
                         {tab.badge}
                       </span>
                     )}
                   </div>
                   <span
-                    className={`text-[10px] font-medium truncate max-w-full px-0.5 ${
-                      active
-                        ? 'text-[#0B1220] dark:text-[#EEF4FC] font-semibold'
-                        : 'text-[#4D627B] dark:text-[#7C92AD]'
+                    className={`text-[10.5px] truncate max-w-full px-0.5 ${
+                      active ? 'font-bold text-[#3390EC]' : 'font-medium'
                     }`}
                   >
                     {tab.label}
@@ -6509,6 +7074,12 @@ export default function App() {
             entitySuspendedReason={
               entityModMap[makeEntityModDocId('group', activeChat.chatId)]?.reason || ''
             }
+            parentalBlockExternalLinks={Boolean(
+              suite.nextLevel.parentalControlsEnabled && suite.nextLevel.parentalBlockExternalLinks
+            )}
+            parentalSafeWordFilter={Boolean(
+              suite.nextLevel.parentalControlsEnabled && suite.nextLevel.parentalSafeWordFilter
+            )}
             onEditMessage={handleEditMessage}
             onToggleStar={async (msg) => {
               const next = msg.starredBy.includes(account.uid)
@@ -6600,23 +7171,15 @@ export default function App() {
             onSubmitUserReport={handleSubmitUserReport}
           />
         ) : (
-          <div className="h-full flex flex-col items-center justify-center p-8 text-center bg-[#EFF3F8] dark:bg-[#222E35]">
-            <div className="w-20 h-20 rounded-3xl bg-[#1682FB]/15 text-[#1668C7] dark:text-[#1682FB] flex items-center justify-center mb-5">
-              <MessageCircle className="w-10 h-10" />
-            </div>
-            <h2 className="text-2xl font-semibold text-[#0B1220] dark:text-[#EEF4FC]">
-              MingleWaveChat
-            </h2>
-            <p className="text-sm text-[#657A94] dark:text-[#7C92AD] max-w-md mt-2 leading-relaxed">
-              Select any chat, group, community, or open MingleWaveChat Assistant from the list to send messages, voice notes, photos, or start calls.
-            </p>
-            <div className="mt-8 inline-flex items-center gap-1.5 text-xs text-[#657A94] dark:text-[#7C92AD]">
-              <Lock className="w-3.5 h-3.5" />
-              <span>Real-time messages · Delivery & read ticks</span>
+          <div className="h-full flex flex-col items-center justify-center p-8 text-center bg-[#C8DFC6] dark:bg-[#0E1621]">
+            <div className="px-5 py-2 rounded-full bg-black/30 dark:bg-white/10 backdrop-blur-sm text-white text-sm font-medium shadow-xs">
+              Select a chat to start messaging
             </div>
           </div>
         )}
       </main>
+      </>
+      )}
 
       {showChatInfo && activeChat && (
         <ChatInfoModal
@@ -6812,7 +7375,7 @@ export default function App() {
                 setSettingsSection('report_bug');
                 setAdminBugAlert(null);
               }}
-              className="px-3 py-1.5 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white text-xs font-semibold cursor-pointer"
+              className="px-3 py-1.5 rounded-full bg-[#3390EC] hover:brightness-110 text-white text-xs font-semibold cursor-pointer"
             >
               View
             </button>
@@ -6944,6 +7507,9 @@ export default function App() {
           onThemeChange={(mode) => {
             if (account) void handleUpdateAccount({ theme: mode });
           }}
+          isMinorAccount={Boolean(
+            account?.dateOfBirth && (calculateAgeFromDob(account.dateOfBirth) ?? 99) < 13
+          )}
           onClose={() => setSuperSuiteTab(null)}
         />
       )}

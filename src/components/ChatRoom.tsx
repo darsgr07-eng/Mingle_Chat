@@ -121,6 +121,7 @@ import {
   renderFormattedMessage,
   stripFormattingMarkers,
 } from '../lib/textFormat';
+import { maskProfanity } from '../lib/suiteStore';
 import type {
   CallType,
   ChatMessage,
@@ -184,8 +185,12 @@ function extractApkUrls(text: string): string[] {
   return found;
 }
 
-function renderMessageTextWithLinks(text: string): React.ReactNode {
-  return renderFormattedMessage(text);
+function renderMessageTextWithLinks(
+  text: string,
+  opts?: { blockLinks?: boolean; safeWordFilter?: boolean }
+): React.ReactNode {
+  const safeText = opts?.safeWordFilter ? maskProfanity(text) : text;
+  return renderFormattedMessage(safeText, { blockLinks: opts?.blockLinks });
 }
 
 interface ChatRoomProps {
@@ -246,6 +251,8 @@ interface ChatRoomProps {
   }) => Promise<{ reportId: string } | void>;
   isEntitySuspended?: boolean;
   entitySuspendedReason?: string;
+  parentalBlockExternalLinks?: boolean;
+  parentalSafeWordFilter?: boolean;
 }
 
 export const ChatRoom: React.FC<ChatRoomProps> = ({
@@ -288,6 +295,8 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   onSubmitUserReport,
   isEntitySuspended = false,
   entitySuspendedReason = '',
+  parentalBlockExternalLinks = false,
+  parentalSafeWordFilter = false,
 }) => {
   const isAssistantChat = chat.participantIds.includes(MINGLE_ASSISTANT_ID);
   const isDirectChat = chat.type === 'direct' && !isAssistantChat;
@@ -1455,13 +1464,13 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
 
   return (
     <div className="flex flex-col h-full min-h-0 w-full relative overflow-hidden">
-      {/* Top Chat Header */}
-      <header className="min-h-[56px] pt-safe px-2 md:px-4 flex items-center justify-between bg-[#1668C7] md:bg-[#EFF3F8] dark:bg-[#17212B] text-white md:text-[#0B1220] md:dark:text-[#EEF4FC] border-b border-black/10 dark:border-white/10 shrink-0 z-20">
+      {/* Telegram Clean Chat Header */}
+      <header className="min-h-[56px] pt-safe px-2 md:px-4 flex items-center justify-between bg-white dark:bg-[#17212B] text-[#0F1419] dark:text-white border-b border-black/[0.06] dark:border-white/[0.06] shrink-0 z-20">
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <button
             type="button"
             onClick={onBack}
-            className="md:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/10 cursor-pointer shrink-0"
+            className="md:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
             aria-label="Back to chats"
           >
             <ArrowLeft className="w-5 h-5" />
@@ -1484,7 +1493,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                 {((isDirectChat && peerIsPremium) ||
                   (isAssistantChat && features?.isPremium && features?.showGoldenCrown)) && (
                   <Crown
-                    className="w-3.5 h-3.5 text-amber-300 md:text-amber-500 fill-amber-400 shrink-0"
+                    className="w-3.5 h-3.5 text-amber-500 fill-amber-400 shrink-0"
                     aria-label="Premium Crown"
                   />
                 )}
@@ -1492,43 +1501,43 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
               <div
                 className={`text-xs truncate leading-tight mt-0.5 ${
                   (isTyping && isAssistantChat) || peerActivity || (isDirectChat && peerOnline)
-                    ? 'text-[#E3F1FF] md:text-[#1682FB] font-medium'
-                    : 'text-white/80 md:text-[#657A94] md:dark:text-[#7C92AD]'
+                    ? 'text-[#3390EC] dark:text-[#6AB2F2] font-medium'
+                    : 'text-[#707579] dark:text-[#7F91A4]'
                 }`}
               >
                 {isAssistantChat
                   ? isTyping
                     ? 'thinking & replying...'
-                    : 'online · AI Voice & Q&A'
+                    : 'bot · AI Voice & Q&A'
                   : peerActivity
                     ? isDirectChat
                       ? peerActivity.type === 'recording'
-                        ? 'recording audio...'
+                        ? 'recording voice message...'
                         : 'typing...'
                       : peerActivity.type === 'recording'
-                        ? `${peerActivity.name} is recording audio...`
+                        ? `${peerActivity.name} is recording voice message...`
                         : `${peerActivity.name} is typing...`
                     : chat.type === 'group'
                       ? `${chat.participantIds.length} members · ${chat.participantNames.slice(0, 3).join(', ')}`
                       : chat.type === 'community'
-                        ? `Community Announcements · ${chat.participantIds.length} members`
+                        ? `Channel · ${chat.participantIds.length} subscribers`
                         : peerOnline
                           ? 'online'
                           : peerLastSeenMs
                             ? formatLastSeen(peerLastSeenMs)
-                            : chat.subtitle || 'MingleWaveChat user'}
+                            : chat.subtitle || 'last seen recently'}
               </div>
             </div>
           </button>
         </div>
 
-        <div className="flex items-center gap-0.5 shrink-0 relative">
+        <div className="flex items-center gap-0.5 shrink-0 relative text-[#707579] dark:text-[#7F91A4]">
           {isAssistantChat && (
             <button
               type="button"
               onClick={onToggleAutoSpeak}
-              className={`min-w-[40px] sm:min-w-[44px] min-h-[40px] sm:min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer ${
-                autoSpeak ? 'text-[#E3F1FF] md:text-[#1682FB]' : ''
+              className={`min-w-[40px] sm:min-w-[44px] min-h-[40px] sm:min-h-[44px] flex items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer ${
+                autoSpeak ? 'text-[#3390EC] dark:text-[#6AB2F2]' : ''
               }`}
               title={autoSpeak ? 'Voice auto-speak ON' : 'Voice auto-speak OFF'}
               aria-label="Toggle voice auto-speak"
@@ -1912,26 +1921,24 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         }`}
         onClick={() => setActiveMsgId(null)}
       >
-        <div className="max-w-md mx-auto my-2 px-3.5 py-2 rounded-2xl bg-[#E8F1FD]/95 dark:bg-[#111B2E]/95 border border-[#1682FB]/20 dark:border-white/[0.08] text-[#1E3A5F] dark:text-[#C7D7F2] text-[11.5px] text-center shadow-xs flex items-center justify-center gap-2">
-          <Lock className="w-3.5 h-3.5 text-[#1682FB] shrink-0" />
+        <div className="max-w-md mx-auto my-2 px-4 py-1.5 rounded-full bg-black/30 dark:bg-black/45 backdrop-blur-sm text-white text-[11.5px] text-center shadow-xs flex items-center justify-center gap-2">
+          <Lock className="w-3.5 h-3.5 text-white/90 shrink-0" />
           <span>
-            <strong className="font-semibold text-[#0B5CC1] dark:text-[#60A5FA]">
-              End-to-end encrypted.
-            </strong>{' '}
+            <strong className="font-semibold">End-to-end encrypted.</strong>{' '}
             {isAssistantChat
               ? 'Your MingleWaveChat Assistant chats and calls stay private.'
               : chat.type === 'group'
                 ? 'Messages and calls are private to members of this group.'
                 : chat.type === 'community'
-                  ? 'Community announcements are secured for joined members.'
-                  : 'Messages and calls are private. No one outside of this chat can read or listen to them.'}
+                  ? 'Channel messages are secured for joined subscribers.'
+                  : 'Messages and calls are private in this chat.'}
           </span>
         </div>
 
         {chat.disappearingMode !== 'off' && (
-          <div className="max-w-sm mx-auto my-2 px-3 py-1.5 rounded-xl bg-white/90 dark:bg-[#111B2E]/95 text-[#4D627B] dark:text-[#7C92AD] text-[11.5px] text-center flex items-center justify-center gap-1.5">
-            <Timer className="w-3.5 h-3.5 text-[#1682FB] shrink-0" />
-            <span>Disappearing messages turned on ({chat.disappearingMode}).</span>
+          <div className="max-w-xs mx-auto my-2 px-3.5 py-1 rounded-full bg-black/30 dark:bg-black/45 backdrop-blur-sm text-white text-[11px] text-center flex items-center justify-center gap-1.5">
+            <Timer className="w-3.5 h-3.5 shrink-0" />
+            <span>Auto-delete timer: {chat.disappearingMode}</span>
           </div>
         )}
 
@@ -1982,24 +1989,24 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                   );
                 }}
                 className={`relative max-w-[85%] sm:max-w-[70%] lg:max-w-[58%] rounded-2xl px-3 py-2 shadow-xs cursor-pointer transition-transform select-none [-webkit-touch-callout:none] ${
-                  activeMsgId === msg.messageId ? 'ring-2 ring-[#1682FB]/60' : ''
+                  activeMsgId === msg.messageId ? 'ring-2 ring-[#3390EC]/70' : ''
                 } ${
                   isMine
-                    ? 'bg-[#E3F1FF] dark:bg-[#2B5278] text-[#0B1220] dark:text-[#EEF4FC] rounded-tr-sm'
-                    : 'bg-white dark:bg-[#17212B] text-[#0B1220] dark:text-[#EEF4FC] rounded-tl-sm'
+                    ? 'bg-[#EEFFDE] dark:bg-[#2B5278] text-[#0F1419] dark:text-white rounded-br-sm'
+                    : 'bg-white dark:bg-[#182533] text-[#0F1419] dark:text-white rounded-bl-sm'
                 }`}
               >
                 {!isMine && (chat.type === 'group' || chat.type === 'community') && (
-                  <div className="text-[11px] font-semibold text-[#1668C7] dark:text-[#2AABEE] mb-0.5 truncate">
+                  <div className="text-[11.5px] font-semibold text-[#3390EC] dark:text-[#6AB2F2] mb-0.5 truncate">
                     {msg.senderName}
                   </div>
                 )}
                 {msg.replyToId && !msg.isDeletedForEveryone && (
-                  <div className="mb-1.5 px-2.5 py-1.5 rounded-lg bg-black/5 dark:bg-black/25 border border-[#1682FB]/30 text-xs">
-                    <div className="font-semibold text-[#1668C7] dark:text-[#2AABEE] truncate">
+                  <div className="mb-1.5 pl-2.5 pr-2 py-1 rounded-r-lg border-l-2 border-[#3390EC] bg-[#3390EC]/10 dark:bg-white/10 text-xs">
+                    <div className="font-semibold text-[#3390EC] dark:text-[#6AB2F2] truncate">
                       {msg.replyToSender}
                     </div>
-                    <div className="text-[#4D627B] dark:text-[#9DB2CB] truncate">
+                    <div className="text-[#4D627B] dark:text-white/75 truncate">
                       {stripFormattingMarkers(msg.replyToText || '')}
                     </div>
                   </div>
@@ -2340,7 +2347,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                                     html: decodedHtml,
                                   });
                                 }}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1682FB] hover:bg-[#008F72] text-white text-xs font-semibold cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#3390EC] hover:brightness-110 text-white text-xs font-semibold cursor-pointer"
                               >
                                 <Eye className="w-3.5 h-3.5" />
                                 <span>Live Preview</span>
@@ -2452,7 +2459,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                               onClick={(e) => e.stopPropagation()}
                               onTouchStart={(e) => e.stopPropagation()}
                               aria-label={`Download ${fileName}`}
-                              className="w-9 h-9 rounded-full bg-[#1682FB] hover:bg-[#008F72] text-white flex items-center justify-center shrink-0 cursor-pointer"
+                              className="w-9 h-9 rounded-full bg-[#3390EC] hover:brightness-110 text-white flex items-center justify-center shrink-0 cursor-pointer"
                             >
                               <Download className="w-4 h-4" />
                             </a>
@@ -2465,7 +2472,10 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                       <div className="flex items-center gap-2.5 p-2 rounded-xl bg-black/5 dark:bg-black/20 mb-1">
                         <MapPin className="w-6 h-6 text-rose-500 shrink-0" />
                         <span className="text-xs font-medium break-words">
-                          {renderMessageTextWithLinks(msg.text)}
+                          {renderMessageTextWithLinks(msg.text, {
+                            blockLinks: parentalBlockExternalLinks,
+                            safeWordFilter: parentalSafeWordFilter,
+                          })}
                         </span>
                       </div>
                     )}
@@ -2635,7 +2645,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                           );
                         }
 
-                        const apkUrls = extractApkUrls(msg.text);
+                        const apkUrls = parentalBlockExternalLinks ? [] : extractApkUrls(msg.text);
                         const translated = translatedByMsgId[msg.messageId];
                         return (
                           <div className="space-y-2">
@@ -2643,7 +2653,10 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                               dir="auto"
                               className={`${fontSizeClass} leading-snug whitespace-pre-wrap break-words pr-1`}
                             >
-                              {renderMessageTextWithLinks(msg.text)}
+                              {renderMessageTextWithLinks(msg.text, {
+                                blockLinks: parentalBlockExternalLinks,
+                                safeWordFilter: parentalSafeWordFilter,
+                              })}
                             </p>
                             {translatingMsgId === msg.messageId && (
                               <div className="text-[11px] text-[#1668C7] dark:text-[#2AABEE] flex items-center gap-1">
@@ -2659,7 +2672,10 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                                 <div className="text-[10px] font-semibold text-[#1668C7] dark:text-[#2AABEE] mb-0.5">
                                   Translated ({translated.lang})
                                 </div>
-                                {renderFormattedMessage(translated.text)}
+                                {renderMessageTextWithLinks(translated.text, {
+                                  blockLinks: parentalBlockExternalLinks,
+                                  safeWordFilter: parentalSafeWordFilter,
+                                })}
                               </div>
                             )}
                             {apkUrls.map((apkUrl) => {
@@ -2723,16 +2739,22 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                     <span />
                   )}
 
-                  <div className="flex items-center gap-1">
+                  <div
+                    className={`flex items-center gap-1 ${
+                      isMine
+                        ? 'text-[#4FAE4E] dark:text-[#7AB8F5]'
+                        : 'text-[#707579] dark:text-[#7F91A4]'
+                    }`}
+                  >
                     {isStarred && <Star className="w-3 h-3 fill-current" />}
                     {msg.isEdited && !msg.isDeletedForEveryone && (
-                      <span className="italic opacity-80">Edited</span>
+                      <span className="italic opacity-80">edited</span>
                     )}
                     <span>{formatBubbleTime(msg.createdAtMs)}</span>
                     {isMine && !msg.isDeletedForEveryone && (
                       <span>
                         {msg.status === 'read' ? (
-                          <CheckCheck className="w-3.5 h-3.5 text-[#53BDEB]" />
+                          <CheckCheck className="w-3.5 h-3.5 text-[#4FAE4E] dark:text-[#6AB2F2]" />
                         ) : msg.status === 'delivered' ? (
                           <CheckCheck className="w-3.5 h-3.5" />
                         ) : (
@@ -3564,14 +3586,14 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
           </span>
         </div>
       ) : isLockedByAdminOnly ? (
-        <div className="px-4 py-3.5 bg-[#EFF3F8] dark:bg-[#17212B] border-t border-black/10 dark:border-white/10 text-center text-xs text-[#657A94] dark:text-[#7C92AD] flex items-center justify-center gap-2 z-20 pb-safe">
-          <Lock className="w-3.5 h-3.5 text-[#1682FB] shrink-0" />
+        <div className="px-4 py-3.5 bg-white dark:bg-[#17212B] border-t border-black/[0.06] dark:border-white/[0.06] text-center text-xs text-[#707579] dark:text-[#7F91A4] flex items-center justify-center gap-2 z-20 pb-safe">
+          <Lock className="w-3.5 h-3.5 text-[#3390EC] shrink-0" />
           <span>
-            Only <strong className="text-[#0B1220] dark:text-[#EEF4FC]">admins</strong> can send messages in this {chat.type}.
+            Only <strong className="text-[#0F1419] dark:text-white">admins</strong> can send messages in this {chat.type}.
           </span>
         </div>
       ) : recordingSec !== null ? (
-        <div className="px-3 py-2 bg-[#EFF3F8] dark:bg-[#17212B] border-t border-black/10 dark:border-white/10 flex items-center justify-between gap-3 z-20">
+        <div className="px-3 py-2 bg-white dark:bg-[#17212B] border-t border-black/[0.06] dark:border-white/[0.06] flex items-center justify-between gap-3 z-20">
           <button
             type="button"
             onClick={() => finishVoiceRecording(true)}
@@ -3580,14 +3602,14 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
           >
             <Trash2 className="w-5 h-5" />
           </button>
-          <div className="flex items-center gap-2 text-sm font-medium text-[#0B1220] dark:text-[#EEF4FC] tabular-nums">
+          <div className="flex items-center gap-2 text-sm font-medium text-[#0F1419] dark:text-white tabular-nums">
             <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
-            <span>Ask by voice {formatDuration(recordingSec)}</span>
+            <span>Recording {formatDuration(recordingSec)}</span>
           </div>
           <button
             type="button"
             onClick={() => finishVoiceRecording(false)}
-            className="min-w-[44px] min-h-[44px] rounded-full bg-[#1682FB] text-white flex items-center justify-center cursor-pointer shadow-sm"
+            className="min-w-[44px] min-h-[44px] rounded-full bg-[#3390EC] text-white flex items-center justify-center cursor-pointer shadow-sm"
             aria-label="Send voice question"
           >
             <Square className="w-4 h-4 fill-white" />
@@ -3597,7 +3619,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
         <div
           className={`px-2 sm:px-3 pt-1.5 ${
             isKeyboardOpen ? 'pb-2' : 'pb-safe pb-2'
-          } bg-[#EFF3F8] dark:bg-[#17212B] flex flex-col gap-1.5 z-20 shrink-0 transition-[padding] duration-150`}
+          } bg-white dark:bg-[#17212B] border-t border-black/[0.06] dark:border-white/[0.06] flex flex-col gap-1.5 z-20 shrink-0 transition-[padding] duration-150`}
         >
           {text.length > 0 && (
             <div className="flex flex-col gap-1 px-1">
@@ -3659,11 +3681,11 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
             </div>
           )}
           <div className="flex items-end gap-2">
-          <div className="flex-1 flex items-center bg-white dark:bg-[#233245] rounded-3xl px-2 py-1 shadow-xs min-w-0">
+          <div className="flex-1 flex items-center bg-[#F4F4F5] dark:bg-[#242F3D] rounded-3xl px-2 py-1 min-w-0">
             <button
               type="button"
               onClick={handleToggleEmoji}
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#4D627B] dark:text-[#7C92AD] hover:text-[#0B1220] dark:hover:text-white cursor-pointer shrink-0"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#707579] dark:text-[#7F91A4] hover:text-[#0F1419] dark:hover:text-white cursor-pointer shrink-0"
               aria-label="Emoji picker"
             >
               <Smile className="w-5 h-5" />
@@ -3704,12 +3726,12 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
                           : 'Ask in Kashmiri, Urdu, Hindi, or English...'
                     : 'Message'
               }
-              className="flex-1 min-w-0 max-h-28 px-2 py-2 bg-transparent text-base sm:text-sm text-[#0B1220] dark:text-[#EEF4FC] placeholder:text-[#657A94] dark:placeholder:text-[#7C92AD] focus:outline-none resize-none leading-5"
+              className="flex-1 min-w-0 max-h-28 px-2 py-2 bg-transparent text-base sm:text-sm text-[#0F1419] dark:text-white placeholder:text-[#707579] dark:placeholder:text-[#7F91A4] focus:outline-none resize-none leading-5"
             />
             <button
               type="button"
               onClick={handleToggleAttach}
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#4D627B] dark:text-[#7C92AD] hover:text-[#0B1220] dark:hover:text-white cursor-pointer shrink-0"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#707579] dark:text-[#7F91A4] hover:text-[#0F1419] dark:hover:text-white cursor-pointer shrink-0"
               aria-label="Attach media"
             >
               <Paperclip className="w-5 h-5" />
@@ -3718,7 +3740,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
               <button
                 type="button"
                 onClick={() => photoInputRef.current?.click()}
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#4D627B] dark:text-[#7C92AD] hover:text-[#0B1220] dark:hover:text-white cursor-pointer shrink-0"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#707579] dark:text-[#7F91A4] hover:text-[#0F1419] dark:hover:text-white cursor-pointer shrink-0"
                 aria-label="Send photo"
               >
                 <Camera className="w-5 h-5" />
@@ -3730,7 +3752,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
             <button
               type="button"
               onClick={handleSendText}
-              className="w-12 h-12 rounded-full bg-[#1682FB] hover:bg-[#008F72] active:scale-95 text-white flex items-center justify-center shrink-0 shadow-sm transition-transform cursor-pointer"
+              className="w-11 h-11 rounded-full bg-[#3390EC] hover:brightness-110 active:scale-95 text-white flex items-center justify-center shrink-0 shadow-sm transition-transform cursor-pointer"
               aria-label={editingMsg ? 'Save edited message' : 'Send message'}
             >
               {editingMsg ? (
@@ -3743,7 +3765,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
             <button
               type="button"
               onClick={startVoiceRecording}
-              className="w-12 h-12 rounded-full bg-[#1682FB] hover:bg-[#008F72] active:scale-95 text-white flex items-center justify-center shrink-0 shadow-sm transition-transform cursor-pointer"
+              className="w-11 h-11 rounded-full bg-[#3390EC] hover:brightness-110 active:scale-95 text-white flex items-center justify-center shrink-0 shadow-sm transition-transform cursor-pointer"
               aria-label="Ask with voice"
             >
               <Mic className="w-5 h-5" />

@@ -293,7 +293,16 @@ export interface NextLevelState {
   sosContacts: SosContactItem[];
   suspiciousWarningEnabled: boolean;
   parentalControlsEnabled: boolean;
+  parentalPin: string;
   parentalDailyLimitMin: number;
+  parentalBlockPublicDiscovery: boolean;
+  parentalBlockPayments: boolean;
+  parentalBlockExternalLinks: boolean;
+  parentalBlockUnknownCalls: boolean;
+  parentalSafeWordFilter: boolean;
+  parentalDailyUsageDate: string;
+  parentalDailyUsedMin: number;
+  parentalBonusMin: number;
   familyAccountNames: string[];
   reputationScore: number;
   creatorMode: boolean;
@@ -504,7 +513,16 @@ export const DEFAULT_SUITE_STATE: MingleSuiteState = {
     sosContacts: [],
     suspiciousWarningEnabled: true,
     parentalControlsEnabled: false,
+    parentalPin: '',
     parentalDailyLimitMin: 120,
+    parentalBlockPublicDiscovery: true,
+    parentalBlockPayments: true,
+    parentalBlockExternalLinks: true,
+    parentalBlockUnknownCalls: true,
+    parentalSafeWordFilter: true,
+    parentalDailyUsageDate: '',
+    parentalDailyUsedMin: 0,
+    parentalBonusMin: 0,
     familyAccountNames: [],
     reputationScore: 100,
     creatorMode: false,
@@ -615,3 +633,105 @@ export const ACCENT_PRESETS: { name: string; color: string }[] = [
   { name: 'Amber Gold', color: '#D97706' },
   { name: 'Teal Mist', color: '#0F766E' },
 ];
+
+export function calculateAgeFromDob(dob: string): number | null {
+  const clean = (dob || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return null;
+  const [y, m, d] = clean.split('-').map(Number);
+  if (!y || !m || !d || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const birth = new Date(y, m - 1, d);
+  if (
+    birth.getFullYear() !== y ||
+    birth.getMonth() !== m - 1 ||
+    birth.getDate() !== d
+  ) {
+    return null;
+  }
+  const today = new Date();
+  if (birth.getTime() > today.getTime()) return null;
+  let age = today.getFullYear() - y;
+  const monthDiff = today.getMonth() - (m - 1);
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < d)) {
+    age -= 1;
+  }
+  return age >= 0 && age <= 125 ? age : null;
+}
+
+export function getTodayDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+const SAFE_FILTER_WORDS = [
+  'fuck',
+  'shit',
+  'bitch',
+  'asshole',
+  'bastard',
+  'madarchod',
+  'behenchod',
+  'chutiya',
+  'gaand',
+  'harami',
+  'kamina',
+  'gandu',
+  'porn',
+  'nude',
+  'xxx',
+];
+
+export function maskProfanity(text: string): string {
+  if (!text) return text;
+  let out = text;
+  for (const w of SAFE_FILTER_WORDS) {
+    const re = new RegExp(`\\b${w}\\w*\\b`, 'gi');
+    out = out.replace(re, (m) => `${m[0]}${'*'.repeat(Math.max(2, m.length - 1))}`);
+  }
+  return out;
+}
+
+const PENDING_DOB_STORAGE_KEY = 'mw_pending_dob_parental_v1';
+
+export interface PendingParentalSetup {
+  dob: string;
+  parentalApproved: boolean;
+  parentPin?: string;
+}
+
+export function savePendingParentalSetup(setup: PendingParentalSetup): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PENDING_DOB_STORAGE_KEY, JSON.stringify(setup));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadPendingParentalSetup(): PendingParentalSetup | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PENDING_DOB_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingParentalSetup>;
+    if (!parsed.dob) return null;
+    return {
+      dob: parsed.dob,
+      parentalApproved: Boolean(parsed.parentalApproved),
+      parentPin: parsed.parentPin || undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearPendingParentalSetup(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(PENDING_DOB_STORAGE_KEY);
+  } catch {
+    // Ignore
+  }
+}

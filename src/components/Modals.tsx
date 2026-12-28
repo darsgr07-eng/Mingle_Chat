@@ -628,7 +628,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                   <button
                     type="submit"
                     disabled={savingSettings}
-                    className="w-full py-2 rounded-xl bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                    className="w-full py-2 rounded-xl bg-[#3390EC] hover:brightness-110 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                   >
                     {savingSettings ? 'Saving...' : 'Save Settings'}
                   </button>
@@ -682,7 +682,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                     <div className="flex items-center gap-1.5 shrink-0">
                       <a
                         href={`tel:${peerPhone.replace(/[^\d+]/g, '')}`}
-                        className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1682FB] hover:bg-[#008F72] text-white flex items-center justify-center cursor-pointer"
+                        className="min-w-[44px] min-h-[44px] rounded-xl bg-[#3390EC] hover:brightness-110 text-white flex items-center justify-center cursor-pointer"
                         aria-label={`Dial ${peerPhone}`}
                         title={`Call ${peerPhone}`}
                       >
@@ -777,7 +777,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                     type="button"
                     disabled={memberActionBusy || (!onBatchToggleChatAdmins && !onToggleChatAdmin)}
                     onClick={handleBatchAdminAction}
-                    className="min-h-[42px] px-2 rounded-xl bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-[11px] font-semibold cursor-pointer"
+                    className="min-h-[42px] px-2 rounded-xl bg-[#3390EC] hover:brightness-110 disabled:opacity-50 text-white text-[11px] font-semibold cursor-pointer"
                   >
                     {allSelectedAreAdmins ? 'Dismiss' : 'Make Admin'}
                   </button>
@@ -964,7 +964,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                     <button
                       type="submit"
                       disabled={searching || !memberQuery.trim()}
-                      className="px-3 py-2 rounded-xl bg-[#1682FB] hover:bg-[#008F72] disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                      className="px-3 py-2 rounded-xl bg-[#3390EC] hover:brightness-110 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
                     >
                       {searching ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />

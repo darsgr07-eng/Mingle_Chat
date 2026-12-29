@@ -78,6 +78,12 @@ import {
   type InventoryStation,
   MinecraftInventoryModal,
 } from './MinecraftInventoryModal';
+import {
+  arcadeSfx,
+  claimAllPendingCoins,
+  loadArcadeProfile,
+  recordMinecraftBlock,
+} from '../game/arcadeStore';
 
 export type McMode = 'survival' | 'creative';
 
@@ -268,23 +274,15 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
     initialRoomId ? 'playing' : 'lobby'
   );
   const [rooms, setRooms] = useState<RoomSummary[]>([
-    {
-      roomId: 'survival-1',
-      name: 'Survival Realm',
-      mode: 'survival',
-      seed: 104729,
-      playerCount: 0,
-      blockChanges: 0,
-    },
-    {
-      roomId: 'creative-1',
-      name: 'Creative Sandbox',
-      mode: 'creative',
-      seed: 424242,
-      playerCount: 0,
-      blockChanges: 0,
-    },
+    { roomId: 'survival-1', name: 'Survival SMP Realm', mode: 'survival', seed: 104729, playerCount: 0, blockChanges: 0 },
+    { roomId: 'creative-1', name: 'Creative City Builders', mode: 'creative', seed: 424242, playerCount: 0, blockChanges: 0 },
+    { roomId: 'mining-1', name: 'Mining Paradise (Rich Ores)', mode: 'survival', seed: 777333, playerCount: 0, blockChanges: 0 },
+    { roomId: 'villages-1', name: 'Village Kingdom SMP', mode: 'survival', seed: 551199, playerCount: 0, blockChanges: 0 },
+    { roomId: 'pvp-arena', name: 'Gladiator PvP Arena', mode: 'survival', seed: 909101, playerCount: 0, blockChanges: 0 },
+    { roomId: 'megabuild-1', name: 'Mega Build Sandbox', mode: 'creative', seed: 202626, playerCount: 0, blockChanges: 0 },
   ]);
+  const [mcWalletCoins, setMcWalletCoins] = useState(() => loadArcadeProfile().coins);
+  const [mcPendingCoins, setMcPendingCoins] = useState(() => loadArcadeProfile().pendingCoins);
   const [loadingRooms, setLoadingRooms] = useState(false);
   const [customWorldName, setCustomWorldName] = useState('');
   const [customMode, setCustomMode] = useState<McMode>('survival');
@@ -2121,6 +2119,13 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
           setBlockAndSync(px, py, pz, heldSpec.blockId, true);
         }
         mcSound.playPlaceBlock();
+        {
+          const buildReward =
+            heldSpec.blockId === BLOCK.DOOR_CLOSED || heldSpec.blockId === BLOCK.BED ? 6 : 3;
+          const updatedProfile = recordMinecraftBlock('build', buildReward);
+          setMcWalletCoins(updatedProfile.coins);
+          setMcPendingCoins(updatedProfile.pendingCoins);
+        }
         if (modeRef.current === 'survival') {
           setSlots((prev) => consumeItemFromInventory(prev, heldId, 1) || prev);
         }
@@ -3001,6 +3006,27 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
                   break;
                 }
               }
+            }
+            {
+              const mineReward =
+                brokenId === BLOCK.DIAMOND_ORE
+                  ? 30
+                  : brokenId === BLOCK.EMERALD_ORE
+                    ? 22
+                    : brokenId === BLOCK.OBSIDIAN
+                      ? 20
+                      : brokenId === BLOCK.GOLD_ORE
+                        ? 15
+                        : brokenId === BLOCK.REDSTONE_ORE || brokenId === BLOCK.LAPIS_ORE
+                          ? 10
+                          : brokenId === BLOCK.IRON_ORE
+                            ? 8
+                            : brokenId === BLOCK.COAL_ORE
+                              ? 6
+                              : 2;
+              const updatedProfile = recordMinecraftBlock('mine', mineReward);
+              setMcWalletCoins(updatedProfile.coins);
+              setMcPendingCoins(updatedProfile.pendingCoins);
             }
             if (modeRef.current === 'survival') {
               const dropId = spec.dropItemId || spec.itemId;
@@ -4187,6 +4213,28 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
             className="w-9 h-9 rounded-xl bg-[#111827]/90 border border-white/15 flex items-center justify-center cursor-pointer hover:bg-[#1f2937]"
           >
             <HelpCircle className="w-4 h-4 text-amber-300" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (mcPendingCoins > 0) {
+                const res = claimAllPendingCoins();
+                setMcWalletCoins(res.profile.coins);
+                setMcPendingCoins(res.profile.pendingCoins);
+                arcadeSfx.claim();
+                showToast(`Claimed +${res.claimed} Arcade Coins!`);
+              }
+            }}
+            title="Mine ores & build blocks to earn coins! Click to claim."
+            className={`h-9 px-2.5 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer ${
+              mcPendingCoins > 0
+                ? 'bg-amber-500 border-amber-300 text-slate-950 hover:bg-amber-400'
+                : 'bg-[#111827]/90 border-white/15 text-amber-300'
+            }`}
+          >
+            <span>🪙</span>
+            <span>{mcPendingCoins > 0 ? `Claim +${mcPendingCoins}` : mcWalletCoins}</span>
           </button>
 
           <button

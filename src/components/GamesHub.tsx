@@ -55,6 +55,7 @@ import {
   ARCADE_ACHIEVEMENTS,
   arcadeSfx,
   canClaimDailyReward,
+  claimAllPendingCoins,
   claimDailyReward,
   getArcadeLevel,
   isArcadeMuted,
@@ -100,31 +101,31 @@ const GAMES_CATALOG: GameMeta[] = [
   {
     id: 'minecraft',
     title: 'MingleCraft 3D',
-    subtitle: 'Multiplayer voxel survival, crafting, villages, portals & mobs.',
+    subtitle: '6 multiplayer servers, huge 256×256 world, mining & building earn coins!',
     category: '3d',
     gradient: 'from-emerald-600 via-green-600 to-teal-700',
     icon: Boxes,
-    tag: '3D Multiplayer',
+    tag: '6 Servers · Coins',
     isFullScreen3D: true,
   },
   {
     id: 'city_drive',
     title: 'Voxel City Drive 3D',
-    subtitle: 'Open-world voxel city driving with ramps, nitro, coins & day/night.',
+    subtitle: 'Massive 4-biome driving simulator with rain/storm, police & 395 km/h Ferrari!',
     category: '3d',
     gradient: 'from-rose-600 via-red-600 to-orange-600',
     icon: Car,
-    tag: '3D Open World',
+    tag: 'Ferrari · Weather',
     isFullScreen3D: true,
   },
   {
     id: 'moto_stunt',
     title: 'Voxel Moto Stunt 3D',
-    subtitle: 'Ride through desert canyons, hit jump ramps, flip & clear neon rings.',
+    subtitle: 'Huge snow/desert/forest stunt map with rain & 385 km/h HyperBike H2!',
     category: '3d',
     gradient: 'from-amber-500 via-orange-600 to-yellow-600',
     icon: Bike,
-    tag: '3D Open World',
+    tag: '5 Bikes · Stunts',
     isFullScreen3D: true,
   },
   {
@@ -344,18 +345,18 @@ export const GamesHub: React.FC<GamesHubProps> = ({
         chats={chats}
         initialRoomId={initialRoomId}
         onSendInviteToChat={onSendInviteToChat}
-        onExitGame={() => setActiveGame(null)}
+        onExitGame={() => { setActiveGame(null); refreshProfile(); }}
       />
     );
   }
   if (activeGame === 'city_drive') {
-    return <VoxelCityDrive onExit={() => setActiveGame(null)} onScoreSaved={refreshProfile} />;
+    return <VoxelCityDrive onExit={() => { setActiveGame(null); refreshProfile(); }} onScoreSaved={refreshProfile} />;
   }
   if (activeGame === 'moto_stunt') {
-    return <VoxelMotoStunt onExit={() => setActiveGame(null)} onScoreSaved={refreshProfile} />;
+    return <VoxelMotoStunt onExit={() => { setActiveGame(null); refreshProfile(); }} onScoreSaved={refreshProfile} />;
   }
   if (activeGame === 'tank_battle') {
-    return <VoxelTankBattle onExit={() => setActiveGame(null)} onScoreSaved={refreshProfile} />;
+    return <VoxelTankBattle onExit={() => { setActiveGame(null); refreshProfile(); }} onScoreSaved={refreshProfile} />;
   }
 
   // Active Instant Mini-Game Stage
@@ -459,6 +460,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 {profile.coins}
               </span>
             </div>
+
+            {profile.pendingCoins > 0 && (
+              <button
+                onClick={() => {
+                  const res = claimAllPendingCoins();
+                  setProfile(res.profile);
+                  arcadeSfx.claim();
+                  showToast(`Claimed +${res.claimed} Coins into your wallet!`);
+                }}
+                className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 shadow-sm hover:bg-emerald-400"
+              >
+                <Coins className="h-4 w-4" />
+                Claim +{profile.pendingCoins}
+              </button>
+            )}
 
             <button
               onClick={() => (dailyReady ? claimReward() : setDailyModal({ open: true, reward: null }))}

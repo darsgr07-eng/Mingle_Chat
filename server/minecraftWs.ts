@@ -79,8 +79,12 @@ const PRESET_ROOMS: Array<{
   mode: McGameMode;
   seed: number;
 }> = [
-  { roomId: 'survival-1', name: 'Survival Realm', mode: 'survival', seed: 104729 },
-  { roomId: 'creative-1', name: 'Creative Sandbox', mode: 'creative', seed: 424242 },
+  { roomId: 'survival-1', name: 'Survival SMP Realm', mode: 'survival', seed: 104729 },
+  { roomId: 'creative-1', name: 'Creative City Builders', mode: 'creative', seed: 424242 },
+  { roomId: 'mining-1', name: 'Mining Paradise (Rich Ores)', mode: 'survival', seed: 777333 },
+  { roomId: 'villages-1', name: 'Village Kingdom SMP', mode: 'survival', seed: 551199 },
+  { roomId: 'pvp-arena', name: 'Gladiator PvP Arena', mode: 'survival', seed: 909101 },
+  { roomId: 'megabuild-1', name: 'Mega Build Sandbox', mode: 'creative', seed: 202626 },
 ];
 
 const rooms = new Map<string, McRoomRuntime>();

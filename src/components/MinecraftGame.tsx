@@ -347,7 +347,12 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
   const [autoJump, setAutoJump] = useState(true);
   const [showOptions, setShowOptions] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [showCheats, setShowCheats] = useState(false);
+  const [godMode, setGodMode] = useState(false);
   const [helpTab, setHelpTab] = useState<'controls' | 'portals' | 'crafting' | 'mobs'>('controls');
+
+  const godModeRef = useRef(godMode);
+  godModeRef.current = godMode;
 
   // Inventory, Armor & Stations
   const [slots, setSlots] = useState<Array<InventorySlot | null>>(() =>
@@ -1235,6 +1240,7 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
     };
 
     const applyPlayerDamage = (amount: number) => {
+      if (godModeRef.current) return;
       if (modeRef.current !== 'survival' || hpRef.current <= 0 || player.hurtCooldown > 0) return;
       player.hurtCooldown = 0.55;
       mcSound.playPlayerHurt();
@@ -1915,21 +1921,8 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
         const fy = hit.by + hit.ny;
         const fz = hit.bz + hit.nz;
         if (world.inBounds(fx, fy, fz) && world.getBlock(fx, fy, fz) === BLOCK.AIR) {
-          const portalBlocks = world.tryIgniteNetherPortal(fx, fy, fz);
-          if (portalBlocks.length > 0) {
-            const changes = portalBlocks.map(([px, py, pz]) => {
-              world.setBlock(px, py, pz, BLOCK.NETHER_PORTAL, false);
-              const dKey =
-                activeDim === 'overworld'
-                  ? `${px},${py},${pz}`
-                  : `${activeDim}:${px},${py},${pz}`;
-              roomDeltas[dKey] = BLOCK.NETHER_PORTAL;
-              return { x: px, y: py, z: pz, blockId: BLOCK.NETHER_PORTAL };
-            });
-            world.recomputeLighting();
-            world.rebuildDirtyChunks();
-            if (activeRoom.offline) saveOfflineRoomDeltas(activeRoom.roomId, roomDeltas);
-            else sendWs({ type: 'block:batch', dimension: activeDim, changes });
+          const ignited = world.tryIgniteNetherPortal(fx, fy, fz);
+          if (ignited) {
             mcSound.playTeleport();
             showToast('Nether Portal ignited! Step inside to enter The Nether.');
             return;
@@ -4200,6 +4193,19 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
             type="button"
             onClick={() => {
               if (document.pointerLockElement) document.exitPointerLock?.();
+              setShowCheats(true);
+            }}
+            title="Cheats & Dev Console (God Mode, Give Items, Teleport)"
+            className="h-9 px-2.5 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-bold flex items-center gap-1 cursor-pointer hover:bg-amber-500/30"
+          >
+            <span>⚡</span>
+            <span className="hidden sm:inline">Cheats</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (document.pointerLockElement) document.exitPointerLock?.();
               setShowOptions(true);
             }}
             title="Graphics, Speed & Controls Options"
@@ -5148,10 +5154,10 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
               {helpTab === 'portals' && (
                 <>
                   <div className="p-3 rounded-xl bg-[#0E1621] border border-white/10 space-y-1.5">
-                    <p className="font-bold text-orange-300">Live Portals & Villages (256×256 World)</p>
+                    <p className="font-bold text-orange-300">Live Portals and Villages (256×256 World)</p>
                     <p>• Plains Main Village: X=128, Z=128 (Spawn)</p>
-                    <p>• Active Nether Portal: X=108, Z=128 (Step inside purple swirling portal! Or ignite any 4×5 Obsidian frame with Flint & Steel)</p>
-                    <p>• Active End Portal (Stronghold): X=148, Z=128 (Step inside starry black portal -> End Island -> Bridge to End City at X=172, Z=136 & Floating End Ship!)</p>
+                    <p>• Active Nether Portal: X=108, Z=128 (Step inside purple swirling portal! Or ignite any 4×5 Obsidian frame with Flint and Steel)</p>
+                    <p>• Active End Portal (Stronghold): X=148, Z=128 (Step inside starry black portal to End Island to Bridge to End City at X=172, Z=136 and Floating End Ship!)</p>
                     <p>• Desert Village: X=48, Z=204 • Snow Village: X=208, Z=48 • South Village: X=204, Z=204</p>
                     <p className="text-[11px] text-amber-300">
                       Your position: X={coords.x}, Y={coords.y}, Z={coords.z} ({dimension.toUpperCase()})
@@ -5208,11 +5214,11 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
 
               {helpTab === 'mobs' && (
                 <div className="p-3 rounded-xl bg-[#0E1621] border border-white/10 space-y-1.5">
-                  <p className="font-bold text-sky-300">Creatures, Taming & Elytra Gliding</p>
+                  <p className="font-bold text-sky-300">Creatures, Taming and Elytra Gliding</p>
                   <p>• Day is peaceful: Villagers, Iron Golems, Horses (tap to Ride!), Wolves (feed Bone to Tame), Cats, Foxes, Pandas, Bees.</p>
-                  <p>• Night in dark areas: Zombies, Skeletons, Creepers, Spiders, Witches, Phantoms — place Torches/Lanterns for real light & safety!</p>
-                  <p>• Nether Fortress: Blazes (drop Blaze Rods) & Skeletons. End City: Endermen & Shulker turrets guarding End Ship Chest!</p>
-                  <p>• Elytra Wings: Loot End City Chest or grab from Creative -> Equip in Armor slot -> Jump from high towers & hold Space/JUMP to glide across the sky!</p>
+                  <p>• Night in dark areas: Zombies, Skeletons, Creepers, Spiders, Witches, Phantoms — place Torches/Lanterns for real light and safety!</p>
+                  <p>• Nether Fortress: Blazes (drop Blaze Rods) and Skeletons. End City: Endermen and Shulker turrets guarding End Ship Chest!</p>
+                  <p>• Elytra Wings: Loot End City Chest or grab from Creative to Equip in Armor slot to Jump from high towers and hold Space/JUMP to glide across the sky!</p>
                 </div>
               )}
             </div>
@@ -5249,63 +5255,202 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
               Options (Speed, Graphics, Difficulty)
             </button>
             <button
+            type="button"
+            onClick={() => {
+              setShowPause(false);
+              setShowHelp(true);
+            }}
+            className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold cursor-pointer"
+          >
+            Help & Portal Coordinates
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowPause(false);
+              setShowCheats(true);
+            }}
+            className="w-full py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-bold cursor-pointer"
+          >
+            ⚡ Cheats & Dev Console
+          </button>
+          <button
+            type="button"
+            onClick={() => setTouchMode((t) => !t)}
+            className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold cursor-pointer"
+          >
+            Mobile & Tablet Touch HUD: {touchMode ? 'ON' : 'OFF'}
+          </button>
+          {touchMode && (
+            <button
               type="button"
-              onClick={() => {
-                setShowPause(false);
-                setShowHelp(true);
-              }}
+              onClick={() =>
+                setTouchControlStyle((s) => (s === 'joystick' ? 'dpad' : 'joystick'))
+              }
               className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold cursor-pointer"
             >
-              Help & Portal Coordinates
+              Touch Pad Style: {touchControlStyle === 'joystick' ? 'Joystick' : 'Classic Cross D-Pad'}
             </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setShowPause(false);
+              setShowInviteModal(true);
+            }}
+            className="w-full py-2 rounded-xl bg-[#3390EC] hover:bg-[#287ED4] text-xs font-bold cursor-pointer"
+          >
+            Invite Friends from MingleWaveChat
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowPause(false);
+              setPhase('lobby');
+            }}
+            className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold cursor-pointer"
+          >
+            Switch World / Lobby
+          </button>
+          <button
+            type="button"
+            onClick={onExitGame}
+            className="w-full py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-bold cursor-pointer"
+          >
+            Exit to MingleWaveChat
+          </button>
+        </div>
+      </div>
+    )}
+
+    {/* Cheats & Dev Console Modal */}
+    {showCheats && (
+      <div className="absolute inset-0 z-30 bg-black/75 flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-2xl bg-[#17212B] border-2 border-amber-400/50 p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-extrabold flex items-center gap-2 text-amber-300">
+              <span>⚡</span>
+              MingleCraft 3D Cheat & Dev Console
+            </h2>
             <button
               type="button"
-              onClick={() => setTouchMode((t) => !t)}
-              className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold cursor-pointer"
+              onClick={() => setShowCheats(false)}
+              className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer"
             >
-              Mobile & Tablet Touch HUD: {touchMode ? 'ON' : 'OFF'}
-            </button>
-            {touchMode && (
-              <button
-                type="button"
-                onClick={() =>
-                  setTouchControlStyle((s) => (s === 'joystick' ? 'dpad' : 'joystick'))
-                }
-                className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold cursor-pointer"
-              >
-                Touch Pad Style: {touchControlStyle === 'joystick' ? 'Joystick' : 'Classic Cross D-Pad'}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setShowPause(false);
-                setShowInviteModal(true);
-              }}
-              className="w-full py-2 rounded-xl bg-[#3390EC] hover:bg-[#287ED4] text-xs font-bold cursor-pointer"
-            >
-              Invite Friends from MingleWaveChat
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowPause(false);
-                setPhase('lobby');
-              }}
-              className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold cursor-pointer"
-            >
-              Switch World / Lobby
-            </button>
-            <button
-              type="button"
-              onClick={onExitGame}
-              className="w-full py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-bold cursor-pointer"
-            >
-              Exit to MingleWaveChat
+              <X className="w-4 h-4" />
             </button>
           </div>
+
+          <div className="space-y-3 text-xs">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setGodMode((g) => !g)}
+                className={`py-2.5 px-3 rounded-xl border font-bold cursor-pointer ${
+                  godMode
+                    ? 'bg-amber-600/40 border-amber-400 text-amber-200'
+                    : 'bg-[#0E1621] border-white/10 text-white'
+                }`}
+              >
+                God Mode: {godMode ? 'ON (Invincible)' : 'OFF'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setFlying((f) => !f)}
+                className={`py-2.5 px-3 rounded-xl border font-bold cursor-pointer ${
+                  flying
+                    ? 'bg-sky-600/40 border-sky-400 text-sky-200'
+                    : 'bg-[#0E1621] border-white/10 text-white'
+                }`}
+              >
+                Flight: {flying ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setHp(20);
+                  setHunger(20);
+                  hpRef.current = 20;
+                  showToast('Fully Healed & Fed!');
+                }}
+                className="py-2.5 px-3 rounded-xl bg-emerald-600/30 border border-emerald-400/50 font-bold text-emerald-200 cursor-pointer"
+              >
+                ❤️ Heal & Refill Hunger
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSlots((prev) => {
+                    const next = [...prev];
+                    addItemToInventory(next, 'diamond_sword', 1);
+                    addItemToInventory(next, 'diamond_pickaxe', 1);
+                    addItemToInventory(next, 'elytra', 1);
+                    addItemToInventory(next, 'golden_apple', 16);
+                    addItemToInventory(next, 'tnt', 32);
+                    addItemToInventory(next, 'obsidian', 32);
+                    addItemToInventory(next, 'torch', 64);
+                    return next;
+                  });
+                  showToast('God Kit Added to Inventory!');
+                }}
+                className="py-2.5 px-3 rounded-xl bg-purple-600/30 border border-purple-400/50 font-bold text-purple-200 cursor-pointer"
+              >
+                🎁 Give God Kit Items
+              </button>
+            </div>
+
+            <div>
+              <p className="font-bold text-sky-300 mb-1.5">Teleport to World Landmarks</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    engineApiRef.current?.teleportTo(128, 20, 128);
+                    setShowCheats(false);
+                  }}
+                  className="py-2 rounded-xl bg-[#0E1621] border border-white/10 hover:border-sky-400 font-semibold cursor-pointer"
+                >
+                  Plains Village (128, 128)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    engineApiRef.current?.teleportTo(108, 20, 128);
+                    setShowCheats(false);
+                  }}
+                  className="py-2 rounded-xl bg-[#0E1621] border border-white/10 hover:border-orange-400 font-semibold cursor-pointer"
+                >
+                  Nether Portal (108, 128)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    engineApiRef.current?.teleportTo(148, 20, 128);
+                    setShowCheats(false);
+                  }}
+                  className="py-2 rounded-xl bg-[#0E1621] border border-white/10 hover:border-purple-400 font-semibold cursor-pointer"
+                >
+                  End Portal (148, 128)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    engineApiRef.current?.travelDimension('nether');
+                    setShowCheats(false);
+                  }}
+                  className="py-2 rounded-xl bg-orange-950/50 border border-orange-500/40 text-orange-200 font-semibold cursor-pointer"
+                >
+                  Instant to The Nether
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
-      )}
+      </div>
+    )}
 
       {/* Respawn Overlay */}
       {isDead && (

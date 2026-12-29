@@ -86,6 +86,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [copiedDomain, setCopiedDomain] = useState(false);
   const [dob, setDob] = useState<string>(() => loadPendingParentalSetup()?.dob || '');
   const [guardianDob, setGuardianDob] = useState<string>('');
+  const [guardianEmail, setGuardianEmail] = useState<string>(() => loadPendingParentalSetup()?.guardianEmail || '');
   const [parentPin, setParentPin] = useState<string>(() => loadPendingParentalSetup()?.parentPin || '');
   const [parentConsentChecked, setParentConsentChecked] = useState<boolean>(
     () => Boolean(loadPendingParentalSetup()?.parentalApproved)
@@ -159,16 +160,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       return false;
     }
     if (age < 13) {
+      const cleanGuardianEmail = guardianEmail.trim().toLowerCase();
+      if (!cleanGuardianEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanGuardianEmail)) {
+        setLocalError('Please enter a valid Parent / Guardian email address for safety approval.');
+        return false;
+      }
       const guardianAge = calculateAgeFromDob(guardianDob);
       if (guardianAge === null || guardianAge < 18) {
         setLocalError(
-          `Age kam hai (${age} yrs — Under 13): Is app ko use karne ke liye Parent / Guardian (18+) ki permission aur Guardian Birth Date zaroori hai.`
+          `Age requirement (${age} yrs — Under 13): Parent / Guardian (18+) approval and Guardian Date of Birth are required to use this app.`
         );
         return false;
       }
       if (!/^\d{4}$/.test(parentPin.trim())) {
         setLocalError(
-          'Parent / Guardian approval ke liye 4-digit Parent Control PIN set karna zaroori hai.'
+          'Please set a 4-digit Parent Control PIN for Parent / Guardian approval.'
         );
         return false;
       }
@@ -180,6 +186,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         dob,
         parentalApproved: true,
         parentPin: parentPin.trim(),
+        guardianEmail: cleanGuardianEmail,
       });
       return true;
     }
@@ -761,11 +768,26 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               {needsParentApproval && (
                 <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/35 space-y-2.5 text-xs">
                   <div className="font-bold text-rose-600 dark:text-rose-400">
-                    Age kam hai (Under 13): Parent / Guardian ki zaroorat hai
+                    Age under 13: Parent / Guardian approval required
                   </div>
                   <p className="text-[11px] text-[#4D627B] dark:text-[#9FB0BA] leading-relaxed">
-                    Is app ko 13 saal se kam umr ke users bina Parent permission ke use nahi kar sakte. Guardian (18+) Birth Date aur 4-digit Parent PIN enter karein:
+                    Users under 13 cannot use this app without parental permission. Enter a Parent / Guardian email, Date of Birth, and a 4-digit Parent PIN:
                   </p>
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-[#4D627B] dark:text-[#9FB0BA] mb-1">
+                      Parent / Guardian Email Address *
+                    </label>
+                    <input
+                      type="email"
+                      value={guardianEmail}
+                      onChange={(e) => {
+                        setLocalError(null);
+                        setGuardianEmail(e.target.value);
+                      }}
+                      placeholder="parent@example.com"
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#0E1621] border border-black/10 dark:border-white/10 text-xs text-[#0B1220] dark:text-white"
+                    />
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[10.5px] font-semibold text-[#4D627B] dark:text-[#9FB0BA] mb-1">
@@ -811,7 +833,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       className="mt-0.5 accent-[#3390EC]"
                     />
                     <span>
-                      Main Parent / Guardian hoon aur Parental Controls + Screen Time limit ke saath access approve karta/karti hoon.
+                      I am the Parent / Guardian and I approve access with Parental Controls and Screen Time limits enabled.
                     </span>
                   </label>
                 </div>
@@ -1263,12 +1285,12 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
         const gAge = calculateAgeFromDob(guardianDobInput);
         if (gAge === null || gAge < 18) {
           setFormError(
-            `Age kam hai (${onboardingAge} yrs — Under 13): Is app ko use karne ke liye Parent / Guardian (18+) ki permission aur DOB zaroori hai.`
+            `Age requirement (${onboardingAge} yrs — Under 13): Parent / Guardian (18+) approval and Date of Birth are required to use this app.`
           );
           return;
         }
         if (!/^\d{4}$/.test(parentPinInput.trim())) {
-          setFormError('Under-13 access ke liye 4-digit Parent PIN set karein.');
+          setFormError('Please set a 4-digit Parent PIN for under-13 access.');
           return;
         }
         if (!parentConsent) {
@@ -1510,7 +1532,7 @@ export const OnboardingProfileScreen: React.FC<OnboardingProfileScreenProps> = (
             ) && (
               <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 space-y-2 text-xs">
                 <div className="font-bold text-rose-600 dark:text-rose-400">
-                  Age kam hai (Under 13): Parent / Guardian approval zaroori hai
+                  Age under 13: Parent / Guardian approval required
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input

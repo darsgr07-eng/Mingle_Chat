@@ -48,6 +48,7 @@ interface SuperSuiteModalProps {
   onUpdateSuite: (updater: (prev: MingleSuiteState) => MingleSuiteState) => void;
   onThemeChange?: (mode: 'light' | 'dark') => void;
   isMinorAccount?: boolean;
+  onOpenGamesHub?: () => void;
   onClose: () => void;
 }
 
@@ -71,6 +72,7 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
   onUpdateSuite,
   onThemeChange,
   isMinorAccount = false,
+  onOpenGamesHub,
   onClose,
 }) => {
   const [tab, setTab] = useState<SuiteTab>(initialTab);
@@ -110,10 +112,6 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
   const [parentPinUnlockInput, setParentPinUnlockInput] = useState('');
   const [newParentPinInput, setNewParentPinInput] = useState('');
   const [parentPinError, setParentPinError] = useState('');
-
-  // Mini Chat Game: Tic-Tac-Toe
-  const [board, setBoard] = useState<(string | null)[]>(Array(9).fill(null));
-  const [xTurn, setXTurn] = useState(true);
 
   const paymentsBlockedByParent = Boolean(
     suite.nextLevel.parentalControlsEnabled && suite.nextLevel.parentalBlockPayments
@@ -163,18 +161,6 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
       largeCount,
     };
   }, [chats, messagesByChat]);
-
-  const winner = useMemo(() => {
-    const lines = [
-      [0, 1, 2], [3, 4, 5], [6, 7, 8],
-      [0, 3, 6], [1, 4, 7], [2, 5, 8],
-      [0, 4, 8], [2, 4, 6],
-    ];
-    for (const [a, b, c] of lines) {
-      if (board[a] && board[a] === board[b] && board[a] === board[c]) return board[a];
-    }
-    return board.every(Boolean) ? 'Draw' : null;
-  }, [board]);
 
   const cartTotal = useMemo(() => {
     let sum = 0;
@@ -1577,38 +1563,28 @@ export const SuperSuiteModal: React.FC<SuperSuiteModalProps> = ({
                 </div>
               </div>
 
-              {/* Mini Chat Game: Tic-Tac-Toe */}
-              <div className="p-3.5 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] flex flex-col sm:flex-row items-center gap-4">
-                <div className="space-y-1 text-center sm:text-left">
-                  <div className="text-xs font-bold flex items-center justify-center sm:justify-start gap-1.5">
-                    <Gamepad2 className="w-4 h-4 text-[#1682FB]" />
-                    <span>Mini Game: Tic-Tac-Toe</span>
+              {/* Unified Games Hub Link */}
+              <div className="p-4 rounded-2xl bg-[#EFF3F8] dark:bg-[#17212B] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#1682FB]/15 text-[#1682FB] flex items-center justify-center shrink-0">
+                    <Gamepad2 className="w-5 h-5" />
                   </div>
-                  <div className="text-[11px] text-[#657A94]">
-                    {winner ? (winner === 'Draw' ? 'Match Draw!' : `Winner: ${winner}!`) : `Turn: ${xTurn ? 'X' : 'O'}`}
+                  <div>
+                    <div className="text-xs font-bold">All Games Moved to MingleGames Hub</div>
+                    <p className="text-[11px] text-[#657A94] dark:text-[#9FB0BA] mt-0.5">
+                      Play MingleCraft 3D, Voxel City Drive, Moto Stunt, Tank Battle, 14 instant arcade mini-games, and extra utilities in one place.
+                    </p>
                   </div>
-                  <button type="button" onClick={() => { setBoard(Array(9).fill(null)); setXTurn(true); }} className="px-3 py-1 rounded-full bg-[#1682FB] text-white text-[10.5px] font-bold cursor-pointer">
-                    Reset
+                </div>
+                {onOpenGamesHub && (
+                  <button
+                    type="button"
+                    onClick={onOpenGamesHub}
+                    className="px-4 py-2 rounded-xl bg-[#1682FB] text-white text-xs font-bold whitespace-nowrap cursor-pointer hover:brightness-110"
+                  >
+                    Open Games Hub
                   </button>
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {board.map((cell, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => {
-                        if (cell || winner) return;
-                        const next = [...board];
-                        next[idx] = xTurn ? 'X' : 'O';
-                        setBoard(next);
-                        setXTurn(!xTurn);
-                      }}
-                      className="w-11 h-11 rounded-xl bg-white dark:bg-[#233245] font-extrabold text-sm text-[#1682FB] cursor-pointer"
-                    >
-                      {cell}
-                    </button>
-                  ))}
-                </div>
+                )}
               </div>
             </div>
           )}

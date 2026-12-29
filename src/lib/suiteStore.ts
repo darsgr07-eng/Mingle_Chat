@@ -699,6 +699,7 @@ export interface PendingParentalSetup {
   dob: string;
   parentalApproved: boolean;
   parentPin?: string;
+  guardianEmail?: string;
 }
 
 export function savePendingParentalSetup(setup: PendingParentalSetup): void {
@@ -721,6 +722,7 @@ export function loadPendingParentalSetup(): PendingParentalSetup | null {
       dob: parsed.dob,
       parentalApproved: Boolean(parsed.parentalApproved),
       parentPin: parsed.parentPin || undefined,
+      guardianEmail: parsed.guardianEmail || undefined,
     };
   } catch {
     return null;

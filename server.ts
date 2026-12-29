@@ -904,7 +904,7 @@ function buildSystemPrompt(
           ? '- Always reply warmly in comfortable, natural Kashmiri (Koshur / کٲشُر / Roman Kashmiri) respecting authentic Kashmiri idioms and warmth.'
           : preferredLanguage === 'english'
             ? '- Always reply in clear, insightful, natural English.'
-            : '- Automatically match the user’s language and script seamlessly: English, Urdu (اُردو or Roman Urdu), Hindi (हिन्दी or Hinglish), or Kashmiri (کٲشُر / Koshur).';
+            : '- Automatically match the user’s exact language and script seamlessly across ALL languages (English, Urdu اُردو/Roman Urdu, Hindi हिन्दी/Hinglish, Kashmiri کٲشُر/Koshur, Arabic, Punjabi, Spanish, French, etc.).';
 
   const genderHint =
     voiceType && voiceType.endsWith('_male')

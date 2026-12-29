@@ -151,6 +151,7 @@ import { AppLockModal } from './components/AppLockModal';
 import { AiToolkitModal } from './components/AiToolkitModal';
 import { GlobalDiscoveryModal } from './components/GlobalDiscoveryModal';
 import { SuperSuiteModal, type SuiteTab } from './components/SuperSuiteModal';
+import { GamesHub } from './components/GamesHub';
 import { PreCallModal } from './components/PreCallModal';
 import { AdvancedHubModal } from './components/AdvancedHubModal';
 import {
@@ -6203,7 +6204,7 @@ export default function App() {
                 Date of Birth Verification Required
               </h1>
               <p className="text-xs text-[#657A94] dark:text-[#8DA2C0]">
-                Child safety & real Parental Controls ke liye apni Birth Date confirm karein.
+                Please confirm your Date of Birth for child safety and Parental Controls.
               </p>
             </div>
           </div>
@@ -6233,10 +6234,10 @@ export default function App() {
           {needsParentGate && (
             <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/35 space-y-2.5 text-xs">
               <div className="font-bold text-rose-600 dark:text-rose-400">
-                Age kam hai ({enteredAge} yrs — Under 13): Parent / Guardian ki zaroorat hai
+                Age under 13 ({enteredAge} yrs): Parent / Guardian approval is required
               </div>
               <p className="text-[11px] text-[#4D627B] dark:text-[#9FB0BA]">
-                Is account ko active rakhne ke liye Parent / Guardian (18+) Birth Date aur 4-digit Parent PIN enter karein:
+                To keep this account active, enter a Parent / Guardian (18+) Date of Birth and a 4-digit Parent PIN:
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
@@ -6283,7 +6284,7 @@ export default function App() {
                   className="mt-0.5 accent-[#1682FB]"
                 />
                 <span>
-                  Parent / Guardian supervision aur Parental Controls ke saath permission approved hai.
+                  Access is approved with Parent / Guardian supervision and Parental Controls enabled.
                 </span>
               </label>
             </div>
@@ -6306,12 +6307,12 @@ export default function App() {
                   const gAge = calculateAgeFromDob(dobGateGuardianInput);
                   if (gAge === null || gAge < 18) {
                     setDobGateError(
-                      `Age kam hai (${age} yrs — Under 13): Parent / Guardian (18+) ki permission zaroori hai.`
+                      `Age requirement (${age} yrs — Under 13): Parent / Guardian (18+) approval is required.`
                     );
                     return;
                   }
                   if (!/^\d{4}$/.test(dobGatePinInput.trim())) {
-                    setDobGateError('4-digit Parent Control PIN set karein.');
+                    setDobGateError('Please set a 4-digit Parent Control PIN.');
                     return;
                   }
                   if (!dobGateConsent) {
@@ -6525,7 +6526,7 @@ export default function App() {
               { id: 'updates', label: 'Updates', icon: CircleDot, badge: 0 },
               { id: 'communities', label: 'Groups', icon: Users, badge: 0 },
               { id: 'calls', label: 'Calls', icon: Phone, badge: 0 },
-              { id: 'game', label: 'MingleCraft 3D', icon: Gamepad2, badge: 0 },
+              { id: 'game', label: 'Games Hub', icon: Gamepad2, badge: 0 },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -6656,10 +6657,10 @@ export default function App() {
         </div>
       </aside>
 
-      {/* Full-Screen 3D Game View when Game tab is active */}
+      {/* Full-Screen Games Hub View when Game tab is active */}
       {settingsSection === null && activeTab === 'game' ? (
         <main className="flex-1 min-w-0 min-h-0 h-full">
-          <MinecraftGame
+          <GamesHub
             currentUser={account}
             chats={resolvedChats}
             initialRoomId={initialMcRoomId}
@@ -6670,7 +6671,7 @@ export default function App() {
                 text: `Join my MingleCraft 3D world "${roomName}" (${mode.toUpperCase()})! Room Code: ${roomId}\nPlay here: ${link}`,
               });
             }}
-            onExitGame={() => {
+            onExitHub={() => {
               setInitialMcRoomId(null);
               setActiveTab('chats');
             }}
@@ -6996,7 +6997,7 @@ export default function App() {
                 { id: 'updates', label: 'Updates', icon: CircleDot, badge: 0 },
                 { id: 'communities', label: 'Groups', icon: Users, badge: 0 },
                 { id: 'calls', label: 'Calls', icon: Phone, badge: 0 },
-                { id: 'game', label: '3D Game', icon: Gamepad2, badge: 0 },
+                { id: 'game', label: 'Games', icon: Gamepad2, badge: 0 },
                 { id: 'settings', label: 'Settings', icon: Settings, badge: 0 },
               ] as const
             ).map((tab) => {
@@ -7510,6 +7511,11 @@ export default function App() {
           isMinorAccount={Boolean(
             account?.dateOfBirth && (calculateAgeFromDob(account.dateOfBirth) ?? 99) < 13
           )}
+          onOpenGamesHub={() => {
+            setSuperSuiteTab(null);
+            setSettingsSection(null);
+            setActiveTab('game');
+          }}
           onClose={() => setSuperSuiteTab(null)}
         />
       )}

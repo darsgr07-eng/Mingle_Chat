@@ -39,9 +39,10 @@ interface Bullet {
 
 const LOGICAL_W = 380;
 const LOGICAL_H = 600;
-const GRAVITY = 1280;
-const JUMP_VY = -590;
-const SPRING_VY = -960;
+const GRAVITY = 1260;
+const JUMP_VY = -625; // Apex = 625^2 / (2*1260) ≈ 155px (safe step max = 104px)
+const SPRING_VY = -990;
+const MAX_SAFE_GAP = 104;
 
 export const DoodleJumpGame: React.FC<DoodleJumpProps> = ({ onScoreSaved }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -71,6 +72,8 @@ export const DoodleJumpGame: React.FC<DoodleJumpProps> = ({ onScoreSaved }) => {
     monsters: Monster[];
     bullets: Bullet[];
     highestPlatY: number;
+    lastSolidPlatY: number;
+    lastSolidPlatX: number;
   }>({
     state: 'ready',
     px: LOGICAL_W / 2 - 20,
@@ -88,46 +91,102 @@ export const DoodleJumpGame: React.FC<DoodleJumpProps> = ({ onScoreSaved }) => {
     monsters: [],
     bullets: [],
     highestPlatY: LOGICAL_H - 40,
+    lastSolidPlatY: LOGICAL_H - 40,
+    lastSolidPlatX: LOGICAL_W / 2 - 34,
   });
 
-  const makePlatform = (y: number, scoreHint: number, forceNormal = false): Platform => {
-    const w = 66;
-    const x = 10 + Math.random() * (LOGICAL_W - w - 20);
+  const makePlatform = (
+    y: number,
+    scoreHint: number,
+    options?: { forceSolid?: boolean; avoidX?: number; allowBreakable?: boolean },
+  ): Platform => {
+    const w = 68;
+    let x = 10 + Math.random() * (LOGICAL_W - w - 20);
+    if (options?.avoidX !== undefined) {
+      // Keep decoy breakable platform clearly separated from the guaranteed solid platform
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const candidate = 10 + Math.random() * (LOGICAL_W - w - 20);
+        if (Math.abs(candidate - options.avoidX) > w + 24) {
+          x = candidate;
+          break;
+        }
+      }
+    }
+
     let kind: PlatformKind = 'normal';
-    if (!forceNormal) {
+    if (!options?.forceSolid) {
       const r = Math.random();
       const hard = Math.min(0.45, scoreHint / 1800);
-      if (r < 0.14 + hard * 0.35) kind = 'moving';
-      else if (r < 0.24 + hard * 0.55) kind = 'breakable';
-      else if (r < 0.30 + hard * 0.65) kind = 'vanish';
+      if (options?.allowBreakable && r < 0.25) kind = 'breakable';
+      else if (r < 0.18 + hard * 0.35) kind = 'moving';
+      else if (r < 0.26 + hard * 0.25) kind = 'vanish';
     }
+
     const p: Platform = {
       x,
       y,
       w,
       h: 14,
       kind,
-      vx: kind === 'moving' ? (Math.random() < 0.5 ? -1 : 1) * (58 + Math.min(60, scoreHint * 0.04)) : 0,
+      vx: kind === 'moving' ? (Math.random() < 0.5 ? -1 : 1) * (54 + Math.min(58, scoreHint * 0.035)) : 0,
     };
     if (kind === 'normal' || kind === 'moving') {
       const itemRoll = Math.random();
       if (itemRoll < 0.03 && scoreHint > 120) p.jetpack = true;
       else if (itemRoll < 0.06 && scoreHint > 60) p.propeller = true;
-      else if (itemRoll < 0.17) p.spring = true;
+      else if (itemRoll < 0.18) p.spring = true;
     }
     return p;
   };
 
-  const resetWorld = useCallback((startImmediately: boolean) => {
-    const platforms: Platform[] = [
-      { x: LOGICAL_W / 2 - 34, y: LOGICAL_H - 40, w: 68, h: 14, kind: 'normal', vx: 0 },
-    ];
-    let curY = LOGICAL_H - 96;
-    while (curY > -LOGICAL_H * 0.6) {
-      platforms.push(makePlatform(curY, 0, curY > LOGICAL_H - 220));
-      curY -= 56 + Math.random() * 24;
+  const spawnNextStep = (g: typeof gameRef.current, scoreHint: number) => {
+    // Always spawn a guaranteed reachable solid/moving platform within MAX_SAFE_GAP
+    const rawStep = Math.min(MAX_SAFE_GAP - 6, 54 + scoreHint / 90) + Math.random() * 14;
+    const step = Math.min(MAX_SAFE_GAP, Math.max(48, rawStep));
+    const nextY = g.highestPlatY - step;
+    const mustForceSolid = g.lastSolidPlatY - nextY >= MAX_SAFE_GAP - 10;
+    const solid = makePlatform(nextY, scoreHint, {
+      forceSolid: mustForceSolid,
+      allowBreakable: false,
+    });
+    // Keep horizontal jump distance comfortable (screen wrap makes max distance ~190px)
+    const maxDx = 195;
+    if (Math.abs(solid.x - g.lastSolidPlatX) > maxDx && Math.abs(solid.x - (g.lastSolidPlatX - LOGICAL_W)) > maxDx && Math.abs(solid.x - (g.lastSolidPlatX + LOGICAL_W)) > maxDx) {
+      const offset = (Math.random() < 0.5 ? -1 : 1) * (60 + Math.random() * 100);
+      solid.x = Math.max(10, Math.min(LOGICAL_W - solid.w - 10, g.lastSolidPlatX + offset));
     }
-    gameRef.current = {
+    g.platforms.push(solid);
+    g.highestPlatY = nextY;
+    if (solid.kind === 'normal' || solid.kind === 'moving') {
+      g.lastSolidPlatY = nextY;
+      g.lastSolidPlatX = solid.x;
+    }
+
+    // Spawn brown breakable platforms ONLY as optional side decoys, never replacing the path
+    if (scoreHint > 40 && Math.random() < 0.24) {
+      const decoyY = nextY + (Math.random() * 24 - 12);
+      const decoy = makePlatform(decoyY, scoreHint, { allowBreakable: true, avoidX: solid.x });
+      decoy.kind = 'breakable';
+      decoy.vx = 0;
+      decoy.spring = false;
+      decoy.jetpack = false;
+      decoy.propeller = false;
+      g.platforms.push(decoy);
+    }
+
+    return solid;
+  };
+
+  const resetWorld = useCallback((startImmediately: boolean) => {
+    const startPlat: Platform = {
+      x: LOGICAL_W / 2 - 34,
+      y: LOGICAL_H - 40,
+      w: 68,
+      h: 14,
+      kind: 'normal',
+      vx: 0,
+    };
+    const nextState: typeof gameRef.current = {
       state: startImmediately ? 'playing' : 'ready',
       px: LOGICAL_W / 2 - 20,
       py: LOGICAL_H - 95,
@@ -140,11 +199,17 @@ export const DoodleJumpGame: React.FC<DoodleJumpProps> = ({ onScoreSaved }) => {
       propellerTimer: 0,
       shootPose: 0,
       squash: 0,
-      platforms,
+      platforms: [startPlat],
       monsters: [],
       bullets: [],
-      highestPlatY: curY,
+      highestPlatY: startPlat.y,
+      lastSolidPlatY: startPlat.y,
+      lastSolidPlatX: startPlat.x,
     };
+    while (nextState.highestPlatY > -LOGICAL_H * 0.6) {
+      spawnNextStep(nextState, 0);
+    }
+    gameRef.current = nextState;
     setScore(0);
     setGameState(startImmediately ? 'playing' : 'ready');
     if (startImmediately) arcadeSfx.jump();
@@ -582,17 +647,14 @@ export const DoodleJumpGame: React.FC<DoodleJumpProps> = ({ onScoreSaved }) => {
           }
         }
 
-        // Spawn higher platforms & monsters
+        // Spawn higher platforms & monsters (guaranteed climbable path)
         while (g.highestPlatY > g.maxCamY - 260) {
-          const step = Math.min(92, 54 + g.score / 80) + Math.random() * 20;
-          g.highestPlatY -= step;
-          const p = makePlatform(g.highestPlatY, g.score);
-          g.platforms.push(p);
+          const p = spawnNextStep(g, g.score);
           if (p.kind !== 'breakable' && g.score > 90 && Math.random() < 0.085) {
             const colors = ['#a855f7', '#ec4899', '#ef4444', '#06b6d4'];
             g.monsters.push({
               x: Math.max(12, Math.min(LOGICAL_W - 52, p.x + 8)),
-              y: g.highestPlatY - 40,
+              y: p.y - 40,
               w: 40,
               h: 32,
               vx: Math.random() < 0.5 ? 48 : -48,

@@ -15,6 +15,7 @@ import {
   Sunset,
   TrafficCone,
   Trophy,
+  Users,
 } from 'lucide-react';
 import type { RideConfig, RideZoneId } from './RideSetupModal';
 
@@ -46,6 +47,7 @@ interface GameStartLobbyProps {
   onTimeChange: (t: LobbyTime) => void;
   onOpenGarage: () => void;
   onOpenLevels: () => void;
+  onOpenMultiplayer?: () => void;
   onClaimCoins: () => void;
   onStart: () => void;
   onExit: () => void;
@@ -83,6 +85,7 @@ export const GameStartLobby: React.FC<GameStartLobbyProps> = ({
   onTimeChange,
   onOpenGarage,
   onOpenLevels,
+  onOpenMultiplayer,
   onClaimCoins,
   onStart,
   onExit,
@@ -410,6 +413,17 @@ export const GameStartLobby: React.FC<GameStartLobbyProps> = ({
             <Play className="h-5 w-5 fill-current" />
             START GAME
           </button>
+
+          {onOpenMultiplayer && (
+            <button
+              type="button"
+              onClick={onOpenMultiplayer}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-sky-400/50 bg-sky-500/15 py-3.5 text-sm font-black text-sky-200 hover:bg-sky-500/25 active:scale-[0.99]"
+            >
+              <Users className="h-4 w-4 text-sky-400" />
+              MULTIPLAYER RACES (LIVE)
+            </button>
+          )}
 
           <section className="rounded-2xl border border-white/10 bg-[#17212B] p-4 space-y-1.5 text-xs text-slate-300">
             <div className="font-black text-white">Controls & Tips</div>

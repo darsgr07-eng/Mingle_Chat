@@ -394,7 +394,7 @@
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "email": { "type": "string", "minLength": 0, "maxLength": 200 },
         "planId": { "type": "string", "enum": ["starter", "privacy", "guard", "max", "monthly", "quarterly", "yearly"] },
-        "provider": { "type": "string", "enum": ["redeem", "admin", "gpay", "phonepe", "card"] },
+        "provider": { "type": "string", "enum": ["redeem", "coins", "admin", "gpay", "phonepe", "card"] },
         "paymentId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "redeemCodeHash": { "type": "string", "minLength": 0, "maxLength": 64 },
         "amountInr": { "type": "number", "minimum": 0, "maximum": 100000 },
@@ -598,6 +598,41 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["configId", "apiBaseUrl", "createdAt", "updatedAt"]
+    },
+    "ArcadeWallet": {
+      "title": "ArcadeWallet",
+      "description": "Cross-device cloud game wallet storing claimed coins, pending coins, XP, unlocked vehicles, upgrades, and atomic 10,000-coin Premium redemption proofs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "coins": { "type": "number" },
+        "pendingCoins": { "type": "number" },
+        "totalClaimedCoins": { "type": "number" },
+        "xp": { "type": "number" },
+        "ownedCars": { "type": "array" },
+        "equippedCar": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "ownedBikes": { "type": "array" },
+        "equippedBike": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "carUpgrades": { "type": "object" },
+        "bikeUpgrades": { "type": "object" },
+        "completedLevels": { "type": "object" },
+        "lastDailyClaim": { "type": "string", "minLength": 0, "maxLength": 16 },
+        "dailyStreak": { "type": "number" },
+        "lastRedeemAtMs": { "type": "number" },
+        "lastRedeemPlanId": { "type": "string", "enum": ["", "starter", "privacy", "guard", "max"] },
+        "lastRedeemNonce": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "garageInvestedCoins": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "coins", "pendingCoins", "totalClaimedCoins", "xp",
+        "ownedCars", "equippedCar", "ownedBikes", "equippedBike",
+        "carUpgrades", "bikeUpgrades", "completedLevels",
+        "lastDailyClaim", "dailyStreak", "lastRedeemAtMs",
+        "lastRedeemPlanId", "lastRedeemNonce", "garageInvestedCoins",
+        "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -700,6 +735,10 @@
     "/appConfig/{configId}": {
       "schema": { "$ref": "#/entities/AppRuntimeConfig" },
       "description": "Shared runtime backend URL configuration readable by signed-in users and writable strictly by verified administrators."
+    },
+    "/arcadeWallets/{userId}": {
+      "schema": { "$ref": "#/entities/ArcadeWallet" },
+      "description": "Owner-only cross-device game wallet with server-enforced coin earn caps, atomic pending claims, vehicle ownership/upgrades, and atomic 10,000-coin Premium redemption proof."
     }
   }
 }

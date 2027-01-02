@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import type { PushSubscription as WebPushSubscription } from 'web-push';
 import { GoogleGenAI } from '@google/genai';
 import { setupMinecraftMultiplayer } from './server/minecraftWs.ts';
+import { setupRacingMultiplayer } from './server/racingWs.ts';
 
 const require = createRequire(import.meta.url);
 const webpush = require('web-push') as typeof import('web-push');
@@ -25,7 +26,15 @@ const OTP_HMAC_SECRET = crypto.randomBytes(32);
 
 type CanonicalPremiumPlanId = 'starter' | 'privacy' | 'guard' | 'max';
 type PremiumPlanId = CanonicalPremiumPlanId | 'monthly' | 'quarterly' | 'yearly';
-type PremiumProvider = 'gpay' | 'phonepe' | 'card' | 'redeem' | 'admin';
+type PremiumProvider = 'gpay' | 'phonepe' | 'card' | 'redeem' | 'coins' | 'admin';
+
+const COIN_PREMIUM_COST = 10000;
+const COIN_PREMIUM_DURATION_DAYS: Record<CanonicalPremiumPlanId, number> = {
+  starter: 150, // Basic: 5 months
+  privacy: 75,  // Pro: 2.5 months
+  guard: 30,    // Plus: 1 month
+  max: 20,      // Max: 20 days
+};
 
 type PremiumFeatureKey =
   | 'noAds'
@@ -361,15 +370,21 @@ const premiumStore = loadPremiumStore();
 function activateEntitlementFromOrder(
   order: PendingPremiumOrder,
   paymentId: string,
-  provider: PremiumProvider
+  provider: PremiumProvider,
+  durationDaysOverride?: number
 ): PremiumEntitlement {
   const plan = getServerPlan(order.planId) || PREMIUM_PLANS.starter;
   const now = Date.now();
   const existing = premiumStore.entitlements[order.uid];
   const baseStart =
     existing && !existing.revoked && existing.expiresAtMs > now ? existing.expiresAtMs : now;
-  const expiresAtMs = baseStart + plan.durationDays * 24 * 60 * 60 * 1000;
-  const amountInr = provider === 'admin' || provider === 'redeem' ? 0 : plan.amountInr;
+  const durationDays =
+    typeof durationDaysOverride === 'number' && durationDaysOverride > 0
+      ? durationDaysOverride
+      : plan.durationDays;
+  const expiresAtMs = baseStart + durationDays * 24 * 60 * 60 * 1000;
+  const amountInr =
+    provider === 'admin' || provider === 'redeem' || provider === 'coins' ? 0 : plan.amountInr;
   const historyEntry: PremiumHistoryEntry = {
     orderId: order.orderId,
     paymentId,
@@ -1890,6 +1905,14 @@ async function startServer() {
       redeemed: true,
       planName: (getServerPlan(matched.planId) || PREMIUM_PLANS.starter).name,
       status: buildPremiumStatusPayload(verified),
+    });
+  });
+
+  // 2b) 10,000 Game Coins redemption is strictly enforced via atomic Firestore transaction
+  // across /arcadeWallets/{uid} and /premiumEntitlements/{uid} (verified by firestore.rules).
+  app.post('/api/premium/redeem-coins', async (_req, res) => {
+    return res.status(410).json({
+      error: 'Direct server coin redemption is disabled for security. Use your verified cloud game wallet inside the app.',
     });
   });
 
@@ -3583,6 +3606,7 @@ Technical & Design Standards:
   });
 
   setupMinecraftMultiplayer(app, httpServer);
+  setupRacingMultiplayer(app, httpServer);
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');

@@ -114,7 +114,53 @@ export type PremiumPlanId =
   | 'yearly';
 
 export type CanonicalPremiumPlanId = 'starter' | 'privacy' | 'guard' | 'max';
-export type PremiumProvider = 'gpay' | 'phonepe' | 'card' | 'redeem' | 'admin';
+export type PremiumProvider = 'gpay' | 'phonepe' | 'card' | 'redeem' | 'coins' | 'admin';
+
+export const COIN_PREMIUM_COST = 10000;
+
+export interface CoinPremiumOption {
+  planId: CanonicalPremiumPlanId;
+  shortLabel: string;
+  planName: string;
+  durationLabel: string;
+  durationDays: number;
+  tagline: string;
+}
+
+export const COIN_PREMIUM_OPTIONS: CoinPremiumOption[] = [
+  {
+    planId: 'starter',
+    shortLabel: 'Basic',
+    planName: 'Basic Shield',
+    durationLabel: '5 Months',
+    durationDays: 150,
+    tagline: 'No Ads, Crown Badge & Profile Viewers for 5 months',
+  },
+  {
+    planId: 'privacy',
+    shortLabel: 'Pro',
+    planName: 'Privacy Pro',
+    durationLabel: '2.5 Months',
+    durationDays: 75,
+    tagline: 'Basic + Hide Phone, Ghost Call & Incognito for 2.5 months',
+  },
+  {
+    planId: 'guard',
+    shortLabel: 'Plus',
+    planName: 'TrueGuard Plus',
+    durationLabel: '1 Month',
+    durationDays: 30,
+    tagline: 'Privacy + Spam Shield, Backups & Family Guard for 1 month',
+  },
+  {
+    planId: 'max',
+    shortLabel: 'Max',
+    planName: 'Ultimate Max',
+    durationLabel: '20 Days',
+    durationDays: 20,
+    tagline: 'Everything unlocked + AI Call Assistant & Summaries for 20 days',
+  },
+];
 
 export type PremiumFeatureKey =
   | 'noAds'

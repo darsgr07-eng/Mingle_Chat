@@ -9,6 +9,7 @@ import {
   Bug,
   CheckCircle2,
   Clock,
+  Coins,
   CreditCard,
   Crown,
   Database,
@@ -100,6 +101,19 @@ import {
   setStoredGeminiApiKey,
   testGeminiApiKey,
 } from '../lib/geminiClient';
+import {
+  adminAdjustUserCoinsInFirestore,
+  listAllArcadeWalletsForAdmin,
+  type CloudArcadeWallet,
+} from '../lib/arcadeWalletFirestore';
+import {
+  BIKE_FLEET,
+  CAR_FLEET,
+  getArcadeTuning,
+  onArcadeTuningUpdated,
+  type ArcadeTuningConfig,
+} from '../game/arcadeStore';
+import { saveVehicleTuningOverrideInFirestore } from '../lib/arcadeTuningFirestore';
 import { Avatar } from './Avatar';
 
 function toGlobalAdminRole(role: AdminRole): GlobalAdminRole {
@@ -637,6 +651,29 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [newAppealEmail, setNewAppealEmail] = useState('');
   const [newAppealReason, setNewAppealReason] = useState('');
 
+  // Admin Game Coins Manager state
+  const [adminWalletsMap, setAdminWalletsMap] = useState<Record<string, CloudArcadeWallet>>({});
+  const [coinTargetInput, setCoinTargetInput] = useState('');
+  const [coinTargetLabel, setCoinTargetLabel] = useState('');
+  const [coinAmountInput, setCoinAmountInput] = useState('1000');
+  const [coinMode, setCoinMode] = useState<'add' | 'deduct' | 'set'>('add');
+  const [coinBusy, setCoinBusy] = useState(false);
+  const coinManagerRef = useRef<HTMLDivElement | null>(null);
+
+  // Admin Car & Bike Price / Speed Manager state
+  const [tuningCfg, setTuningCfg] = useState<ArcadeTuningConfig>(() => getArcadeTuning());
+  const [tuneKind, setTuneKind] = useState<'car' | 'bike'>('car');
+  const [tuneSearch, setTuneSearch] = useState('');
+  const [tuneVehicleId, setTuneVehicleId] = useState<string>('ferrari');
+  const [tunePriceInput, setTunePriceInput] = useState<string>('2000');
+  const [tuneTopKmhInput, setTuneTopKmhInput] = useState<string>('316');
+  const [tuneBoostKmhInput, setTuneBoostKmhInput] = useState<string>('397');
+  const [tuneBusy, setTuneBusy] = useState(false);
+
+  useEffect(() => {
+    return onArcadeTuningUpdated((cfg) => setTuningCfg(cfg));
+  }, []);
+
   // Safety tab inputs
   const [safetyView, setSafetyView] = useState<'tickets' | 'groups' | 'channels' | 'reports' | 'abuse'>(initialSafetyView);
   useEffect(() => {
@@ -707,12 +744,18 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         await auth.currentUser.reload().catch(() => undefined);
         await auth.currentUser.getIdToken(true).catch(() => undefined);
       }
-      const [docsMap, lookups] = await Promise.all([
+      const [docsMap, lookups, wallets] = await Promise.all([
         listAllModerationDocs(),
         listRegisteredUserLookups().catch(() => []),
+        listAllArcadeWalletsForAdmin().catch(() => []),
       ]);
       setLiveModMap(docsMap);
       setLookupUsers(lookups);
+      const nextWalletsMap: Record<string, CloudArcadeWallet> = {};
+      wallets.forEach((w) => {
+        nextWalletsMap[w.uid] = w;
+      });
+      setAdminWalletsMap(nextWalletsMap);
     } catch (err) {
       const msg =
         err instanceof Error
@@ -733,6 +776,131 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     setNotice(msg);
     window.setTimeout(() => setNotice((prev) => (prev === msg ? '' : prev)), tone === 'error' ? 7000 : 3800);
   }, []);
+
+  const handleAdminAdjustCoins = useCallback(async () => {
+    if (coinBusy) return;
+    const rawAmount = Number(coinAmountInput);
+    if (!Number.isFinite(rawAmount) || rawAmount < 0) {
+      showToast('Enter a valid coin amount.', 'error');
+      return;
+    }
+    const target = coinTargetInput.trim();
+    const isEmail = target.includes('@');
+    setCoinBusy(true);
+    try {
+      const res = await adminAdjustUserCoinsInFirestore({
+        targetEmail: isEmail ? target : undefined,
+        targetUid: target && !isEmail ? target : undefined,
+        fallbackUid: !target ? account.uid : undefined,
+        amount: rawAmount,
+        mode: coinMode,
+      });
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return;
+      }
+      const actionVerb =
+        coinMode === 'add' ? 'Added coins to' : coinMode === 'deduct' ? 'Deducted coins from' : 'Set coins for';
+      showToast(
+        `${actionVerb} ${coinTargetLabel || res.email || res.uid.slice(0, 10)}: ${res.previousCoins.toLocaleString()} → ${res.newCoins.toLocaleString()} coins!`
+      );
+      const refreshed = await listAllArcadeWalletsForAdmin().catch(() => []);
+      const nextMap: Record<string, CloudArcadeWallet> = {};
+      refreshed.forEach((w) => {
+        nextMap[w.uid] = w;
+      });
+      setAdminWalletsMap(nextMap);
+    } finally {
+      setCoinBusy(false);
+    }
+  }, [account.uid, coinAmountInput, coinBusy, coinMode, coinTargetInput, coinTargetLabel, showToast]);
+
+  const loadVehicleIntoTuningEditor = useCallback(
+    (kind: 'car' | 'bike', id: string, cfgOverride?: ArcadeTuningConfig) => {
+      const activeCfg = cfgOverride ?? tuningCfg;
+      if (kind === 'car') {
+        const base = CAR_FLEET.find((c) => c.id === id) ?? CAR_FLEET[0];
+        const ov = activeCfg.carOverrides[base.id];
+        setTuneVehicleId(base.id);
+        setTunePriceInput(String(ov?.price ?? base.price));
+        setTuneTopKmhInput(String(Math.round((ov?.topSpeed ?? base.topSpeed) * 3.1)));
+        setTuneBoostKmhInput(String(Math.round((ov?.boostSpeed ?? base.boostSpeed) * 3.1)));
+      } else {
+        const base = BIKE_FLEET.find((b) => b.id === id) ?? BIKE_FLEET[0];
+        const ov = activeCfg.bikeOverrides[base.id];
+        setTuneVehicleId(base.id);
+        setTunePriceInput(String(ov?.price ?? base.price));
+        setTuneTopKmhInput(String(Math.round((ov?.topSpeed ?? base.topSpeed) * 3.3)));
+        setTuneBoostKmhInput(String(Math.round((ov?.boostSpeed ?? base.boostSpeed) * 3.3)));
+      }
+    },
+    [tuningCfg]
+  );
+
+  const handleSaveVehicleTuning = useCallback(async () => {
+    if (tuneBusy) return;
+    const priceNum = Math.round(Number(tunePriceInput));
+    const topKmh = Number(tuneTopKmhInput);
+    const boostKmh = Number(tuneBoostKmhInput);
+    const factor = tuneKind === 'car' ? 3.1 : 3.3;
+    if (!Number.isFinite(priceNum) || priceNum < 0 || priceNum > 1000000) {
+      showToast('Enter a valid price (0 to 1,000,000 coins).', 'error');
+      return;
+    }
+    if (!Number.isFinite(topKmh) || topKmh < 40 || topKmh > 900) {
+      showToast('Enter a valid Top Speed (40 to 900 KM/H).', 'error');
+      return;
+    }
+    if (!Number.isFinite(boostKmh) || boostKmh < 50 || boostKmh > 1050) {
+      showToast('Enter a valid Boost Speed (50 to 1,050 KM/H).', 'error');
+      return;
+    }
+    const topSpeed = Number((topKmh / factor).toFixed(1));
+    const boostSpeed = Number((Math.max(boostKmh, topKmh + 15) / factor).toFixed(1));
+    setTuneBusy(true);
+    try {
+      const res = await saveVehicleTuningOverrideInFirestore({
+        kind: tuneKind,
+        vehicleId: tuneVehicleId,
+        override: { price: priceNum, topSpeed, boostSpeed },
+      });
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return;
+      }
+      setTuningCfg(res.config);
+      const name =
+        tuneKind === 'car'
+          ? CAR_FLEET.find((c) => c.id === tuneVehicleId)?.name
+          : BIKE_FLEET.find((b) => b.id === tuneVehicleId)?.name;
+      showToast(
+        `Updated ${name || tuneVehicleId}: ${priceNum.toLocaleString()} coins · ${Math.round(topKmh)}/${Math.round(Math.max(boostKmh, topKmh + 15))} KM/H (live for all players)!`
+      );
+    } finally {
+      setTuneBusy(false);
+    }
+  }, [showToast, tuneBoostKmhInput, tuneBusy, tuneKind, tunePriceInput, tuneTopKmhInput, tuneVehicleId]);
+
+  const handleResetVehicleTuning = useCallback(async () => {
+    if (tuneBusy) return;
+    setTuneBusy(true);
+    try {
+      const res = await saveVehicleTuningOverrideInFirestore({
+        kind: tuneKind,
+        vehicleId: tuneVehicleId,
+        override: null,
+      });
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return;
+      }
+      setTuningCfg(res.config);
+      loadVehicleIntoTuningEditor(tuneKind, tuneVehicleId, res.config);
+      showToast('Reset vehicle price & speed to default.');
+    } finally {
+      setTuneBusy(false);
+    }
+  }, [loadVehicleIntoTuningEditor, showToast, tuneBusy, tuneKind, tuneVehicleId]);
 
   const hasPendingPersistRef = useRef(false);
 
@@ -1950,6 +2118,328 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             {/* ============== TAB 3: USERS ============== */}
             {activeTab === 'users' && (
               <div className="space-y-4">
+                {/* Admin Game Coins Manager */}
+                <div ref={coinManagerRef} className={`${cardCls} border border-amber-400/30`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-300 text-[10px] font-bold uppercase tracking-wide">
+                        <Coins className="w-3 h-3" />
+                        Game Coins Manager
+                      </span>
+                      <span className="text-[11px] text-[#657A94] dark:text-[#8DA2C0]">
+                        Give, deduct, or set exact game coins for any user (works even before they open Games).
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void syncLiveModerationAndUsers()}
+                      disabled={modSyncLoading}
+                      className="px-2.5 py-1 rounded-xl bg-[#EFF3F8] dark:bg-[#0B1220] text-amber-600 dark:text-amber-300 text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${modSyncLoading ? 'animate-spin' : ''}`} />
+                      Refresh Wallets
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-2.5">
+                    <div>
+                      <input
+                        type="text"
+                        value={coinTargetInput}
+                        onChange={(e) => {
+                          setCoinTargetInput(e.target.value);
+                          setCoinTargetLabel('');
+                        }}
+                        placeholder="User email or UID (blank = you)"
+                        className={inputCls}
+                      />
+                      {coinTargetLabel && (
+                        <div className="text-[10.5px] text-amber-600 dark:text-amber-300 mt-1 font-medium">
+                          Selected: {coinTargetLabel}
+                        </div>
+                      )}
+                    </div>
+                    <input
+                      type="number"
+                      min={0}
+                      max={10000000}
+                      value={coinAmountInput}
+                      onChange={(e) => setCoinAmountInput(e.target.value)}
+                      placeholder="Exact coins amount (e.g. 1000)"
+                      className={`${inputCls} font-mono`}
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-bold uppercase text-[#657A94] dark:text-[#8DA2C0]">Presets:</span>
+                      {[500, 1000, 2500, 5000, 10000].map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => setCoinAmountInput(String(amt))}
+                          className="px-2 py-1 rounded-lg bg-[#EFF3F8] dark:bg-[#0B1220] hover:bg-amber-500/20 text-[11px] font-mono font-semibold text-amber-600 dark:text-amber-300 cursor-pointer"
+                        >
+                          {amt.toLocaleString()}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex items-center gap-1 bg-[#EFF3F8] dark:bg-[#0B1220] p-0.5 rounded-xl">
+                        {(['add', 'deduct', 'set'] as const).map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => setCoinMode(m)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold capitalize cursor-pointer ${
+                              coinMode === m
+                                ? m === 'deduct'
+                                  ? 'bg-rose-500 text-white'
+                                  : m === 'set'
+                                    ? 'bg-amber-500 text-[#0B1220]'
+                                    : 'bg-emerald-500 text-white'
+                                : 'text-[#4D627B] dark:text-[#9DB2CB]'
+                            }`}
+                          >
+                            {m}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={coinBusy}
+                        onClick={() => void handleAdminAdjustCoins()}
+                        className="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0B1220] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        {coinBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Coins className="w-3.5 h-3.5" />}
+                        <span>
+                          {coinMode === 'add'
+                            ? `Add +${Number(coinAmountInput || 0).toLocaleString()}`
+                            : coinMode === 'deduct'
+                              ? `Deduct -${Number(coinAmountInput || 0).toLocaleString()}`
+                              : `Set ${Number(coinAmountInput || 0).toLocaleString()}`}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Admin Car & Bike Price / Speed Manager */}
+                <div className={`${cardCls} border border-sky-400/30`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-300 text-[10px] font-bold uppercase tracking-wide">
+                        <Sliders className="w-3 h-3" />
+                        Car & Bike Price / Speed Manager
+                      </span>
+                      <span className="text-[11px] text-[#657A94] dark:text-[#8DA2C0]">
+                        Increase or decrease any car/bike price and speed live across all players.
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1 bg-[#EFF3F8] dark:bg-[#0B1220] p-0.5 rounded-xl">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTuneKind('car');
+                          setTuneSearch('');
+                          loadVehicleIntoTuningEditor('car', 'ferrari');
+                        }}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                          tuneKind === 'car' ? 'bg-[#1682FB] text-white' : 'text-[#4D627B] dark:text-[#9DB2CB]'
+                        }`}
+                      >
+                        Cars ({CAR_FLEET.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTuneKind('bike');
+                          setTuneSearch('');
+                          loadVehicleIntoTuningEditor('bike', 'hyper');
+                        }}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                          tuneKind === 'bike' ? 'bg-orange-500 text-white' : 'text-[#4D627B] dark:text-[#9DB2CB]'
+                        }`}
+                      >
+                        Bikes ({BIKE_FLEET.length})
+                      </button>
+                    </div>
+                  </div>
+
+                  {(() => {
+                    const list = tuneKind === 'car' ? CAR_FLEET : BIKE_FLEET;
+                    const ovMap = tuneKind === 'car' ? tuningCfg.carOverrides : tuningCfg.bikeOverrides;
+                    const factor = tuneKind === 'car' ? 3.1 : 3.3;
+                    const q = tuneSearch.trim().toLowerCase();
+                    const filtered = list.filter(
+                      (v) =>
+                        !q ||
+                        v.name.toLowerCase().includes(q) ||
+                        v.category.toLowerCase().includes(q) ||
+                        v.id.toLowerCase().includes(q)
+                    );
+                    const hasOverride = Boolean(ovMap[tuneVehicleId]);
+                    const isStarter =
+                      (tuneKind === 'car' && tuneVehicleId === 'hatchback') ||
+                      (tuneKind === 'bike' && tuneVehicleId === 'dirt');
+                    return (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <input
+                            type="text"
+                            value={tuneSearch}
+                            onChange={(e) => setTuneSearch(e.target.value)}
+                            placeholder={`Search ${tuneKind} by name or category...`}
+                            className={inputCls}
+                          />
+                          <select
+                            value={tuneVehicleId}
+                            onChange={(e) => loadVehicleIntoTuningEditor(tuneKind, e.target.value)}
+                            className={inputCls}
+                          >
+                            {filtered.map((v) => {
+                              const ov = ovMap[v.id];
+                              const p = ov?.price ?? v.price;
+                              const kmh = Math.round((ov?.boostSpeed ?? v.boostSpeed) * factor);
+                              return (
+                                <option key={v.id} value={v.id}>
+                                  {v.name} ({v.category}) — {p.toLocaleString()}c · {kmh} KM/H{ov ? ' ★' : ''}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <div className="space-y-1">
+                            <label className="text-[10.5px] font-bold uppercase text-[#657A94] dark:text-[#8DA2C0]">
+                              Price (Coins){isStarter ? ' · Starter Free' : ''}
+                            </label>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={isStarter}
+                                onClick={() => setTunePriceInput(String(Math.max(0, Number(tunePriceInput || 0) - 100)))}
+                                className="px-2 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#0B1220] text-xs font-bold cursor-pointer disabled:opacity-40"
+                              >
+                                -100
+                              </button>
+                              <input
+                                type="number"
+                                min={0}
+                                max={1000000}
+                                disabled={isStarter}
+                                value={isStarter ? '0' : tunePriceInput}
+                                onChange={(e) => setTunePriceInput(e.target.value)}
+                                className={`${inputCls} font-mono text-center disabled:opacity-50`}
+                              />
+                              <button
+                                type="button"
+                                disabled={isStarter}
+                                onClick={() => setTunePriceInput(String(Math.min(1000000, Number(tunePriceInput || 0) + 100)))}
+                                className="px-2 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#0B1220] text-xs font-bold cursor-pointer disabled:opacity-40"
+                              >
+                                +100
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1">
+                            <label className="text-[10.5px] font-bold uppercase text-[#657A94] dark:text-[#8DA2C0]">
+                              Top Speed (KM/H)
+                            </label>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setTuneTopKmhInput(String(Math.max(40, Number(tuneTopKmhInput || 0) - 20)))}
+                                className="px-2 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#0B1220] text-xs font-bold cursor-pointer"
+                              >
+                                -20
+                              </button>
+                              <input
+                                type="number"
+                                min={40}
+                                max={900}
+                                value={tuneTopKmhInput}
+                                onChange={(e) => setTuneTopKmhInput(e.target.value)}
+                                className={`${inputCls} font-mono text-center`}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setTuneTopKmhInput(String(Math.min(900, Number(tuneTopKmhInput || 0) + 20)))}
+                                className="px-2 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#0B1220] text-xs font-bold cursor-pointer"
+                              >
+                                +20
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1">
+                            <label className="text-[10.5px] font-bold uppercase text-[#657A94] dark:text-[#8DA2C0]">
+                              Nitro Boost (KM/H)
+                            </label>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setTuneBoostKmhInput(String(Math.max(50, Number(tuneBoostKmhInput || 0) - 20)))}
+                                className="px-2 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#0B1220] text-xs font-bold cursor-pointer"
+                              >
+                                -20
+                              </button>
+                              <input
+                                type="number"
+                                min={50}
+                                max={1050}
+                                value={tuneBoostKmhInput}
+                                onChange={(e) => setTuneBoostKmhInput(e.target.value)}
+                                className={`${inputCls} font-mono text-center`}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setTuneBoostKmhInput(String(Math.min(1050, Number(tuneBoostKmhInput || 0) + 20)))}
+                                className="px-2 py-2 rounded-xl bg-[#EFF3F8] dark:bg-[#0B1220] text-xs font-bold cursor-pointer"
+                              >
+                                +20
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] text-[#657A94] dark:text-[#8DA2C0]">
+                            {hasOverride
+                              ? 'Custom Admin override active on this vehicle.'
+                              : 'Using default price & speed.'}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            {hasOverride && (
+                              <button
+                                type="button"
+                                disabled={tuneBusy}
+                                onClick={() => void handleResetVehicleTuning()}
+                                className="px-3 py-1.5 rounded-xl bg-[#EFF3F8] dark:bg-[#0B1220] text-[#4D627B] dark:text-[#C5D3E8] text-xs font-bold cursor-pointer disabled:opacity-50 flex items-center gap-1"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                Reset Default
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={tuneBusy}
+                              onClick={() => void handleSaveVehicleTuning()}
+                              className="px-4 py-1.5 rounded-xl bg-[#1682FB] hover:bg-[#1668C7] text-white text-xs font-extrabold cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
+                            >
+                              {tuneBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                              Save Live
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+
                 <div className={cardCls}>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <div className="flex items-center gap-2">
@@ -2120,6 +2610,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       const mod = getEffectiveUserMod(u.uid);
                       const isSelf = u.uid === account.uid;
                       const isBusy = modBusyUid === u.uid;
+                      const wallet = adminWalletsMap[u.uid];
                       return (
                         <div key={u.uid} className={cardCls}>
                           <div className="flex flex-col gap-3">
@@ -2243,6 +2734,20 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                 >
                                   <BadgeCheck className="w-3.5 h-3.5" />
                                   {mod.verified ? 'Verified' : 'Verify'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCoinTargetInput(u.uid);
+                                    setCoinTargetLabel(`${u.name}${u.email ? ` (${u.email})` : ''}`);
+                                    coinManagerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 cursor-pointer bg-amber-500/15 text-amber-600 dark:text-amber-300 hover:bg-amber-500/25"
+                                  title="Give, deduct, or set coins for this user"
+                                >
+                                  <Coins className="w-3.5 h-3.5" />
+                                  {wallet ? wallet.coins.toLocaleString() : 'Coins'}
+                                  {wallet && wallet.pendingCoins > 0 ? ` (+${wallet.pendingCoins.toLocaleString()})` : ''}
                                 </button>
                                 {isOwnerAdmin &&
                                   !isSelf &&

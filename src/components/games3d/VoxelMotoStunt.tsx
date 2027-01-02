@@ -17,8 +17,11 @@ import {
   Search,
   Sparkles,
   Sun,
+  Trash2,
+  Users,
   Volume2,
   VolumeX,
+  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -28,14 +31,32 @@ import {
   buyOrEquipBike,
   claimAllPendingCoins,
   completeGameLevel,
+  DEFAULT_UPGRADES,
+  getBikeSellPrice,
+  getEffectiveBikeSpec,
+  getUpgradeCost,
   isArcadeMuted,
   loadArcadeProfile,
+  MAX_UPGRADE_LEVEL,
   MOTO_STUNT_LEVELS,
+  onArcadeTuningUpdated,
   recordGameResult,
+  sellBike,
   setArcadeMuted,
+  upgradeBike,
   type BikeSpec,
   type GameLevelDef,
+  type UpgradeStatKey,
+  type VehicleUpgrades,
 } from '../../game/arcadeStore';
+import {
+  createCheckeredFinishArch,
+  createNameTagSprite,
+  getRacingWsUrl,
+  type RaceFinishResult,
+  type RacerState,
+  type RaceRoomState,
+} from '../../game/racingClient';
 import {
   LevelCompleteModal,
   LevelObjectiveBar,
@@ -43,6 +64,7 @@ import {
 } from './LevelOverlay';
 import { RideSetupModal, type RideConfig, type RideZoneId } from './RideSetupModal';
 import { GameStartLobby } from './GameStartLobby';
+import { RaceHudOverlay, RaceRoomBrowserModal } from './MultiplayerRacePanel';
 import {
   cancelNextTick,
   createBikeCockpitRig,
@@ -60,6 +82,8 @@ import {
 interface VoxelMotoStuntProps {
   onExit: () => void;
   onScoreSaved?: () => void;
+  playerName?: string;
+  playerUid?: string;
 }
 
 interface Ramp {
@@ -74,7 +98,12 @@ type WeatherMode = 'clear' | 'rain' | 'storm';
 const WORLD_HALF = 560;
 const LAND_LIMIT = 500;
 
-export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreSaved }) => {
+export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({
+  onExit,
+  onScoreSaved,
+  playerName = 'Rider',
+  playerUid = '',
+}) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const minimapRef = useRef<HTMLCanvasElement>(null);
 
@@ -85,6 +114,8 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
   const [pendingCoins, setPendingCoins] = useState(initialProfile.pendingCoins);
   const [ownedBikes, setOwnedBikes] = useState<string[]>(initialProfile.ownedBikes);
   const [equippedBikeId, setEquippedBikeId] = useState(initialProfile.equippedBike);
+  const [bikeUpgrades, setBikeUpgrades] = useState<Record<string, VehicleUpgrades>>(initialProfile.bikeUpgrades);
+  const [confirmSellId, setConfirmSellId] = useState<string | null>(null);
   const [speedKmh, setSpeedKmh] = useState(0);
   const [trickBanner, setTrickBanner] = useState<string | null>(null);
   const [nightMode, setNightMode] = useState(false);
@@ -98,6 +129,11 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
   const [autoGas, setAutoGas] = useState(false);
   const [showSetup, setShowSetup] = useState(false);
   const [showLobby, setShowLobby] = useState(true);
+  const [showRaceBrowser, setShowRaceBrowser] = useState(false);
+  const [activeRaceRoom, setActiveRaceRoom] = useState<RaceRoomState | null>(null);
+  const [raceConnected, setRaceConnected] = useState(false);
+  const [raceClientId, setRaceClientId] = useState<string | null>(null);
+  const [countdownSec, setCountdownSec] = useState(0);
   const [rideConfig, setRideConfig] = useState<RideConfig>({
     mode: 'career',
     zone: 'open_world',
@@ -123,11 +159,19 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
     reward: number;
   } | null>(null);
 
+  const [tuningTick, setTuningTick] = useState(0);
+  useEffect(() => onArcadeTuningUpdated(() => setTuningTick((t) => t + 1)), []);
+
   const activeLevelDef: GameLevelDef =
     MOTO_STUNT_LEVELS.find((l) => l.level === activeLevelNum) ?? MOTO_STUNT_LEVELS[0];
 
-  const equippedBike: BikeSpec =
+  void tuningTick;
+  const baseEquippedBike: BikeSpec =
     BIKE_FLEET.find((b) => b.id === equippedBikeId) ?? BIKE_FLEET[0];
+  const equippedBike: BikeSpec = getEffectiveBikeSpec(
+    baseEquippedBike,
+    bikeUpgrades[baseEquippedBike.id],
+  );
 
   const onScoreSavedRef = useRef(onScoreSaved);
   useEffect(() => { onScoreSavedRef.current = onScoreSaved; }, [onScoreSaved]);
@@ -211,12 +255,22 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
     }
   };
 
+  const raceWsRef = useRef<WebSocket | null>(null);
+  const raceClientIdRef = useRef<string | null>(null);
+  const raceRemotePlayersRef = useRef<Map<string, RacerState>>(new Map());
+  const raceFinishArchPosRef = useRef<{ x: number; z: number } | null>(null);
+  const raceTeleportRef = useRef<{ x: number; z: number; yaw: number } | null>(null);
+  const raceStatusRef = useRef<RaceRoomState['status'] | null>(null);
+  const selfPoseRef = useRef({ x: -220, y: 0, z: 0, yaw: Math.PI / 2, speedKmh: 0 });
+  const awardedFinishIdsRef = useRef<Set<string>>(new Set());
+
   const syncProfileUi = () => {
     const p = loadArcadeProfile();
     setWalletCoins(p.coins);
     setPendingCoins(p.pendingCoins);
     setOwnedBikes(p.ownedBikes);
     setEquippedBikeId(p.equippedBike);
+    setBikeUpgrades(p.bikeUpgrades);
     setBestScore(p.highScores.moto_stunt ?? 0);
     setCompletedLevels(p.completedLevels.moto_stunt ?? []);
   };
@@ -238,12 +292,205 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
     window.setTimeout(() => setTrickBanner(null), 1800);
     if (res.ok) {
       arcadeSfx.win();
+      setConfirmSellId(null);
       syncProfileUi();
       onScoreSavedRef.current?.();
     } else {
       arcadeSfx.lose();
     }
   };
+
+  const handleUpgradeBike = (bikeId: string, stat: UpgradeStatKey) => {
+    const res = upgradeBike(bikeId, stat);
+    setTrickBanner(res.message);
+    window.setTimeout(() => setTrickBanner(null), 2000);
+    if (res.ok) {
+      arcadeSfx.win();
+      syncProfileUi();
+      onScoreSavedRef.current?.();
+    } else {
+      arcadeSfx.lose();
+    }
+  };
+
+  const handleSellBike = (bikeId: string) => {
+    if (confirmSellId !== bikeId) {
+      setConfirmSellId(bikeId);
+      return;
+    }
+    const res = sellBike(bikeId);
+    setConfirmSellId(null);
+    setTrickBanner(res.message);
+    window.setTimeout(() => setTrickBanner(null), 2200);
+    if (res.ok) {
+      arcadeSfx.claim();
+      syncProfileUi();
+      onScoreSavedRef.current?.();
+    } else {
+      arcadeSfx.lose();
+    }
+  };
+
+  const leaveRaceRoom = () => {
+    if (raceWsRef.current) {
+      try { raceWsRef.current.close(); } catch { /* ignore */ }
+      raceWsRef.current = null;
+    }
+    raceClientIdRef.current = null;
+    raceRemotePlayersRef.current.clear();
+    raceFinishArchPosRef.current = null;
+    raceStatusRef.current = null;
+    setRaceClientId(null);
+    setRaceConnected(false);
+    setActiveRaceRoom(null);
+    setCountdownSec(0);
+  };
+
+  const joinRaceRoom = (roomId: string, roomName: string) => {
+    leaveRaceRoom();
+    awardedFinishIdsRef.current.clear();
+    setShowLobby(false);
+    const socket = new WebSocket(getRacingWsUrl());
+    raceWsRef.current = socket;
+
+    socket.onopen = () => {
+      setRaceConnected(true);
+      socket.send(JSON.stringify({
+        type: 'join',
+        gameType: 'bike',
+        roomId,
+        roomName,
+        uid: playerUid,
+        name: playerName || 'Rider',
+        vehicleId: bikeSpecRef.current.id,
+        vehicleName: bikeSpecRef.current.name,
+        color: bikeSpecRef.current.cssColor,
+      }));
+    };
+
+    socket.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(String(ev.data)) as {
+          type?: string;
+          clientId?: string;
+          room?: RaceRoomState;
+          player?: RacerState;
+          result?: RaceFinishResult;
+          finishedOrder?: RaceFinishResult[];
+        };
+        if (msg.type === 'welcome' && msg.room) {
+          const cid = msg.clientId || null;
+          raceClientIdRef.current = cid;
+          setRaceClientId(cid);
+          setActiveRaceRoom(msg.room);
+          raceStatusRef.current = msg.room.status;
+          raceFinishArchPosRef.current = { x: msg.room.startX + msg.room.distance, z: msg.room.startZ };
+          raceRemotePlayersRef.current.clear();
+          for (const p of msg.room.players) {
+            if (p.clientId !== cid) raceRemotePlayersRef.current.set(p.clientId, p);
+          }
+          const me = msg.room.players.find((p) => p.clientId === cid);
+          if (me) raceTeleportRef.current = { x: me.x, z: me.z, yaw: Math.PI / 2 };
+        } else if (msg.type === 'race:state' && msg.room) {
+          setActiveRaceRoom(msg.room);
+          raceStatusRef.current = msg.room.status;
+          raceFinishArchPosRef.current = { x: msg.room.startX + msg.room.distance, z: msg.room.startZ };
+          if (msg.room.status === 'countdown') {
+            awardedFinishIdsRef.current.clear();
+            const me = msg.room.players.find((p) => p.clientId === raceClientIdRef.current);
+            if (me) raceTeleportRef.current = { x: me.x, z: me.z, yaw: Math.PI / 2 };
+          }
+        } else if (msg.type === 'race:go' && msg.room) {
+          setActiveRaceRoom(msg.room);
+          raceStatusRef.current = 'racing';
+          setCountdownSec(0);
+          arcadeSfx.win();
+        } else if (msg.type === 'player:join' && msg.player) {
+          if (msg.player.clientId !== raceClientIdRef.current) {
+            raceRemotePlayersRef.current.set(msg.player.clientId, msg.player);
+            setActiveRaceRoom((prev) =>
+              prev ? { ...prev, players: [...prev.players.filter((p) => p.clientId !== msg.player!.clientId), msg.player!] } : prev,
+            );
+          }
+        } else if (msg.type === 'player:leave' && msg.clientId) {
+          raceRemotePlayersRef.current.delete(msg.clientId);
+          setActiveRaceRoom((prev) =>
+            prev ? { ...prev, players: prev.players.filter((p) => p.clientId !== msg.clientId) } : prev,
+          );
+        } else if (msg.type === 'player:move' && msg.player) {
+          if (msg.player.clientId !== raceClientIdRef.current) {
+            raceRemotePlayersRef.current.set(msg.player.clientId, msg.player);
+          }
+        } else if (msg.type === 'race:finish' && msg.result) {
+          const fin = msg.result;
+          setActiveRaceRoom((prev) =>
+            prev ? { ...prev, finishedOrder: msg.finishedOrder || [...prev.finishedOrder, fin] } : prev,
+          );
+          if (
+            fin.clientId === raceClientIdRef.current &&
+            !awardedFinishIdsRef.current.has(`${roomId}_${fin.timeMs}`)
+          ) {
+            awardedFinishIdsRef.current.add(`${roomId}_${fin.timeMs}`);
+            const p = addPendingCoins(fin.prizeCoins, 80);
+            setPendingCoins(p.pendingCoins);
+            setWalletCoins(p.coins);
+            arcadeSfx.win();
+            onScoreSavedRef.current?.();
+          }
+        }
+      } catch { /* ignore bad json */ }
+    };
+
+    socket.onclose = () => {
+      setRaceConnected(false);
+    };
+  };
+
+  useEffect(() => {
+    if (!activeRaceRoom || activeRaceRoom.status !== 'countdown') {
+      setCountdownSec(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const rem = Math.ceil((activeRaceRoom.countdownEndsAtMs - Date.now()) / 1000);
+      setCountdownSec(Math.max(0, rem));
+    }, 150);
+    return () => window.clearInterval(timer);
+  }, [activeRaceRoom]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const ws = raceWsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      const pose = selfPoseRef.current;
+      ws.send(JSON.stringify({
+        type: 'move',
+        x: Number(pose.x.toFixed(2)),
+        y: Number(pose.y.toFixed(2)),
+        z: Number(pose.z.toFixed(2)),
+        yaw: Number(pose.yaw.toFixed(3)),
+        speedKmh: Math.round(pose.speedKmh),
+        vehicleId: bikeSpecRef.current.id,
+        vehicleName: bikeSpecRef.current.name,
+        color: bikeSpecRef.current.cssColor,
+      }));
+      setActiveRaceRoom((prev) => {
+        if (!prev) return prev;
+        const nextPlayers = prev.players.map((p) => {
+          if (p.clientId === raceClientIdRef.current) {
+            const prog = Math.max(0, Math.min(prev.distance, pose.x - prev.startX));
+            return { ...p, x: pose.x, z: pose.z, speedKmh: Math.round(pose.speedKmh), progress: prog };
+          }
+          const remote = raceRemotePlayersRef.current.get(p.clientId);
+          return remote || p;
+        });
+        return { ...prev, players: nextPlayers };
+      });
+    }, 90);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => () => leaveRaceRoom(), []);
 
   useEffect(() => {
     if (showLobby) return;
@@ -661,6 +908,19 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
         else if (z === 'city') { posX = 0; posZ = -48; yaw = Math.PI; }
         else { posX = 0; posZ = -8; yaw = 0; }
       }
+      if (raceTeleportRef.current) {
+        posX = raceTeleportRef.current.x;
+        posZ = raceTeleportRef.current.z;
+        yaw = raceTeleportRef.current.yaw;
+        speed = 0;
+        velY = 0;
+        pitch = 0;
+        posY = 0;
+        inAir = false;
+        riverRestartAt = 0;
+        setRiverSplash(false);
+        raceTeleportRef.current = null;
+      }
 
       const spec = bikeSpecRef.current;
       if (spec.id !== activeBikeId) swapBike(spec);
@@ -690,10 +950,11 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
       rainSys.update(dt, posX, posZ, isRaining);
 
       const keys = keysRef.current;
-      const goForward = keys.forward || (autoGasRef.current && !keys.backward);
-      const boosting = keys.boost && nitroVal > 2 && goForward;
+      const inCountdown = raceStatusRef.current === 'countdown';
+      const goForward = !inCountdown && (keys.forward || (autoGasRef.current && !keys.backward));
+      const boosting = !inCountdown && keys.boost && nitroVal > 2 && goForward;
       const grip = isRaining ? 0.9 : 1.0;
-      const maxSpd = boosting ? spec.boostSpeed : spec.topSpeed;
+      const maxSpd = inCountdown ? 0 : boosting ? spec.boostSpeed : spec.topSpeed;
       if (goForward) speed += (boosting ? spec.accel * 1.4 : spec.accel) * grip * dt;
       else if (keys.backward) speed -= spec.accel * 1.1 * dt;
       else speed *= Math.pow(0.28, dt);
@@ -983,8 +1244,51 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
         }
       }
 
+      // Update live Multiplayer self pose + remote bikes + checkered finish arch
+      selfPoseRef.current = {
+        x: posX,
+        y: posY,
+        z: posZ,
+        yaw,
+        speedKmh: Math.abs(speed) * 3.3,
+      };
+      if (raceFinishArchPosRef.current) {
+        finishArch.visible = true;
+        finishArch.position.set(raceFinishArchPosRef.current.x, 0, raceFinishArchPosRef.current.z);
+      } else {
+        finishArch.visible = false;
+      }
+      const liveRemoteIds = new Set<string>();
+      for (const [cid, rp] of raceRemotePlayersRef.current.entries()) {
+        liveRemoteIds.add(cid);
+        let entry = remoteBikeMeshes.get(cid);
+        if (!entry) {
+          const remoteSpec = BIKE_FLEET.find((b) => b.id === rp.vehicleId) ?? BIKE_FLEET[0];
+          const rig = createVoxelBike(new THREE.Color(rp.color || remoteSpec.cssColor).getHex(), remoteSpec.style);
+          const tag = createNameTagSprite(rp.name, '#0f172a');
+          tag.position.set(0, 3.8, 0);
+          rig.group.add(tag);
+          scene.add(rig.group);
+          entry = { group: rig.group };
+          remoteBikeMeshes.set(cid, entry);
+        }
+        entry.group.position.lerp(new THREE.Vector3(rp.x, rp.y, rp.z), 0.35);
+        entry.group.rotation.y = rp.yaw;
+      }
+      for (const [cid, entry] of remoteBikeMeshes.entries()) {
+        if (!liveRemoteIds.has(cid)) {
+          scene.remove(entry.group);
+          remoteBikeMeshes.delete(cid);
+        }
+      }
+
       scheduleNextTick(isSoftware, tick, cancelRef);
     };
+
+    const finishArch = createCheckeredFinishArch(true);
+    finishArch.visible = false;
+    scene.add(finishArch);
+    const remoteBikeMeshes = new Map<string, { group: THREE.Group }>();
 
     scheduleNextTick(isSoftware, tick, cancelRef);
 
@@ -1047,6 +1351,7 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
               arcadeSfx.click();
               setShowLobby(false);
             }}
+            onOpenMultiplayer={() => setShowRaceBrowser(true)}
             onExit={onExit}
           />
         </div>
@@ -1109,6 +1414,15 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
           >
             <Compass className="h-4 w-4" />
             <span className="hidden sm:inline">Mode / Map</span>
+          </button>
+          <button
+            onClick={() => setShowRaceBrowser(true)}
+            className={`flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-bold text-white shadow ${
+              activeRaceRoom ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-indigo-600 hover:bg-indigo-500'
+            }`}
+          >
+            <Users className="h-4 w-4" />
+            <span className="hidden sm:inline">{activeRaceRoom ? 'Race Live' : 'Race'}</span>
           </button>
           <button
             onClick={() => { syncProfileUi(); setShowGarage(true); }}
@@ -1366,7 +1680,10 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
               }).map((spec) => {
                 const owned = ownedBikes.includes(spec.id);
                 const equipped = equippedBikeId === spec.id;
-                const maxKmh = Math.round(spec.boostSpeed * 3.3);
+                const upg = bikeUpgrades[spec.id] ?? DEFAULT_UPGRADES;
+                const eff = getEffectiveBikeSpec(spec, upg);
+                const maxKmh = Math.round(eff.boostSpeed * 3.3);
+                const sellVal = getBikeSellPrice(spec.id, upg);
                 return (
                   <div
                     key={spec.id}
@@ -1396,7 +1713,7 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
                         <div className="h-1.5 flex-1 rounded-full bg-slate-700">
                           <div
                             className="h-full rounded-full bg-orange-500"
-                            style={{ width: `${Math.min(100, (spec.boostSpeed / 128) * 100)}%` }}
+                            style={{ width: `${Math.min(100, (eff.boostSpeed / 175) * 100)}%` }}
                           />
                         </div>
                       </div>
@@ -1405,31 +1722,101 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
                         <div className="h-1.5 flex-1 rounded-full bg-slate-700">
                           <div
                             className="h-full rounded-full bg-cyan-400"
-                            style={{ width: `${Math.min(100, (spec.jumpBonus / 1.45) * 100)}%` }}
+                            style={{ width: `${Math.min(100, (eff.jumpBonus / 1.8) * 100)}%` }}
                           />
                         </div>
                       </div>
                     </div>
 
-                    <button
-                      onClick={() => handleSelectBike(spec.id)}
-                      className={`w-full rounded-xl py-1.5 text-[11px] font-bold flex items-center justify-center gap-1.5 ${
-                        equipped
-                          ? 'bg-emerald-600 text-white'
-                          : owned
-                            ? 'bg-blue-600 hover:bg-blue-500 text-white'
-                            : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                      }`}
-                    >
-                      {!owned && <Lock className="h-3 w-3" />}
-                      {equipped ? 'Equipped' : owned ? 'Equip' : `Buy · ${spec.price}`}
-                    </button>
+                    {owned && (
+                      <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-900/70 p-1.5 border border-white/5">
+                        {(['engine', 'turbo', 'handling', 'nitro'] as UpgradeStatKey[]).map((stat) => {
+                          const lv = upg[stat];
+                          const cost = getUpgradeCost(lv);
+                          const maxed = lv >= MAX_UPGRADE_LEVEL;
+                          return (
+                            <button
+                              key={stat}
+                              type="button"
+                              disabled={maxed}
+                              onClick={() => handleUpgradeBike(spec.id, stat)}
+                              className={`flex items-center justify-between gap-1 rounded-lg px-1.5 py-1 text-[9.5px] font-bold transition ${
+                                maxed
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : 'bg-slate-800 hover:bg-orange-500 hover:text-slate-950 text-slate-200'
+                              }`}
+                            >
+                              <span className="flex items-center gap-0.5 capitalize">
+                                <Wrench className="h-2.5 w-2.5" />
+                                {stat.slice(0, 3)} {lv}
+                              </span>
+                              <span className="font-mono text-amber-300">
+                                {maxed ? 'MAX' : cost}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={() => handleSelectBike(spec.id)}
+                        className={`flex-1 rounded-xl py-1.5 text-[11px] font-bold flex items-center justify-center gap-1.5 ${
+                          equipped
+                            ? 'bg-emerald-600 text-white'
+                            : owned
+                              ? 'bg-blue-600 hover:bg-blue-500 text-white'
+                              : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                        }`}
+                      >
+                        {!owned && <Lock className="h-3 w-3" />}
+                        {equipped ? 'Equipped' : owned ? 'Equip' : `Buy · ${eff.price}`}
+                      </button>
+                      {owned && sellVal > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleSellBike(spec.id)}
+                          className={`rounded-xl px-2 py-1.5 text-[10px] font-black flex items-center gap-1 shrink-0 ${
+                            confirmSellId === spec.id
+                              ? 'bg-rose-600 text-white'
+                              : 'bg-slate-700 hover:bg-rose-600/80 text-rose-200'
+                          }`}
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          {confirmSellId === spec.id ? 'Sure?' : `+${sellVal}`}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })}
             </div>
           </div>
         </div>
+      )}
+
+      {showRaceBrowser && (
+        <RaceRoomBrowserModal
+          gameType="bike"
+          activeRoomId={activeRaceRoom?.roomId ?? null}
+          onJoinRoom={joinRaceRoom}
+          onLeaveRoom={leaveRaceRoom}
+          onClose={() => setShowRaceBrowser(false)}
+        />
+      )}
+
+      {activeRaceRoom && !showLobby && (
+        <RaceHudOverlay
+          room={activeRaceRoom}
+          selfClientId={raceClientId}
+          countdownSec={countdownSec}
+          connected={raceConnected}
+          onStartRace={() => raceWsRef.current?.send(JSON.stringify({ type: 'race:start' }))}
+          onResetRace={() => raceWsRef.current?.send(JSON.stringify({ type: 'race:reset' }))}
+          onOpenRooms={() => setShowRaceBrowser(true)}
+          onLeave={leaveRaceRoom}
+        />
       )}
 
       {showSetup && (

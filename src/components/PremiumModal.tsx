@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  Coins,
   Copy,
   CreditCard,
   Crown,
@@ -28,6 +29,8 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import {
+  COIN_PREMIUM_COST,
+  COIN_PREMIUM_OPTIONS,
   DEFAULT_PREMIUM_PLANS,
   downloadJsonFile,
   getPlanRequiredForFeature,
@@ -41,6 +44,18 @@ import {
   type PremiumProvider,
   type PremiumStatusSnapshot,
 } from '../lib/features';
+import {
+  claimAllPendingCoins,
+  loadArcadeProfile,
+  onArcadeProfileUpdated,
+} from '../game/arcadeStore';
+import {
+  adminAdjustUserCoinsInFirestore,
+  claimPendingCoinsInFirestore,
+  listAllArcadeWalletsForAdmin,
+  redeemCoinsForPremiumInFirestore,
+  type CloudArcadeWallet,
+} from '../lib/arcadeWalletFirestore';
 import {
   adminGrantOrRevokeInFirestore,
   createRedeemCodesInFirestore,
@@ -113,6 +128,8 @@ function formatProviderLabel(provider: PremiumProvider | ''): string {
       return 'Credit / Debit Card';
     case 'redeem':
       return 'Redeem Code';
+    case 'coins':
+      return '10,000 Game Coins';
     case 'admin':
       return 'Owner Grant';
     default:
@@ -151,6 +168,19 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
   const [redeemInput, setRedeemInput] = useState('');
   const [redeeming, setRedeeming] = useState(false);
 
+  // Game Coins -> Premium state
+  const [arcadeWallet, setArcadeWallet] = useState(() => {
+    const p = loadArcadeProfile();
+    return { coins: p.coins, pendingCoins: p.pendingCoins };
+  });
+  const [redeemingCoinPlan, setRedeemingCoinPlan] = useState<CanonicalPremiumPlanId | null>(null);
+
+  useEffect(() => {
+    return onArcadeProfileUpdated((updated) => {
+      setArcadeWallet({ coins: updated.coins, pendingCoins: updated.pendingCoins });
+    });
+  }, []);
+
   // Family protection state
   const [familyName, setFamilyName] = useState('');
   const [familyPhone, setFamilyPhone] = useState('');
@@ -164,6 +194,12 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
   const [adminGrantTarget, setAdminGrantTarget] = useState('');
   const [adminBusy, setAdminBusy] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const [coinTargetInput, setCoinTargetInput] = useState('');
+  const [coinAmountInput, setCoinAmountInput] = useState('1000');
+  const [coinMode, setCoinMode] = useState<'add' | 'deduct' | 'set'>('add');
+  const [adminWallets, setAdminWallets] = useState<CloudArcadeWallet[]>([]);
+  const [coinBusy, setCoinBusy] = useState(false);
+  const [loadingWallets, setLoadingWallets] = useState(false);
 
   useEffect(() => {
     const hasLiveCodes =
@@ -223,6 +259,23 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
     void onRefreshPremiumStatus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const refreshAdminWallets = async () => {
+    if (!premiumStatus?.isAdmin) return;
+    setLoadingWallets(true);
+    try {
+      const list = await listAllArcadeWalletsForAdmin();
+      setAdminWallets(list);
+    } finally {
+      setLoadingWallets(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!premiumStatus?.isAdmin) return;
+    void refreshAdminWallets();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [premiumStatus?.isAdmin]);
 
   useEffect(() => {
     if (upiId && !setupUpiId) {
@@ -426,6 +479,93 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
       flash('Network error while redeeming code.', 'err');
     } finally {
       setRedeeming(false);
+    }
+  };
+
+  const handleClaimPendingCoinsForModal = async () => {
+    if (userUid) {
+      const res = await claimPendingCoinsInFirestore(userUid);
+      setArcadeWallet({
+        coins: res.profile.coins,
+        pendingCoins: res.profile.pendingCoins,
+      });
+      if (res.ok && res.claimed > 0) {
+        flash(`Claimed +${res.claimed.toLocaleString()} game coins into your cloud wallet!`);
+      } else if (!res.ok) {
+        flash(res.error || 'Could not claim coins right now.', 'err');
+      }
+      return;
+    }
+    const res = claimAllPendingCoins();
+    setArcadeWallet({
+      coins: res.profile.coins,
+      pendingCoins: res.profile.pendingCoins,
+    });
+    if (res.claimed > 0) {
+      flash(`Claimed +${res.claimed.toLocaleString()} game coins!`);
+    }
+  };
+
+  const handleRedeemCoinsForPlan = async (planId: CanonicalPremiumPlanId) => {
+    if (redeemingCoinPlan) return;
+    if (!userUid) {
+      flash('Please sign in to your account first.', 'err');
+      return;
+    }
+    setRedeemingCoinPlan(planId);
+    try {
+      const res = await redeemCoinsForPremiumInFirestore(userUid, userEmail, planId);
+      if (!res.ok) {
+        const latest = loadArcadeProfile();
+        setArcadeWallet({ coins: latest.coins, pendingCoins: latest.pendingCoins });
+        flash(res.message, 'err');
+        return;
+      }
+      const latest = loadArcadeProfile();
+      setArcadeWallet({ coins: latest.coins, pendingCoins: latest.pendingCoins });
+      await onRefreshPremiumStatus();
+      flash(
+        `${res.planName} (${res.durationLabel}) is now ACTIVE! Remaining: ${res.remainingCoins.toLocaleString()} coins.`,
+        'ok'
+      );
+    } catch {
+      flash('Network error while redeeming coins. Your cloud coins are safe.', 'err');
+    } finally {
+      setRedeemingCoinPlan(null);
+    }
+  };
+
+  const handleAdminAdjustCoins = async () => {
+    if (coinBusy) return;
+    const rawAmount = Number(coinAmountInput);
+    if (!Number.isFinite(rawAmount) || rawAmount < 0) {
+      flash('Enter a valid coin amount.', 'err');
+      return;
+    }
+    const target = coinTargetInput.trim();
+    const isEmail = target.includes('@');
+    setCoinBusy(true);
+    try {
+      const res = await adminAdjustUserCoinsInFirestore({
+        targetEmail: isEmail ? target : undefined,
+        targetUid: target && !isEmail ? target : undefined,
+        fallbackUid: !target ? userUid : undefined,
+        amount: rawAmount,
+        mode: coinMode,
+      });
+      if (!res.ok) {
+        flash(res.error, 'err');
+        return;
+      }
+      const actionLabel =
+        coinMode === 'add' ? 'Added coins to' : coinMode === 'deduct' ? 'Deducted coins from' : 'Set coins for';
+      flash(
+        `${actionLabel} ${res.email || res.uid.slice(0, 10)}: ${res.previousCoins.toLocaleString()} → ${res.newCoins.toLocaleString()} coins!`,
+        'ok'
+      );
+      await refreshAdminWallets();
+    } finally {
+      setCoinBusy(false);
     }
   };
 
@@ -1099,6 +1239,72 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                 </div>
               </form>
             )}
+
+            {/* Unlock with 10,000 Game Coins Card */}
+            <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-500/15 via-orange-500/10 to-transparent border border-amber-400/40 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Coins className="w-4 h-4 text-amber-500 shrink-0" />
+                  <div>
+                    <div className="text-xs font-bold text-[#0B1220] dark:text-[#EEF4FC]">
+                      Unlock Free with 10,000 Game Coins
+                    </div>
+                    <div className="text-[10.5px] text-[#4D627B] dark:text-[#9DB2CB]">
+                      Wallet: <strong>{arcadeWallet.coins.toLocaleString()}</strong> /{' '}
+                      {COIN_PREMIUM_COST.toLocaleString()} claimed coins
+                    </div>
+                  </div>
+                </div>
+                {arcadeWallet.pendingCoins > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleClaimPendingCoinsForModal()}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 text-[10px] font-bold cursor-pointer shrink-0"
+                  >
+                    Claim +{arcadeWallet.pendingCoins.toLocaleString()}
+                  </button>
+                )}
+              </div>
+
+              <div className="h-2 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-500 transition-all"
+                  style={{ width: `${Math.min(100, (arcadeWallet.coins / COIN_PREMIUM_COST) * 100)}%` }}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {COIN_PREMIUM_OPTIONS.map((opt) => {
+                  const canAfford = arcadeWallet.coins >= COIN_PREMIUM_COST;
+                  const isBusy = redeemingCoinPlan === opt.planId;
+                  return (
+                    <button
+                      key={opt.planId}
+                      type="button"
+                      disabled={!canAfford || redeemingCoinPlan !== null}
+                      onClick={() => void handleRedeemCoinsForPlan(opt.planId)}
+                      className={`p-2.5 rounded-xl border text-left transition flex flex-col gap-0.5 ${
+                        canAfford
+                          ? 'border-amber-400 bg-white/80 dark:bg-[#17212B] hover:border-amber-500 cursor-pointer'
+                          : 'border-black/10 dark:border-white/10 bg-white/40 dark:bg-[#17212B]/50 opacity-70 cursor-not-allowed'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11.5px] font-bold text-[#0B1220] dark:text-[#EEF4FC]">
+                          {opt.shortLabel}
+                        </span>
+                        <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                          {isBusy ? '...' : opt.durationLabel}
+                        </span>
+                      </div>
+                      <span className="text-[9.5px] text-[#657A94] dark:text-[#7C92AD]">
+                        {opt.planName}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           {/* Tier Feature Breakdown Checklist */}
@@ -1632,6 +1838,119 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
                           Revoke
                         </button>
                       </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Admin Game Coins Manager (Grant / Deduct / Set) */}
+              <div className="space-y-2.5 pt-3 border-t border-white/10">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-wide text-amber-300 flex items-center gap-1.5">
+                    <Coins className="w-3.5 h-3.5" />
+                    <span>Admin Game Coins Manager (Grant / Deduct / Set)</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={loadingWallets}
+                    onClick={() => void refreshAdminWallets()}
+                    className="text-[10px] font-semibold text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${loadingWallets ? 'animate-spin' : ''}`} />
+                    Refresh
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={coinTargetInput}
+                    onChange={(e) => setCoinTargetInput(e.target.value)}
+                    placeholder="User email or UID (blank = you)"
+                    className="px-3 py-2 rounded-xl bg-slate-800 text-xs text-white placeholder:text-slate-400 focus:outline-none"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    max={10000000}
+                    value={coinAmountInput}
+                    onChange={(e) => setCoinAmountInput(e.target.value)}
+                    placeholder="Exact coins amount"
+                    className="px-3 py-2 rounded-xl bg-slate-800 text-xs font-mono text-white placeholder:text-slate-400 focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {[500, 1000, 5000, 10000].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setCoinAmountInput(String(preset))}
+                        className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10.5px] font-mono text-amber-300 cursor-pointer"
+                      >
+                        {preset.toLocaleString()}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1 bg-slate-800 p-0.5 rounded-lg">
+                    {(['add', 'deduct', 'set'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setCoinMode(mode)}
+                        className={`px-2.5 py-1 rounded-md text-[10.5px] font-bold capitalize cursor-pointer ${
+                          coinMode === mode
+                            ? mode === 'deduct'
+                              ? 'bg-red-500 text-white'
+                              : mode === 'set'
+                                ? 'bg-amber-400 text-[#0B1220]'
+                                : 'bg-emerald-500 text-white'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {mode}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={coinBusy}
+                  onClick={() => void handleAdminAdjustCoins()}
+                  className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0B1220] text-xs font-extrabold cursor-pointer disabled:opacity-60 flex items-center justify-center gap-1.5"
+                >
+                  {coinBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Coins className="w-3.5 h-3.5" />}
+                  <span>
+                    {coinMode === 'add'
+                      ? `Add +${Number(coinAmountInput || 0).toLocaleString()} Coins`
+                      : coinMode === 'deduct'
+                        ? `Deduct -${Number(coinAmountInput || 0).toLocaleString()} Coins`
+                        : `Set Balance to ${Number(coinAmountInput || 0).toLocaleString()} Coins`}
+                  </span>
+                </button>
+
+                {adminWallets.length > 0 && (
+                  <div className="space-y-1 max-h-40 overflow-y-auto pr-0.5">
+                    <div className="text-[10px] text-slate-400 font-semibold">
+                      Player Wallets ({adminWallets.length}) — tap to fill target
+                    </div>
+                    {adminWallets.map((w) => (
+                      <button
+                        key={w.uid}
+                        type="button"
+                        onClick={() => setCoinTargetInput(w.uid)}
+                        className="w-full flex items-center justify-between gap-2 text-[10.5px] bg-slate-800/75 hover:bg-slate-800 px-2.5 py-1.5 rounded-lg cursor-pointer text-left"
+                      >
+                        <span className="font-mono text-slate-200 truncate">
+                          {w.uid === userUid ? `You (${w.uid.slice(0, 8)}…)` : `${w.uid.slice(0, 14)}…`}
+                        </span>
+                        <span className="font-mono text-amber-300 font-semibold shrink-0">
+                          {w.coins.toLocaleString()} coins
+                          {w.pendingCoins > 0 ? ` (+${w.pendingCoins.toLocaleString()} pending)` : ''}
+                        </span>
+                      </button>
                     ))}
                   </div>
                 )}

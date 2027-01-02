@@ -213,6 +213,15 @@ import {
   listAdminSubscribersFromFirestore,
 } from './lib/redeemFirestore';
 import {
+  queuePendingCoinsSync,
+  subscribeArcadeWallet,
+  syncEquipVehicleInFirestore,
+  syncGaragePurchaseInFirestore,
+  syncGarageSellInFirestore,
+} from './lib/arcadeWalletFirestore';
+import { subscribeArcadeTuning } from './lib/arcadeTuningFirestore';
+import { setArcadeSyncHooks } from './game/arcadeStore';
+import {
   parseMingleQrPayload,
   type MingleQrPayload,
 } from './components/QrCodeModal';
@@ -792,6 +801,36 @@ export default function App() {
       // Ignore URL parse error
     }
   }, [firebaseUser, refreshPremiumStatus]);
+
+  // Cross-device strict cloud coin wallet sync for games, garage, upgrades & 10,000-coin Premium redemption
+  useEffect(() => {
+    const uid = firebaseUser?.uid;
+    if (!uid) {
+      setArcadeSyncHooks(null);
+      return;
+    }
+    setArcadeSyncHooks({
+      onEarnPending: (deltaCoins, deltaXp, extra) => {
+        queuePendingCoinsSync(uid, deltaCoins, deltaXp, extra);
+      },
+      onGarageSpend: (price, profileAfter, xpBonus) => {
+        void syncGaragePurchaseInFirestore(uid, price, profileAfter, xpBonus);
+      },
+      onGarageSell: (earned, profileAfter) => {
+        void syncGarageSellInFirestore(uid, earned, profileAfter);
+      },
+      onEquip: (equipped) => {
+        void syncEquipVehicleInFirestore(uid, equipped);
+      },
+    });
+    const unsub = subscribeArcadeWallet(uid);
+    const unsubTuning = subscribeArcadeTuning();
+    return () => {
+      unsub();
+      unsubTuning();
+      setArcadeSyncHooks(null);
+    };
+  }, [firebaseUser?.uid]);
 
   // Load per-user feature store & remember account for Multiple Accounts switcher
   useEffect(() => {
@@ -6664,6 +6703,8 @@ export default function App() {
             currentUser={account}
             chats={resolvedChats}
             initialRoomId={initialMcRoomId}
+            onGetIdToken={async () => (firebaseUser ? firebaseUser.getIdToken() : '')}
+            onRefreshPremiumStatus={refreshPremiumStatus}
             onSendInviteToChat={async (targetChat, roomId, roomName, mode: McMode) => {
               const link = `${window.location.origin}/?mcRoom=${encodeURIComponent(roomId)}`;
               await handleSendMessage(targetChat, {

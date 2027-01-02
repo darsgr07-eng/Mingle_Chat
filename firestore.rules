@@ -1157,7 +1157,7 @@ service cloud.firestore {
       && isValidId(data.uid)
       && isStringBounded(data.email, 0, 200)
       && data.planId in ['starter', 'privacy', 'guard', 'max', 'monthly', 'quarterly', 'yearly']
-      && data.provider in ['redeem', 'admin', 'gpay', 'phonepe', 'card']
+      && data.provider in ['redeem', 'coins', 'admin', 'gpay', 'phonepe', 'card']
       && isStringBounded(data.paymentId, 1, 128)
       && data.redeemCodeHash is string && (data.redeemCodeHash == '' || data.redeemCodeHash.matches('^[a-f0-9]{64}$'))
       && data.amountInr is number && data.amountInr >= 0 && data.amountInr <= 100000
@@ -1178,6 +1178,28 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/redeemCodes/$(data.redeemCodeHash)).data.status == 'redeemed'
         && getAfter(/databases/$(database)/documents/redeemCodes/$(data.redeemCodeHash)).data.redeemedByUid == request.auth.uid
         && data.planId == getAfter(/databases/$(database)/documents/redeemCodes/$(data.redeemCodeHash)).data.planId;
+    }
+
+    function coinPremiumDurationDays(planId) {
+      return planId == 'starter' ? 150
+        : (planId == 'privacy' ? 75
+          : (planId == 'guard' ? 30
+            : (planId == 'max' ? 20 : 0)));
+    }
+
+    function isAtomicCoinRedeemEntitlement(data, userId) {
+      return data.provider == 'coins'
+        && data.revoked == false
+        && data.amountInr == 0
+        && data.redeemCodeHash == ''
+        && data.planId in ['starter', 'privacy', 'guard', 'max']
+        && data.paymentId.size() >= 8
+        && exists(/databases/$(database)/documents/arcadeWallets/$(userId))
+        && get(/databases/$(database)/documents/arcadeWallets/$(userId)).data.coins >= 10000
+        && getAfter(/databases/$(database)/documents/arcadeWallets/$(userId)).data.coins
+          == get(/databases/$(database)/documents/arcadeWallets/$(userId)).data.coins - 10000
+        && getAfter(/databases/$(database)/documents/arcadeWallets/$(userId)).data.lastRedeemPlanId == data.planId
+        && getAfter(/databases/$(database)/documents/arcadeWallets/$(userId)).data.lastRedeemNonce == data.paymentId;
     }
 
     // 11. Redeem Codes (SHA-256 hash doc IDs; 15-minute expiry enforced via server request.time)
@@ -1253,6 +1275,12 @@ service cloud.firestore {
               && incoming().expiresAtMs <= request.time.toMillis()
                 + (getAfter(/databases/$(database)/documents/redeemCodes/$(incoming().redeemCodeHash)).data.durationDays * 86400000)
                 + 600000)
+          || (isOwner(userId)
+              && isAtomicCoinRedeemEntitlement(incoming(), userId)
+              && incoming().expiresAtMs > request.time.toMillis()
+              && incoming().expiresAtMs <= request.time.toMillis()
+                + (coinPremiumDurationDays(incoming().planId) * 86400000)
+                + 600000)
         );
 
       allow update: if isValidId(userId)
@@ -1274,6 +1302,20 @@ service cloud.firestore {
                 ((existing().revoked == true || existing().expiresAtMs <= request.time.toMillis())
                   && incoming().expiresAtMs <= request.time.toMillis()
                     + (getAfter(/databases/$(database)/documents/redeemCodes/$(incoming().redeemCodeHash)).data.durationDays * 86400000)
+                    + 600000)
+              ))
+          || (isOwner(userId)
+              && isAtomicCoinRedeemEntitlement(incoming(), userId)
+              && incoming().expiresAtMs > request.time.toMillis()
+              && (
+                (existing().revoked == false && existing().expiresAtMs > request.time.toMillis()
+                  && incoming().expiresAtMs <= existing().expiresAtMs
+                    + (coinPremiumDurationDays(incoming().planId) * 86400000)
+                    + 600000)
+                ||
+                ((existing().revoked == true || existing().expiresAtMs <= request.time.toMillis())
+                  && incoming().expiresAtMs <= request.time.toMillis()
+                    + (coinPremiumDurationDays(incoming().planId) * 86400000)
                     + 600000)
               ))
         );
@@ -1696,6 +1738,195 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'apiBaseUrl', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // --- Cross-Device Arcade Coin Wallet (Anti-Cheat Rate & Atomic Redeem Guards) ---
+    function isValidArcadeWallet(data) {
+      return data.keys().hasAll([
+        'uid', 'coins', 'pendingCoins', 'totalClaimedCoins', 'xp',
+        'ownedCars', 'equippedCar', 'ownedBikes', 'equippedBike',
+        'carUpgrades', 'bikeUpgrades', 'completedLevels',
+        'lastDailyClaim', 'dailyStreak', 'lastRedeemAtMs',
+        'lastRedeemPlanId', 'lastRedeemNonce', 'garageInvestedCoins',
+        'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'uid', 'coins', 'pendingCoins', 'totalClaimedCoins', 'xp',
+        'ownedCars', 'equippedCar', 'ownedBikes', 'equippedBike',
+        'carUpgrades', 'bikeUpgrades', 'completedLevels',
+        'lastDailyClaim', 'dailyStreak', 'lastRedeemAtMs',
+        'lastRedeemPlanId', 'lastRedeemNonce', 'garageInvestedCoins',
+        'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && data.coins is number && data.coins >= 0 && data.coins <= 10000000
+      && data.pendingCoins is number && data.pendingCoins >= 0 && data.pendingCoins <= 500000
+      && data.totalClaimedCoins is number && data.totalClaimedCoins >= 0 && data.totalClaimedCoins <= 10000000
+      && data.xp is number && data.xp >= 0 && data.xp <= 50000000
+      && data.ownedCars is list && data.ownedCars.size() >= 1 && data.ownedCars.size() <= 150 && data.ownedCars[0] is string
+      && isStringBounded(data.equippedCar, 1, 64)
+      && data.ownedBikes is list && data.ownedBikes.size() >= 1 && data.ownedBikes.size() <= 150 && data.ownedBikes[0] is string
+      && isStringBounded(data.equippedBike, 1, 64)
+      && data.carUpgrades is map && data.carUpgrades.size() <= 150
+      && data.bikeUpgrades is map && data.bikeUpgrades.size() <= 150
+      && data.completedLevels is map && data.completedLevels.size() <= 20
+      && isStringBounded(data.lastDailyClaim, 0, 16)
+      && data.dailyStreak is number && data.dailyStreak >= 0 && data.dailyStreak <= 3650
+      && data.lastRedeemAtMs is number && data.lastRedeemAtMs >= 0
+      && data.lastRedeemPlanId in ['', 'starter', 'privacy', 'guard', 'max']
+      && isStringBounded(data.lastRedeemNonce, 0, 64)
+      && data.garageInvestedCoins is number && data.garageInvestedCoins >= 0 && data.garageInvestedCoins <= 10000000
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    match /arcadeWallets/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isValidArcadeWallet(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (isOwner(userId)
+              && incoming().coins == 250
+              && incoming().pendingCoins == 0
+              && incoming().totalClaimedCoins == 0
+              && incoming().garageInvestedCoins == 0
+              && incoming().ownedCars.size() == 1
+              && incoming().ownedBikes.size() == 1
+              && incoming().lastRedeemAtMs == 0
+              && incoming().lastRedeemPlanId == ''
+              && incoming().lastRedeemNonce == '')
+        );
+
+      allow update: if isValidId(userId)
+        && isValidArcadeWallet(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (isOwner(userId) && (
+            // Action 1: Earn pending coins from gameplay (capped +1200 per write, server-clock 2s cooldown)
+            (incoming().coins == existing().coins
+              && incoming().totalClaimedCoins == existing().totalClaimedCoins
+              && incoming().garageInvestedCoins == existing().garageInvestedCoins
+              && incoming().pendingCoins >= existing().pendingCoins
+              && incoming().pendingCoins <= existing().pendingCoins + 1200
+              && incoming().xp >= existing().xp
+              && incoming().xp <= existing().xp + 500
+              && request.time.toMillis() >= existing().updatedAt.toMillis() + 2000
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'pendingCoins', 'xp', 'completedLevels', 'lastDailyClaim', 'dailyStreak', 'updatedAt'
+              ]))
+            ||
+            // Action 2: Claim all pending coins into wallet (exact conservation of coins)
+            (existing().pendingCoins > 0
+              && incoming().pendingCoins == 0
+              && incoming().coins == existing().coins + existing().pendingCoins
+              && incoming().totalClaimedCoins == existing().totalClaimedCoins + existing().pendingCoins
+              && incoming().garageInvestedCoins == existing().garageInvestedCoins
+              && incoming().xp >= existing().xp
+              && incoming().xp <= existing().xp + 100
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'coins', 'pendingCoins', 'totalClaimedCoins', 'xp', 'updatedAt'
+              ]))
+            ||
+            // Action 3: Buy / upgrade vehicle (total coins + pending strictly cannot increase; ledger records exact spend)
+            (incoming().coins + incoming().pendingCoins <= existing().coins + existing().pendingCoins
+              && incoming().ownedCars.size() >= existing().ownedCars.size()
+              && incoming().ownedBikes.size() >= existing().ownedBikes.size()
+              && incoming().totalClaimedCoins >= existing().totalClaimedCoins
+              && incoming().totalClaimedCoins <= existing().totalClaimedCoins + existing().pendingCoins
+              && incoming().garageInvestedCoins
+                == existing().garageInvestedCoins
+                  + ((existing().coins + existing().pendingCoins) - (incoming().coins + incoming().pendingCoins))
+              && incoming().xp >= existing().xp
+              && incoming().xp <= existing().xp + 60
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'coins', 'pendingCoins', 'totalClaimedCoins', 'xp', 'garageInvestedCoins',
+                'ownedCars', 'equippedCar', 'ownedBikes', 'equippedBike',
+                'carUpgrades', 'bikeUpgrades', 'updatedAt'
+              ]))
+            ||
+            // Action 4: Sell vehicle (strictly bounded by real coins previously invested in garage)
+            (incoming().pendingCoins == existing().pendingCoins
+              && incoming().coins >= existing().coins
+              && (incoming().coins - existing().coins) <= existing().garageInvestedCoins
+              && incoming().garageInvestedCoins
+                == existing().garageInvestedCoins - (incoming().coins - existing().coins)
+              && (incoming().ownedCars.size() == existing().ownedCars.size() - 1
+                  || incoming().ownedBikes.size() == existing().ownedBikes.size() - 1)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'coins', 'garageInvestedCoins', 'ownedCars', 'equippedCar',
+                'ownedBikes', 'equippedBike', 'carUpgrades', 'bikeUpgrades', 'updatedAt'
+              ]))
+            ||
+            // Action 5: Equip owned vehicle only (no coin changes)
+            (incoming().coins == existing().coins
+              && incoming().pendingCoins == existing().pendingCoins
+              && incoming().garageInvestedCoins == existing().garageInvestedCoins
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'equippedCar', 'equippedBike', 'updatedAt'
+              ]))
+            ||
+            // Action 6: Atomic 10,000-coin burn linked synchronously to premiumEntitlements/{userId}
+            (existing().coins >= 10000
+              && incoming().coins == existing().coins - 10000
+              && incoming().pendingCoins == existing().pendingCoins
+              && incoming().totalClaimedCoins == existing().totalClaimedCoins
+              && incoming().garageInvestedCoins == existing().garageInvestedCoins
+              && incoming().lastRedeemPlanId in ['starter', 'privacy', 'guard', 'max']
+              && incoming().lastRedeemNonce.size() >= 8
+              && incoming().lastRedeemNonce != existing().lastRedeemNonce
+              && incoming().lastRedeemAtMs >= 1000000000000
+              && getAfter(/databases/$(database)/documents/premiumEntitlements/$(userId)).data.provider == 'coins'
+              && getAfter(/databases/$(database)/documents/premiumEntitlements/$(userId)).data.planId == incoming().lastRedeemPlanId
+              && getAfter(/databases/$(database)/documents/premiumEntitlements/$(userId)).data.paymentId == incoming().lastRedeemNonce
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'coins', 'lastRedeemAtMs', 'lastRedeemPlanId', 'lastRedeemNonce', 'updatedAt'
+              ]))
+          ))
+        );
+
+      allow delete: if false;
+    }
+
+    // --- Live Admin Vehicle Price & Speed Tuning (Admin write, verified users read) ---
+    function isValidArcadeTuning(data) {
+      return data.keys().hasAll(['carOverrides', 'bikeOverrides', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['carOverrides', 'bikeOverrides', 'createdAt', 'updatedAt'])
+        && data.carOverrides is map && data.carOverrides.size() <= 150
+        && data.bikeOverrides is map && data.bikeOverrides.size() <= 150
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /arcadeTuning/{tuningId} {
+      allow get: if isValidId(tuningId) && tuningId == 'global' && isVerifiedUser();
+      allow list: if false;
+
+      allow create: if isValidId(tuningId)
+        && tuningId == 'global'
+        && isAdmin()
+        && isValidArcadeTuning(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(tuningId)
+        && tuningId == 'global'
+        && isAdmin()
+        && isValidArcadeTuning(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'carOverrides', 'bikeOverrides', 'updatedAt'
         ]);
 
       allow delete: if false;

@@ -527,22 +527,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       displayError?.includes('auth/internal-error'));
 
   return (
-    <div className="min-h-[100dvh] relative overflow-y-auto bg-[#F4F4F5] dark:bg-[#0E1621] flex flex-col items-center justify-start sm:justify-center py-4 px-3 sm:p-6">
-      <div className="relative z-10 w-full max-w-[420px] bg-white dark:bg-[#17212B] rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.08)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.45)] border border-black/[0.06] dark:border-white/[0.07] overflow-hidden my-auto">
+    <div className="fixed inset-0 h-full w-full overflow-y-auto overscroll-y-contain bg-[#F4F4F5] dark:bg-[#0E1621] flex flex-col items-center justify-start py-4 px-3 sm:py-6 sm:px-6">
+      <div className="relative z-10 w-full max-w-[420px] shrink-0 bg-white dark:bg-[#17212B] rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.08)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.45)] border border-black/[0.06] dark:border-white/[0.07] my-auto">
         {/* Telegram Paper Plane Header */}
-        <div className="px-6 pt-5 pb-3 text-center">
-          <div className="w-14 h-14 mx-auto mb-2.5 rounded-full bg-[#3390EC] text-white flex items-center justify-center shadow-md shadow-[#3390EC]/25">
-            <Send className="w-6 h-6 -ml-0.5 mt-0.5" />
+        <div className="px-6 pt-4 pb-2.5 text-center">
+          <div className="w-12 h-12 mx-auto mb-2 rounded-full bg-[#3390EC] text-white flex items-center justify-center shadow-md shadow-[#3390EC]/25">
+            <Send className="w-5 h-5 -ml-0.5 mt-0.5" />
           </div>
-          <h1 className="text-[21px] font-bold text-[#0F1419] dark:text-white tracking-tight">
+          <h1 className="text-[20px] font-bold text-[#0F1419] dark:text-white tracking-tight">
             MingleWaveChat
           </h1>
-          <p className="text-xs text-[#707579] dark:text-[#7F91A4] mt-1 leading-relaxed">
+          <p className="text-[11.5px] text-[#707579] dark:text-[#7F91A4] mt-0.5 leading-snug">
             Fast, encrypted Telegram-style messaging, voice & video calls, and smart AI.
           </p>
         </div>
 
-        <div className="px-4 sm:px-6 pb-5 space-y-3">
+        <div className="px-4 sm:px-6 pb-5 space-y-2.5">
           {pendingQrLogin && (
             <div className="p-3.5 rounded-xl bg-[#3390EC]/10 border border-[#3390EC]/30 text-xs text-[#3390EC] dark:text-[#6AB2F2] space-y-1">
               <div className="font-semibold">

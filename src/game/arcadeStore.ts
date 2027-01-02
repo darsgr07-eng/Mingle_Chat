@@ -290,10 +290,218 @@ export const ARCADE_ACHIEVEMENTS: ArcadeAchievement[] = [
   { id: 'coin_collector', title: 'Coin Collector', description: 'Earn 500 total arcade coins.', rewardCoins: 200, icon: 'coins' },
 ];
 
+export interface VehicleUpgrades {
+  engine: number;   // 0..5 (+topSpeed & +accel)
+  turbo: number;    // 0..5 (+boostSpeed & +jumpBonus for bikes)
+  handling: number; // 0..5 (+handling)
+  nitro: number;    // 0..5 (less nitro drain / faster recharge)
+}
+
+export type UpgradeStatKey = keyof VehicleUpgrades;
+
+export const MAX_UPGRADE_LEVEL = 5;
+export const DEFAULT_UPGRADES: VehicleUpgrades = {
+  engine: 0,
+  turbo: 0,
+  handling: 0,
+  nitro: 0,
+};
+
+export const UPGRADE_COSTS = [150, 300, 520, 820, 1250];
+
+export function getUpgradeCost(currentLevel: number): number {
+  if (currentLevel >= MAX_UPGRADE_LEVEL) return 0;
+  return UPGRADE_COSTS[Math.max(0, Math.min(UPGRADE_COSTS.length - 1, currentLevel))];
+}
+
+function normalizeUpgrades(raw: unknown): VehicleUpgrades {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Partial<VehicleUpgrades>;
+  const clamp = (n: unknown) =>
+    Math.max(0, Math.min(MAX_UPGRADE_LEVEL, Math.floor(Number(n) || 0)));
+  return {
+    engine: clamp(o.engine),
+    turbo: clamp(o.turbo),
+    handling: clamp(o.handling),
+    nitro: clamp(o.nitro),
+  };
+}
+
+export interface VehicleTuningOverride {
+  price?: number;
+  topSpeed?: number;
+  boostSpeed?: number;
+}
+
+export interface ArcadeTuningConfig {
+  carOverrides: Record<string, VehicleTuningOverride>;
+  bikeOverrides: Record<string, VehicleTuningOverride>;
+}
+
+const TUNING_STORAGE_KEY = 'mingle_arcade_tuning_v1';
+const tuningListeners = new Set<(cfg: ArcadeTuningConfig) => void>();
+
+function sanitizeOverride(raw: unknown): VehicleTuningOverride | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const out: VehicleTuningOverride = {};
+  if (typeof o.price === 'number' && Number.isFinite(o.price)) {
+    out.price = Math.max(0, Math.min(1000000, Math.round(o.price)));
+  }
+  if (typeof o.topSpeed === 'number' && Number.isFinite(o.topSpeed)) {
+    out.topSpeed = Number(Math.max(10, Math.min(300, o.topSpeed)).toFixed(1));
+  }
+  if (typeof o.boostSpeed === 'number' && Number.isFinite(o.boostSpeed)) {
+    out.boostSpeed = Number(Math.max(12, Math.min(350, o.boostSpeed)).toFixed(1));
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+function loadCachedTuning(): ArcadeTuningConfig {
+  try {
+    const raw = localStorage.getItem(TUNING_STORAGE_KEY);
+    if (!raw) return { carOverrides: {}, bikeOverrides: {} };
+    const parsed = JSON.parse(raw) as Partial<ArcadeTuningConfig>;
+    const carOverrides: Record<string, VehicleTuningOverride> = {};
+    const bikeOverrides: Record<string, VehicleTuningOverride> = {};
+    if (parsed.carOverrides && typeof parsed.carOverrides === 'object') {
+      for (const [k, v] of Object.entries(parsed.carOverrides)) {
+        const clean = sanitizeOverride(v);
+        if (clean) carOverrides[k] = clean;
+      }
+    }
+    if (parsed.bikeOverrides && typeof parsed.bikeOverrides === 'object') {
+      for (const [k, v] of Object.entries(parsed.bikeOverrides)) {
+        const clean = sanitizeOverride(v);
+        if (clean) bikeOverrides[k] = clean;
+      }
+    }
+    return { carOverrides, bikeOverrides };
+  } catch {
+    return { carOverrides: {}, bikeOverrides: {} };
+  }
+}
+
+let activeTuning: ArcadeTuningConfig =
+  typeof window !== 'undefined' ? loadCachedTuning() : { carOverrides: {}, bikeOverrides: {} };
+
+export function getArcadeTuning(): ArcadeTuningConfig {
+  return activeTuning;
+}
+
+export function setArcadeTuning(next: ArcadeTuningConfig): void {
+  const carOverrides: Record<string, VehicleTuningOverride> = {};
+  const bikeOverrides: Record<string, VehicleTuningOverride> = {};
+  for (const [k, v] of Object.entries(next.carOverrides || {})) {
+    const clean = sanitizeOverride(v);
+    if (clean) carOverrides[k] = clean;
+  }
+  for (const [k, v] of Object.entries(next.bikeOverrides || {})) {
+    const clean = sanitizeOverride(v);
+    if (clean) bikeOverrides[k] = clean;
+  }
+  activeTuning = { carOverrides, bikeOverrides };
+  try {
+    localStorage.setItem(TUNING_STORAGE_KEY, JSON.stringify(activeTuning));
+  } catch {
+    // ignore storage errors
+  }
+  tuningListeners.forEach((fn) => fn(activeTuning));
+}
+
+export function onArcadeTuningUpdated(listener: (cfg: ArcadeTuningConfig) => void): () => void {
+  tuningListeners.add(listener);
+  return () => {
+    tuningListeners.delete(listener);
+  };
+}
+
+export function getTunedCarSpec(spec: CarSpec): CarSpec {
+  const ov = activeTuning.carOverrides[spec.id];
+  if (!ov) return spec;
+  const price = ov.price !== undefined && spec.id !== 'hatchback' ? ov.price : spec.price;
+  const topSpeed = ov.topSpeed !== undefined ? ov.topSpeed : spec.topSpeed;
+  const boostSpeed = ov.boostSpeed !== undefined ? ov.boostSpeed : Math.max(spec.boostSpeed, topSpeed + 12);
+  return {
+    ...spec,
+    price,
+    topSpeed,
+    boostSpeed,
+  };
+}
+
+export function getTunedBikeSpec(spec: BikeSpec): BikeSpec {
+  const ov = activeTuning.bikeOverrides[spec.id];
+  if (!ov) return spec;
+  const price = ov.price !== undefined && spec.id !== 'dirt' ? ov.price : spec.price;
+  const topSpeed = ov.topSpeed !== undefined ? ov.topSpeed : spec.topSpeed;
+  const boostSpeed = ov.boostSpeed !== undefined ? ov.boostSpeed : Math.max(spec.boostSpeed, topSpeed + 12);
+  return {
+    ...spec,
+    price,
+    topSpeed,
+    boostSpeed,
+  };
+}
+
+export function getEffectiveCarSpec(spec: CarSpec, upg?: VehicleUpgrades): CarSpec {
+  const tuned = getTunedCarSpec(spec);
+  const u = upg ?? DEFAULT_UPGRADES;
+  return {
+    ...tuned,
+    topSpeed: Number((tuned.topSpeed * (1 + u.engine * 0.055)).toFixed(1)),
+    accel: Number((tuned.accel * (1 + u.engine * 0.06 + u.turbo * 0.025)).toFixed(1)),
+    boostSpeed: Number((tuned.boostSpeed * (1 + u.turbo * 0.065 + u.engine * 0.025)).toFixed(1)),
+    handling: Number((tuned.handling * (1 + u.handling * 0.055)).toFixed(2)),
+    nitroDrain: Number(Math.max(6, tuned.nitroDrain * (1 - u.nitro * 0.11)).toFixed(1)),
+  };
+}
+
+export function getEffectiveBikeSpec(spec: BikeSpec, upg?: VehicleUpgrades): BikeSpec {
+  const tuned = getTunedBikeSpec(spec);
+  const u = upg ?? DEFAULT_UPGRADES;
+  return {
+    ...tuned,
+    topSpeed: Number((tuned.topSpeed * (1 + u.engine * 0.055)).toFixed(1)),
+    accel: Number((tuned.accel * (1 + u.engine * 0.06 + u.turbo * 0.025)).toFixed(1)),
+    boostSpeed: Number((tuned.boostSpeed * (1 + u.turbo * 0.065 + u.engine * 0.025)).toFixed(1)),
+    handling: Number((tuned.handling * (1 + u.handling * 0.055)).toFixed(2)),
+    jumpBonus: Number((tuned.jumpBonus * (1 + u.nitro * 0.05)).toFixed(2)),
+  };
+}
+
+function totalInvestedUpgradeCoins(u: VehicleUpgrades): number {
+  let sum = 0;
+  for (const key of ['engine', 'turbo', 'handling', 'nitro'] as UpgradeStatKey[]) {
+    for (let i = 0; i < u[key]; i++) sum += UPGRADE_COSTS[i] ?? 0;
+  }
+  return sum;
+}
+
+export function getCarSellPrice(carId: string, upg?: VehicleUpgrades): number {
+  if (carId === 'hatchback') return 0; // Starter car cannot be sold
+  const base = CAR_FLEET.find((c) => c.id === carId);
+  if (!base) return 0;
+  const spec = getTunedCarSpec(base);
+  if (spec.price <= 0) return 0;
+  const u = upg ?? DEFAULT_UPGRADES;
+  return Math.round(spec.price * 0.65 + totalInvestedUpgradeCoins(u) * 0.5);
+}
+
+export function getBikeSellPrice(bikeId: string, upg?: VehicleUpgrades): number {
+  if (bikeId === 'dirt') return 0; // Starter bike cannot be sold
+  const base = BIKE_FLEET.find((b) => b.id === bikeId);
+  if (!base) return 0;
+  const spec = getTunedBikeSpec(base);
+  if (spec.price <= 0) return 0;
+  const u = upg ?? DEFAULT_UPGRADES;
+  return Math.round(spec.price * 0.65 + totalInvestedUpgradeCoins(u) * 0.5);
+}
+
 export interface ArcadeProfile {
   xp: number;
   coins: number;
   pendingCoins: number;
+  totalClaimedCoins: number;
   gamesPlayed: number;
   highScores: Record<string, number>;
   bestTimesMs: Record<string, number>;
@@ -306,6 +514,8 @@ export interface ArcadeProfile {
   equippedCar: string;
   ownedBikes: string[];
   equippedBike: string;
+  carUpgrades: Record<string, VehicleUpgrades>;
+  bikeUpgrades: Record<string, VehicleUpgrades>;
   mcBlocksMined: number;
   mcBlocksPlaced: number;
   completedLevels: Record<string, number[]>;
@@ -317,6 +527,7 @@ const DEFAULT_PROFILE: ArcadeProfile = {
   xp: 0,
   coins: 250,
   pendingCoins: 0,
+  totalClaimedCoins: 0,
   gamesPlayed: 0,
   highScores: {},
   bestTimesMs: {},
@@ -329,6 +540,8 @@ const DEFAULT_PROFILE: ArcadeProfile = {
   equippedCar: 'hatchback',
   ownedBikes: ['dirt'],
   equippedBike: 'dirt',
+  carUpgrades: {},
+  bikeUpgrades: {},
   mcBlocksMined: 0,
   mcBlocksPlaced: 0,
   completedLevels: {},
@@ -362,10 +575,25 @@ export function loadArcadeProfile(): ArcadeProfile {
     const ownedBikes = Array.isArray(parsed.ownedBikes) && parsed.ownedBikes.length > 0
       ? Array.from(new Set(['dirt', ...parsed.ownedBikes]))
       : ['dirt'];
+    const carUpgrades: Record<string, VehicleUpgrades> = {};
+    if (parsed.carUpgrades && typeof parsed.carUpgrades === 'object') {
+      for (const [k, v] of Object.entries(parsed.carUpgrades)) {
+        carUpgrades[k] = normalizeUpgrades(v);
+      }
+    }
+    const bikeUpgrades: Record<string, VehicleUpgrades> = {};
+    if (parsed.bikeUpgrades && typeof parsed.bikeUpgrades === 'object') {
+      for (const [k, v] of Object.entries(parsed.bikeUpgrades)) {
+        bikeUpgrades[k] = normalizeUpgrades(v);
+      }
+    }
+    const coins = typeof parsed.coins === 'number' ? parsed.coins : 250;
     return {
       xp: typeof parsed.xp === 'number' ? parsed.xp : 0,
-      coins: typeof parsed.coins === 'number' ? parsed.coins : 250,
+      coins,
       pendingCoins: typeof parsed.pendingCoins === 'number' ? Math.max(0, parsed.pendingCoins) : 0,
+      totalClaimedCoins:
+        typeof parsed.totalClaimedCoins === 'number' ? Math.max(0, parsed.totalClaimedCoins) : 0,
       gamesPlayed: typeof parsed.gamesPlayed === 'number' ? parsed.gamesPlayed : 0,
       highScores: parsed.highScores && typeof parsed.highScores === 'object' ? parsed.highScores : {},
       bestTimesMs: parsed.bestTimesMs && typeof parsed.bestTimesMs === 'object' ? parsed.bestTimesMs : {},
@@ -382,6 +610,8 @@ export function loadArcadeProfile(): ArcadeProfile {
       equippedBike: typeof parsed.equippedBike === 'string' && ownedBikes.includes(parsed.equippedBike)
         ? parsed.equippedBike
         : 'dirt',
+      carUpgrades,
+      bikeUpgrades,
       mcBlocksMined: typeof parsed.mcBlocksMined === 'number' ? parsed.mcBlocksMined : 0,
       mcBlocksPlaced: typeof parsed.mcBlocksPlaced === 'number' ? parsed.mcBlocksPlaced : 0,
       completedLevels:
@@ -400,6 +630,74 @@ export function saveArcadeProfile(profile: ArcadeProfile): void {
   } catch {
     // ignore quota errors
   }
+}
+
+export interface CloudWalletSyncSlice {
+  coins: number;
+  pendingCoins: number;
+  totalClaimedCoins: number;
+  xp: number;
+  ownedCars: string[];
+  equippedCar: string;
+  ownedBikes: string[];
+  equippedBike: string;
+  carUpgrades: Record<string, VehicleUpgrades>;
+  bikeUpgrades: Record<string, VehicleUpgrades>;
+  completedLevels: Record<string, number[]>;
+  lastDailyClaim: string;
+  dailyStreak: number;
+}
+
+export interface ArcadeSyncHooks {
+  onEarnPending?: (
+    deltaCoins: number,
+    deltaXp: number,
+    extra?: {
+      completedLevels?: Record<string, number[]>;
+      lastDailyClaim?: string;
+      dailyStreak?: number;
+    },
+  ) => void;
+  onGarageSpend?: (price: number, profileAfter: ArcadeProfile, xpBonus?: number) => void;
+  onGarageSell?: (earned: number, profileAfter: ArcadeProfile) => void;
+  onEquip?: (equipped: { equippedCar?: string; equippedBike?: string }) => void;
+}
+
+let activeSyncHooks: ArcadeSyncHooks | null = null;
+const profileChangeListeners = new Set<(profile: ArcadeProfile) => void>();
+
+export function setArcadeSyncHooks(hooks: ArcadeSyncHooks | null): void {
+  activeSyncHooks = hooks;
+}
+
+export function onArcadeProfileUpdated(listener: (profile: ArcadeProfile) => void): () => void {
+  profileChangeListeners.add(listener);
+  return () => {
+    profileChangeListeners.delete(listener);
+  };
+}
+
+export function applyCloudWalletToLocal(wallet: CloudWalletSyncSlice): ArcadeProfile {
+  const cur = loadArcadeProfile();
+  const next: ArcadeProfile = {
+    ...cur,
+    coins: Math.max(0, Math.floor(wallet.coins)),
+    pendingCoins: Math.max(0, Math.floor(wallet.pendingCoins)),
+    totalClaimedCoins: Math.max(0, Math.floor(wallet.totalClaimedCoins)),
+    xp: Math.max(0, Math.floor(wallet.xp)),
+    ownedCars: Array.from(new Set(['hatchback', ...wallet.ownedCars])),
+    equippedCar: wallet.ownedCars.includes(wallet.equippedCar) ? wallet.equippedCar : 'hatchback',
+    ownedBikes: Array.from(new Set(['dirt', ...wallet.ownedBikes])),
+    equippedBike: wallet.ownedBikes.includes(wallet.equippedBike) ? wallet.equippedBike : 'dirt',
+    carUpgrades: wallet.carUpgrades || {},
+    bikeUpgrades: wallet.bikeUpgrades || {},
+    completedLevels: wallet.completedLevels || cur.completedLevels,
+    lastDailyClaim: wallet.lastDailyClaim || cur.lastDailyClaim,
+    dailyStreak: typeof wallet.dailyStreak === 'number' ? wallet.dailyStreak : cur.dailyStreak,
+  };
+  saveArcadeProfile(next);
+  profileChangeListeners.forEach((fn) => fn(next));
+  return next;
 }
 
 export function getArcadeLevel(xp: number): { level: number; currentXp: number; neededXp: number; rank: string } {
@@ -425,19 +723,29 @@ export function completeGameLevel(
     ? [...profile.completedLevels[gameId]]
     : [];
   const firstClear = !list.includes(levelNum);
+  let deltaCoins = 0;
+  let deltaXp = 0;
   if (firstClear) {
     list.push(levelNum);
     list.sort((a, b) => a - b);
     profile.completedLevels[gameId] = list;
-    profile.pendingCoins += rewardCoins;
-    profile.xp += 60 + levelNum * 15;
+    deltaCoins = rewardCoins;
+    deltaXp = 60 + levelNum * 15;
+    profile.pendingCoins += deltaCoins;
+    profile.xp += deltaXp;
     profile.totalWins += 1;
   } else {
-    profile.pendingCoins += Math.round(rewardCoins * 0.25);
-    profile.xp += 20;
+    deltaCoins = Math.round(rewardCoins * 0.25);
+    deltaXp = 20;
+    profile.pendingCoins += deltaCoins;
+    profile.xp += deltaXp;
   }
-  checkAchievements(profile);
+  const newlyUnlocked = checkAchievements(profile);
+  const achCoins = newlyUnlocked.reduce((sum, a) => sum + a.rewardCoins, 0);
   saveArcadeProfile(profile);
+  activeSyncHooks?.onEarnPending?.(deltaCoins + achCoins, deltaXp, {
+    completedLevels: profile.completedLevels,
+  });
   return { profile, firstClear };
 }
 
@@ -476,10 +784,16 @@ function checkAchievements(profile: ArcadeProfile): ArcadeAchievement[] {
 
 export function addPendingCoins(amount: number, xpBonus = 0): ArcadeProfile {
   const profile = loadArcadeProfile();
-  if (amount > 0) profile.pendingCoins += Math.round(amount);
-  if (xpBonus > 0) profile.xp += Math.round(xpBonus);
-  checkAchievements(profile);
+  const safeCoins = amount > 0 ? Math.round(amount) : 0;
+  const safeXp = xpBonus > 0 ? Math.round(xpBonus) : 0;
+  if (safeCoins > 0) profile.pendingCoins += safeCoins;
+  if (safeXp > 0) profile.xp += safeXp;
+  const newlyUnlocked = checkAchievements(profile);
+  const achCoins = newlyUnlocked.reduce((sum, a) => sum + a.rewardCoins, 0);
   saveArcadeProfile(profile);
+  if (safeCoins + achCoins > 0 || safeXp > 0) {
+    activeSyncHooks?.onEarnPending?.(safeCoins + achCoins, safeXp);
+  }
   return profile;
 }
 
@@ -488,12 +802,31 @@ export function claimAllPendingCoins(): { profile: ArcadeProfile; claimed: numbe
   const claimed = Math.max(0, Math.round(profile.pendingCoins));
   if (claimed > 0) {
     profile.coins += claimed;
+    profile.totalClaimedCoins = (profile.totalClaimedCoins || 0) + claimed;
     profile.pendingCoins = 0;
     profile.xp += Math.min(80, Math.max(10, Math.floor(claimed / 5)));
     checkAchievements(profile);
     saveArcadeProfile(profile);
   }
   return { profile, claimed };
+}
+
+export function spendCoinsForPremium(cost = 10000): { ok: boolean; message: string; profile: ArcadeProfile } {
+  const profile = loadArcadeProfile();
+  if (profile.coins < cost) {
+    const short = cost - profile.coins;
+    return { ok: false, message: `Claim ${short} more coins into your wallet first.`, profile };
+  }
+  profile.coins -= cost;
+  saveArcadeProfile(profile);
+  return { ok: true, message: `Spent ${cost} coins for Premium!`, profile };
+}
+
+export function refundCoinsForPremium(amount = 10000): ArcadeProfile {
+  const profile = loadArcadeProfile();
+  profile.coins += Math.max(0, Math.round(amount));
+  saveArcadeProfile(profile);
+  return profile;
 }
 
 export function recordMinecraftBlock(
@@ -503,21 +836,27 @@ export function recordMinecraftBlock(
   const profile = loadArcadeProfile();
   if (action === 'mine') profile.mcBlocksMined += 1;
   else profile.mcBlocksPlaced += 1;
-  profile.pendingCoins += Math.max(1, Math.round(coinReward));
-  profile.xp += action === 'mine' ? 4 : 3;
-  checkAchievements(profile);
+  const safeCoins = Math.max(1, Math.round(coinReward));
+  const safeXp = action === 'mine' ? 4 : 3;
+  profile.pendingCoins += safeCoins;
+  profile.xp += safeXp;
+  const newlyUnlocked = checkAchievements(profile);
+  const achCoins = newlyUnlocked.reduce((sum, a) => sum + a.rewardCoins, 0);
   saveArcadeProfile(profile);
+  activeSyncHooks?.onEarnPending?.(safeCoins + achCoins, safeXp);
   return profile;
 }
 
 export function buyOrEquipCar(carId: string): { ok: boolean; message: string; profile: ArcadeProfile } {
   const profile = loadArcadeProfile();
-  const spec = CAR_FLEET.find((c) => c.id === carId);
-  if (!spec) return { ok: false, message: 'Vehicle not found.', profile };
+  const base = CAR_FLEET.find((c) => c.id === carId);
+  if (!base) return { ok: false, message: 'Vehicle not found.', profile };
+  const spec = getTunedCarSpec(base);
 
   if (profile.ownedCars.includes(carId)) {
     profile.equippedCar = carId;
     saveArcadeProfile(profile);
+    activeSyncHooks?.onEquip?.({ equippedCar: carId });
     return { ok: true, message: `${spec.name} equipped!`, profile };
   }
 
@@ -527,25 +866,31 @@ export function buyOrEquipCar(carId: string): { ok: boolean; message: string; pr
     return { ok: false, message: `Need ${short} more coins.`, profile };
   }
   if (profile.coins < spec.price) {
+    profile.totalClaimedCoins = (profile.totalClaimedCoins || 0) + profile.pendingCoins;
     profile.coins += profile.pendingCoins;
     profile.pendingCoins = 0;
   }
   profile.coins -= spec.price;
   profile.ownedCars.push(carId);
   profile.equippedCar = carId;
-  checkAchievements(profile);
+  const newlyUnlocked = checkAchievements(profile);
+  const achCoins = newlyUnlocked.reduce((sum, a) => sum + a.rewardCoins, 0);
   saveArcadeProfile(profile);
+  activeSyncHooks?.onGarageSpend?.(spec.price, profile, 0);
+  if (achCoins > 0) activeSyncHooks?.onEarnPending?.(achCoins, 0);
   return { ok: true, message: `Unlocked ${spec.name}!`, profile };
 }
 
 export function buyOrEquipBike(bikeId: string): { ok: boolean; message: string; profile: ArcadeProfile } {
   const profile = loadArcadeProfile();
-  const spec = BIKE_FLEET.find((b) => b.id === bikeId);
-  if (!spec) return { ok: false, message: 'Bike not found.', profile };
+  const base = BIKE_FLEET.find((b) => b.id === bikeId);
+  if (!base) return { ok: false, message: 'Bike not found.', profile };
+  const spec = getTunedBikeSpec(base);
 
   if (profile.ownedBikes.includes(bikeId)) {
     profile.equippedBike = bikeId;
     saveArcadeProfile(profile);
+    activeSyncHooks?.onEquip?.({ equippedBike: bikeId });
     return { ok: true, message: `${spec.name} equipped!`, profile };
   }
 
@@ -554,15 +899,131 @@ export function buyOrEquipBike(bikeId: string): { ok: boolean; message: string; 
     return { ok: false, message: `Need ${short} more coins.`, profile };
   }
   if (profile.coins < spec.price) {
+    profile.totalClaimedCoins = (profile.totalClaimedCoins || 0) + profile.pendingCoins;
     profile.coins += profile.pendingCoins;
     profile.pendingCoins = 0;
   }
   profile.coins -= spec.price;
   profile.ownedBikes.push(bikeId);
   profile.equippedBike = bikeId;
-  checkAchievements(profile);
+  const newlyUnlocked = checkAchievements(profile);
+  const achCoins = newlyUnlocked.reduce((sum, a) => sum + a.rewardCoins, 0);
   saveArcadeProfile(profile);
+  activeSyncHooks?.onGarageSpend?.(spec.price, profile, 0);
+  if (achCoins > 0) activeSyncHooks?.onEarnPending?.(achCoins, 0);
   return { ok: true, message: `Unlocked ${spec.name}!`, profile };
+}
+
+export function upgradeCar(
+  carId: string,
+  stat: UpgradeStatKey,
+): { ok: boolean; message: string; profile: ArcadeProfile } {
+  const profile = loadArcadeProfile();
+  if (!profile.ownedCars.includes(carId)) {
+    return { ok: false, message: 'Buy this car first to upgrade it.', profile };
+  }
+  const cur = normalizeUpgrades(profile.carUpgrades[carId]);
+  if (cur[stat] >= MAX_UPGRADE_LEVEL) {
+    return { ok: false, message: `${stat.toUpperCase()} is already MAX level!`, profile };
+  }
+  const cost = getUpgradeCost(cur[stat]);
+  if (profile.coins + profile.pendingCoins < cost) {
+    return { ok: false, message: `Need ${cost - (profile.coins + profile.pendingCoins)} more coins.`, profile };
+  }
+  if (profile.coins < cost) {
+    profile.totalClaimedCoins = (profile.totalClaimedCoins || 0) + profile.pendingCoins;
+    profile.coins += profile.pendingCoins;
+    profile.pendingCoins = 0;
+  }
+  profile.coins -= cost;
+  cur[stat] += 1;
+  profile.carUpgrades[carId] = cur;
+  profile.xp += 25;
+  saveArcadeProfile(profile);
+  activeSyncHooks?.onGarageSpend?.(cost, profile, 25);
+  return { ok: true, message: `Upgraded ${stat.toUpperCase()} to Lv ${cur[stat]}!`, profile };
+}
+
+export function upgradeBike(
+  bikeId: string,
+  stat: UpgradeStatKey,
+): { ok: boolean; message: string; profile: ArcadeProfile } {
+  const profile = loadArcadeProfile();
+  if (!profile.ownedBikes.includes(bikeId)) {
+    return { ok: false, message: 'Buy this bike first to upgrade it.', profile };
+  }
+  const cur = normalizeUpgrades(profile.bikeUpgrades[bikeId]);
+  if (cur[stat] >= MAX_UPGRADE_LEVEL) {
+    return { ok: false, message: `${stat.toUpperCase()} is already MAX level!`, profile };
+  }
+  const cost = getUpgradeCost(cur[stat]);
+  if (profile.coins + profile.pendingCoins < cost) {
+    return { ok: false, message: `Need ${cost - (profile.coins + profile.pendingCoins)} more coins.`, profile };
+  }
+  if (profile.coins < cost) {
+    profile.totalClaimedCoins = (profile.totalClaimedCoins || 0) + profile.pendingCoins;
+    profile.coins += profile.pendingCoins;
+    profile.pendingCoins = 0;
+  }
+  profile.coins -= cost;
+  cur[stat] += 1;
+  profile.bikeUpgrades[bikeId] = cur;
+  profile.xp += 25;
+  saveArcadeProfile(profile);
+  activeSyncHooks?.onGarageSpend?.(cost, profile, 25);
+  return { ok: true, message: `Upgraded ${stat.toUpperCase()} to Lv ${cur[stat]}!`, profile };
+}
+
+export function sellCar(carId: string): { ok: boolean; message: string; profile: ArcadeProfile; earned: number } {
+  const profile = loadArcadeProfile();
+  if (carId === 'hatchback') {
+    return { ok: false, message: 'Starter car cannot be sold.', profile, earned: 0 };
+  }
+  if (!profile.ownedCars.includes(carId)) {
+    return { ok: false, message: 'You do not own this car.', profile, earned: 0 };
+  }
+  const spec = CAR_FLEET.find((c) => c.id === carId);
+  const earned = getCarSellPrice(carId, profile.carUpgrades[carId]);
+  profile.ownedCars = profile.ownedCars.filter((id) => id !== carId);
+  delete profile.carUpgrades[carId];
+  if (profile.equippedCar === carId) {
+    profile.equippedCar = profile.ownedCars[0] || 'hatchback';
+  }
+  profile.coins += earned;
+  saveArcadeProfile(profile);
+  activeSyncHooks?.onGarageSell?.(earned, profile);
+  return {
+    ok: true,
+    message: `Sold ${spec?.name || 'Car'} for +${earned} Coins!`,
+    profile,
+    earned,
+  };
+}
+
+export function sellBike(bikeId: string): { ok: boolean; message: string; profile: ArcadeProfile; earned: number } {
+  const profile = loadArcadeProfile();
+  if (bikeId === 'dirt') {
+    return { ok: false, message: 'Starter bike cannot be sold.', profile, earned: 0 };
+  }
+  if (!profile.ownedBikes.includes(bikeId)) {
+    return { ok: false, message: 'You do not own this bike.', profile, earned: 0 };
+  }
+  const spec = BIKE_FLEET.find((b) => b.id === bikeId);
+  const earned = getBikeSellPrice(bikeId, profile.bikeUpgrades[bikeId]);
+  profile.ownedBikes = profile.ownedBikes.filter((id) => id !== bikeId);
+  delete profile.bikeUpgrades[bikeId];
+  if (profile.equippedBike === bikeId) {
+    profile.equippedBike = profile.ownedBikes[0] || 'dirt';
+  }
+  profile.coins += earned;
+  saveArcadeProfile(profile);
+  activeSyncHooks?.onGarageSell?.(earned, profile);
+  return {
+    ok: true,
+    message: `Sold ${spec?.name || 'Bike'} for +${earned} Coins!`,
+    profile,
+    earned,
+  };
 }
 
 export function recordGameLaunch(gameId: string): { profile: ArcadeProfile; unlocked: ArcadeAchievement[] } {
@@ -573,7 +1034,9 @@ export function recordGameLaunch(gameId: string): { profile: ArcadeProfile; unlo
     profile.playedGameIds.push(gameId);
   }
   const unlocked = checkAchievements(profile);
+  const achCoins = unlocked.reduce((sum, a) => sum + a.rewardCoins, 0);
   saveArcadeProfile(profile);
+  activeSyncHooks?.onEarnPending?.(achCoins, 15);
   return { profile, unlocked };
 }
 
@@ -600,14 +1063,13 @@ export function recordGameResult(
   const xpGain = options?.xpBonus ?? (options?.isWin ? 40 : 20);
   const coinGain = options?.coinBonus ?? (options?.isWin ? 35 : Math.max(8, Math.min(45, Math.floor(score / 8))));
   profile.xp += xpGain;
-  if (options?.claimable === false) {
-    profile.coins += coinGain;
-  } else {
-    profile.pendingCoins += coinGain;
-  }
+  // Route all gameplay rewards through claimable pendingCoins so cloud sync enforces strict conservation
+  profile.pendingCoins += coinGain;
 
   const unlocked = checkAchievements(profile);
+  const achCoins = unlocked.reduce((sum, a) => sum + a.rewardCoins, 0);
   saveArcadeProfile(profile);
+  activeSyncHooks?.onEarnPending?.(coinGain + achCoins, xpGain);
   return { profile, isNewBest, unlocked };
 }
 
@@ -621,10 +1083,16 @@ export function claimDailyReward(bonusCoins: number): ArcadeProfile {
   const streak = profile.lastDailyClaim === yesterdayKey() ? profile.dailyStreak + 1 : 1;
   profile.dailyStreak = streak;
   profile.lastDailyClaim = todayKey();
-  profile.pendingCoins += bonusCoins + Math.min(streak * 15, 100);
+  const reward = bonusCoins + Math.min(streak * 15, 100);
+  profile.pendingCoins += reward;
   profile.xp += 35;
-  checkAchievements(profile);
+  const newlyUnlocked = checkAchievements(profile);
+  const achCoins = newlyUnlocked.reduce((sum, a) => sum + a.rewardCoins, 0);
   saveArcadeProfile(profile);
+  activeSyncHooks?.onEarnPending?.(reward + achCoins, 35, {
+    lastDailyClaim: profile.lastDailyClaim,
+    dailyStreak: profile.dailyStreak,
+  });
   return profile;
 }
 

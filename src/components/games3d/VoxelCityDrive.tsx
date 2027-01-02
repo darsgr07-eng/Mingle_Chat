@@ -18,8 +18,11 @@ import {
   Search,
   Sun,
   Sunset,
+  Trash2,
+  Users,
   Volume2,
   VolumeX,
+  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -30,13 +33,31 @@ import {
   CITY_DRIVE_LEVELS,
   claimAllPendingCoins,
   completeGameLevel,
+  DEFAULT_UPGRADES,
+  getCarSellPrice,
+  getEffectiveCarSpec,
+  getUpgradeCost,
   isArcadeMuted,
   loadArcadeProfile,
+  MAX_UPGRADE_LEVEL,
+  onArcadeTuningUpdated,
   recordGameResult,
+  sellCar,
   setArcadeMuted,
+  upgradeCar,
   type CarSpec,
   type GameLevelDef,
+  type UpgradeStatKey,
+  type VehicleUpgrades,
 } from '../../game/arcadeStore';
+import {
+  createCheckeredFinishArch,
+  createNameTagSprite,
+  getRacingWsUrl,
+  type RaceFinishResult,
+  type RacerState,
+  type RaceRoomState,
+} from '../../game/racingClient';
 import {
   LevelCompleteModal,
   LevelObjectiveBar,
@@ -47,6 +68,7 @@ import {
   RideSetupModal,
 } from './RideSetupModal';
 import { GameStartLobby } from './GameStartLobby';
+import { RaceHudOverlay, RaceRoomBrowserModal } from './MultiplayerRacePanel';
 import {
   cancelNextTick,
   createCarInteriorRig,
@@ -64,6 +86,8 @@ import {
 interface VoxelCityDriveProps {
   onExit: () => void;
   onScoreSaved?: () => void;
+  playerName?: string;
+  playerUid?: string;
 }
 
 const CAR_COLORS = [
@@ -111,7 +135,12 @@ function getGear(speed: number): string {
   return '6';
 }
 
-export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreSaved }) => {
+export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({
+  onExit,
+  onScoreSaved,
+  playerName = 'Racer',
+  playerUid = '',
+}) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const minimapRef = useRef<HTMLCanvasElement>(null);
 
@@ -123,6 +152,8 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
   const [pendingCoins, setPendingCoins] = useState(initialProfile.pendingCoins);
   const [ownedCars, setOwnedCars] = useState<string[]>(initialProfile.ownedCars);
   const [equippedCarId, setEquippedCarId] = useState(initialProfile.equippedCar);
+  const [carUpgrades, setCarUpgrades] = useState<Record<string, VehicleUpgrades>>(initialProfile.carUpgrades);
+  const [confirmSellId, setConfirmSellId] = useState<string | null>(null);
   const [bestCoins, setBestCoins] = useState(initialProfile.highScores.city_drive ?? 0);
   const [nitro, setNitro] = useState(100);
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('day');
@@ -138,6 +169,11 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
   const [autoGas, setAutoGas] = useState(false);
   const [showSetup, setShowSetup] = useState(false);
   const [showLobby, setShowLobby] = useState(true);
+  const [showRaceBrowser, setShowRaceBrowser] = useState(false);
+  const [activeRaceRoom, setActiveRaceRoom] = useState<RaceRoomState | null>(null);
+  const [raceConnected, setRaceConnected] = useState(false);
+  const [raceClientId, setRaceClientId] = useState<string | null>(null);
+  const [countdownSec, setCountdownSec] = useState(0);
   const [rideConfig, setRideConfig] = useState<RideConfig>({
     mode: 'career',
     zone: 'highway',
@@ -162,11 +198,19 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
     reward: number;
   } | null>(null);
 
+  const [tuningTick, setTuningTick] = useState(0);
+  useEffect(() => onArcadeTuningUpdated(() => setTuningTick((t) => t + 1)), []);
+
   const activeLevelDef: GameLevelDef =
     CITY_DRIVE_LEVELS.find((l) => l.level === activeLevelNum) ?? CITY_DRIVE_LEVELS[0];
 
-  const equippedCar: CarSpec =
+  void tuningTick;
+  const baseEquippedCar: CarSpec =
     CAR_FLEET.find((c) => c.id === equippedCarId) ?? CAR_FLEET[0];
+  const equippedCar: CarSpec = getEffectiveCarSpec(
+    baseEquippedCar,
+    carUpgrades[baseEquippedCar.id],
+  );
 
   const onScoreSavedRef = useRef(onScoreSaved);
   useEffect(() => {
@@ -241,12 +285,22 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
     }
   };
 
+  const raceWsRef = useRef<WebSocket | null>(null);
+  const raceClientIdRef = useRef<string | null>(null);
+  const raceRemotePlayersRef = useRef<Map<string, RacerState>>(new Map());
+  const raceFinishArchPosRef = useRef<{ x: number; z: number } | null>(null);
+  const raceTeleportRef = useRef<{ x: number; z: number; yaw: number } | null>(null);
+  const raceStatusRef = useRef<RaceRoomState['status'] | null>(null);
+  const selfPoseRef = useRef({ x: 0, y: 0, z: -200, yaw: 0, speedKmh: 0 });
+  const awardedFinishIdsRef = useRef<Set<string>>(new Set());
+
   const syncProfileUi = () => {
     const p = loadArcadeProfile();
     setWalletCoins(p.coins);
     setPendingCoins(p.pendingCoins);
     setOwnedCars(p.ownedCars);
     setEquippedCarId(p.equippedCar);
+    setCarUpgrades(p.carUpgrades);
     setBestCoins(p.highScores.city_drive ?? 0);
     setCompletedLevels(p.completedLevels.city_drive ?? []);
   };
@@ -269,12 +323,206 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
     if (res.ok) {
       arcadeSfx.win();
       setCarColorIdx(0);
+      setConfirmSellId(null);
       syncProfileUi();
       onScoreSavedRef.current?.();
     } else {
       arcadeSfx.lose();
     }
   };
+
+  const handleUpgradeCar = (carId: string, stat: UpgradeStatKey) => {
+    const res = upgradeCar(carId, stat);
+    setGarageMsg(res.message);
+    window.setTimeout(() => setGarageMsg(null), 2200);
+    if (res.ok) {
+      arcadeSfx.win();
+      syncProfileUi();
+      onScoreSavedRef.current?.();
+    } else {
+      arcadeSfx.lose();
+    }
+  };
+
+  const handleSellCar = (carId: string) => {
+    if (confirmSellId !== carId) {
+      setConfirmSellId(carId);
+      return;
+    }
+    const res = sellCar(carId);
+    setConfirmSellId(null);
+    setGarageMsg(res.message);
+    window.setTimeout(() => setGarageMsg(null), 2400);
+    if (res.ok) {
+      arcadeSfx.claim();
+      syncProfileUi();
+      onScoreSavedRef.current?.();
+    } else {
+      arcadeSfx.lose();
+    }
+  };
+
+  const leaveRaceRoom = () => {
+    if (raceWsRef.current) {
+      try { raceWsRef.current.close(); } catch { /* ignore */ }
+      raceWsRef.current = null;
+    }
+    raceClientIdRef.current = null;
+    raceRemotePlayersRef.current.clear();
+    raceFinishArchPosRef.current = null;
+    raceStatusRef.current = null;
+    setRaceClientId(null);
+    setRaceConnected(false);
+    setActiveRaceRoom(null);
+    setCountdownSec(0);
+  };
+
+  const joinRaceRoom = (roomId: string, roomName: string) => {
+    leaveRaceRoom();
+    awardedFinishIdsRef.current.clear();
+    setShowLobby(false);
+    const socket = new WebSocket(getRacingWsUrl());
+    raceWsRef.current = socket;
+
+    socket.onopen = () => {
+      setRaceConnected(true);
+      socket.send(JSON.stringify({
+        type: 'join',
+        gameType: 'car',
+        roomId,
+        roomName,
+        uid: playerUid,
+        name: playerName || 'Racer',
+        vehicleId: carSpecRef.current.id,
+        vehicleName: carSpecRef.current.name,
+        color: carSpecRef.current.cssColor,
+      }));
+    };
+
+    socket.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(String(ev.data)) as {
+          type?: string;
+          clientId?: string;
+          room?: RaceRoomState;
+          player?: RacerState;
+          result?: RaceFinishResult;
+          finishedOrder?: RaceFinishResult[];
+        };
+        if (msg.type === 'welcome' && msg.room) {
+          const cid = msg.clientId || null;
+          raceClientIdRef.current = cid;
+          setRaceClientId(cid);
+          setActiveRaceRoom(msg.room);
+          raceStatusRef.current = msg.room.status;
+          raceFinishArchPosRef.current = { x: msg.room.startX, z: msg.room.startZ + msg.room.distance };
+          raceRemotePlayersRef.current.clear();
+          for (const p of msg.room.players) {
+            if (p.clientId !== cid) raceRemotePlayersRef.current.set(p.clientId, p);
+          }
+          const me = msg.room.players.find((p) => p.clientId === cid);
+          if (me) raceTeleportRef.current = { x: me.x, z: me.z, yaw: 0 };
+        } else if (msg.type === 'race:state' && msg.room) {
+          setActiveRaceRoom(msg.room);
+          raceStatusRef.current = msg.room.status;
+          raceFinishArchPosRef.current = { x: msg.room.startX, z: msg.room.startZ + msg.room.distance };
+          if (msg.room.status === 'countdown') {
+            awardedFinishIdsRef.current.clear();
+            const me = msg.room.players.find((p) => p.clientId === raceClientIdRef.current);
+            if (me) raceTeleportRef.current = { x: me.x, z: me.z, yaw: 0 };
+          }
+        } else if (msg.type === 'race:go' && msg.room) {
+          setActiveRaceRoom(msg.room);
+          raceStatusRef.current = 'racing';
+          setCountdownSec(0);
+          arcadeSfx.win();
+        } else if (msg.type === 'player:join' && msg.player) {
+          if (msg.player.clientId !== raceClientIdRef.current) {
+            raceRemotePlayersRef.current.set(msg.player.clientId, msg.player);
+            setActiveRaceRoom((prev) =>
+              prev ? { ...prev, players: [...prev.players.filter((p) => p.clientId !== msg.player!.clientId), msg.player!] } : prev,
+            );
+          }
+        } else if (msg.type === 'player:leave' && msg.clientId) {
+          raceRemotePlayersRef.current.delete(msg.clientId);
+          setActiveRaceRoom((prev) =>
+            prev ? { ...prev, players: prev.players.filter((p) => p.clientId !== msg.clientId) } : prev,
+          );
+        } else if (msg.type === 'player:move' && msg.player) {
+          if (msg.player.clientId !== raceClientIdRef.current) {
+            raceRemotePlayersRef.current.set(msg.player.clientId, msg.player);
+          }
+        } else if (msg.type === 'race:finish' && msg.result) {
+          const fin = msg.result;
+          setActiveRaceRoom((prev) =>
+            prev ? { ...prev, finishedOrder: msg.finishedOrder || [...prev.finishedOrder, fin] } : prev,
+          );
+          if (
+            fin.clientId === raceClientIdRef.current &&
+            !awardedFinishIdsRef.current.has(`${roomId}_${fin.timeMs}`)
+          ) {
+            awardedFinishIdsRef.current.add(`${roomId}_${fin.timeMs}`);
+            const p = addPendingCoins(fin.prizeCoins, 80);
+            setPendingCoins(p.pendingCoins);
+            setWalletCoins(p.coins);
+            arcadeSfx.win();
+            onScoreSavedRef.current?.();
+          }
+        }
+      } catch { /* ignore bad json */ }
+    };
+
+    socket.onclose = () => {
+      setRaceConnected(false);
+    };
+  };
+
+  useEffect(() => {
+    if (!activeRaceRoom || activeRaceRoom.status !== 'countdown') {
+      setCountdownSec(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const rem = Math.ceil((activeRaceRoom.countdownEndsAtMs - Date.now()) / 1000);
+      setCountdownSec(Math.max(0, rem));
+    }, 150);
+    return () => window.clearInterval(timer);
+  }, [activeRaceRoom]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const ws = raceWsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      const pose = selfPoseRef.current;
+      ws.send(JSON.stringify({
+        type: 'move',
+        x: Number(pose.x.toFixed(2)),
+        y: Number(pose.y.toFixed(2)),
+        z: Number(pose.z.toFixed(2)),
+        yaw: Number(pose.yaw.toFixed(3)),
+        speedKmh: Math.round(pose.speedKmh),
+        vehicleId: carSpecRef.current.id,
+        vehicleName: carSpecRef.current.name,
+        color: carSpecRef.current.cssColor,
+      }));
+      // Sync leaderboard view lightly
+      setActiveRaceRoom((prev) => {
+        if (!prev) return prev;
+        const nextPlayers = prev.players.map((p) => {
+          if (p.clientId === raceClientIdRef.current) {
+            const prog = Math.max(0, Math.min(prev.distance, pose.z - prev.startZ));
+            return { ...p, x: pose.x, z: pose.z, speedKmh: Math.round(pose.speedKmh), progress: prog };
+          }
+          const remote = raceRemotePlayersRef.current.get(p.clientId);
+          return remote || p;
+        });
+        return { ...prev, players: nextPlayers };
+      });
+    }, 90);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => () => leaveRaceRoom(), []);
 
   useEffect(() => {
     if (showLobby) return;
@@ -853,6 +1101,16 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
         spawnAtZone(spawnZoneRef.current);
         spawnZoneRef.current = null;
       }
+      if (raceTeleportRef.current) {
+        posX = raceTeleportRef.current.x;
+        posZ = raceTeleportRef.current.z;
+        yaw = raceTeleportRef.current.yaw;
+        speed = 0;
+        posY = 0;
+        riverRestartAt = 0;
+        setRiverSplash(false);
+        raceTeleportRef.current = null;
+      }
 
       // Live vehicle swap
       const spec = carSpecRef.current;
@@ -946,10 +1204,11 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
 
       // Driving physics using real CarSpec stats (+ mobile Auto-Gas)
       const keys = keysRef.current;
-      const forwardHeld = keys.forward || (autoGasRef.current && !keys.backward);
-      const boosting = keys.boost && nitroVal > 2 && forwardHeld;
+      const inCountdown = raceStatusRef.current === 'countdown';
+      const forwardHeld = !inCountdown && (keys.forward || (autoGasRef.current && !keys.backward));
+      const boosting = !inCountdown && keys.boost && nitroVal > 2 && forwardHeld;
       const grip = isRaining ? 0.88 : 1.0;
-      const maxSpd = boosting ? spec.boostSpeed : spec.topSpeed;
+      const maxSpd = inCountdown ? 0 : boosting ? spec.boostSpeed : spec.topSpeed;
       const accel = (boosting ? spec.accel * 1.45 : spec.accel) * grip;
 
       if (forwardHeld) speed += accel * dt;
@@ -1302,8 +1561,51 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
         }
       }
 
+      // Update live Multiplayer self pose + remote racers + checkered finish arch
+      selfPoseRef.current = {
+        x: posX,
+        y: posY,
+        z: posZ,
+        yaw,
+        speedKmh: Math.abs(speed) * 3.1,
+      };
+      if (raceFinishArchPosRef.current) {
+        finishArch.visible = true;
+        finishArch.position.set(raceFinishArchPosRef.current.x, 0, raceFinishArchPosRef.current.z);
+      } else {
+        finishArch.visible = false;
+      }
+      const liveRemoteIds = new Set<string>();
+      for (const [cid, rp] of raceRemotePlayersRef.current.entries()) {
+        liveRemoteIds.add(cid);
+        let entry = remoteCarMeshes.get(cid);
+        if (!entry) {
+          const remoteSpec = CAR_FLEET.find((c) => c.id === rp.vehicleId) ?? CAR_FLEET[0];
+          const carRig = createVoxelCar(new THREE.Color(rp.color || remoteSpec.cssColor).getHex(), remoteSpec.style);
+          const tag = createNameTagSprite(rp.name, '#0f172a');
+          tag.position.set(0, 4.1, 0);
+          carRig.group.add(tag);
+          scene.add(carRig.group);
+          entry = { group: carRig.group };
+          remoteCarMeshes.set(cid, entry);
+        }
+        entry.group.position.lerp(new THREE.Vector3(rp.x, rp.y, rp.z), 0.35);
+        entry.group.rotation.y = rp.yaw;
+      }
+      for (const [cid, entry] of remoteCarMeshes.entries()) {
+        if (!liveRemoteIds.has(cid)) {
+          scene.remove(entry.group);
+          remoteCarMeshes.delete(cid);
+        }
+      }
+
       scheduleNextTick(isSoftware, tick, cancelRef);
     };
+
+    const finishArch = createCheckeredFinishArch(false);
+    finishArch.visible = false;
+    scene.add(finishArch);
+    const remoteCarMeshes = new Map<string, { group: THREE.Group }>();
 
     scheduleNextTick(isSoftware, tick, cancelRef);
 
@@ -1358,6 +1660,7 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
             onTimeChange={setTimeOfDay}
             onOpenGarage={() => { syncProfileUi(); setShowGarage(true); }}
             onOpenLevels={() => setShowLevels(true)}
+            onOpenMultiplayer={() => setShowRaceBrowser(true)}
             onClaimCoins={handleClaimCoins}
             onStart={() => {
               rideConfigRef.current = rideConfig;
@@ -1423,6 +1726,15 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
           >
             <Compass className="h-4 w-4" />
             <span className="hidden sm:inline">Mode / Map</span>
+          </button>
+          <button
+            onClick={() => setShowRaceBrowser(true)}
+            className={`flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-bold text-white shadow ${
+              activeRaceRoom ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-indigo-600 hover:bg-indigo-500'
+            }`}
+          >
+            <Users className="h-4 w-4" />
+            <span className="hidden sm:inline">{activeRaceRoom ? 'Race Live' : 'Race'}</span>
           </button>
           <button
             onClick={() => { syncProfileUi(); setShowGarage(true); }}
@@ -1676,7 +1988,10 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
               }).map((spec) => {
                 const owned = ownedCars.includes(spec.id);
                 const equipped = equippedCarId === spec.id;
-                const maxKmh = Math.round(spec.boostSpeed * 3.1);
+                const upg = carUpgrades[spec.id] ?? DEFAULT_UPGRADES;
+                const eff = getEffectiveCarSpec(spec, upg);
+                const maxKmh = Math.round(eff.boostSpeed * 3.1);
+                const sellVal = getCarSellPrice(spec.id, upg);
                 return (
                   <div
                     key={spec.id}
@@ -1706,7 +2021,7 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
                         <div className="h-1.5 flex-1 rounded-full bg-slate-700">
                           <div
                             className="h-full rounded-full bg-rose-500"
-                            style={{ width: `${Math.min(100, (spec.boostSpeed / 140) * 100)}%` }}
+                            style={{ width: `${Math.min(100, (eff.boostSpeed / 190) * 100)}%` }}
                           />
                         </div>
                       </div>
@@ -1715,31 +2030,101 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
                         <div className="h-1.5 flex-1 rounded-full bg-slate-700">
                           <div
                             className="h-full rounded-full bg-amber-400"
-                            style={{ width: `${Math.min(100, (spec.accel / 76) * 100)}%` }}
+                            style={{ width: `${Math.min(100, (eff.accel / 110) * 100)}%` }}
                           />
                         </div>
                       </div>
                     </div>
 
-                    <button
-                      onClick={() => handleSelectCar(spec.id)}
-                      className={`w-full rounded-xl py-2 text-xs font-bold flex items-center justify-center gap-1.5 ${
-                        equipped
-                          ? 'bg-emerald-600 text-white'
-                          : owned
-                            ? 'bg-blue-600 hover:bg-blue-500 text-white'
-                            : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                      }`}
-                    >
-                      {!owned && <Lock className="h-3.5 w-3.5" />}
-                      {equipped ? 'Equipped' : owned ? 'Equip Car' : `Buy · ${spec.price} Coins`}
-                    </button>
+                    {owned && (
+                      <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-900/70 p-2 border border-white/5">
+                        {(['engine', 'turbo', 'handling', 'nitro'] as UpgradeStatKey[]).map((stat) => {
+                          const lv = upg[stat];
+                          const cost = getUpgradeCost(lv);
+                          const maxed = lv >= MAX_UPGRADE_LEVEL;
+                          return (
+                            <button
+                              key={stat}
+                              type="button"
+                              disabled={maxed}
+                              onClick={() => handleUpgradeCar(spec.id, stat)}
+                              className={`flex items-center justify-between gap-1 rounded-lg px-2 py-1 text-[10px] font-bold transition ${
+                                maxed
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : 'bg-slate-800 hover:bg-sky-600 text-slate-200'
+                              }`}
+                            >
+                              <span className="flex items-center gap-1 capitalize">
+                                <Wrench className="h-2.5 w-2.5" />
+                                {stat} {lv}/{MAX_UPGRADE_LEVEL}
+                              </span>
+                              <span className="font-mono text-amber-300">
+                                {maxed ? 'MAX' : cost}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => handleSelectCar(spec.id)}
+                        className={`flex-1 rounded-xl py-2 text-xs font-bold flex items-center justify-center gap-1.5 ${
+                          equipped
+                            ? 'bg-emerald-600 text-white'
+                            : owned
+                              ? 'bg-blue-600 hover:bg-blue-500 text-white'
+                              : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                        }`}
+                      >
+                        {!owned && <Lock className="h-3.5 w-3.5" />}
+                        {equipped ? 'Equipped' : owned ? 'Equip Car' : `Buy · ${eff.price} Coins`}
+                      </button>
+                      {owned && sellVal > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleSellCar(spec.id)}
+                          className={`rounded-xl px-2.5 py-2 text-[11px] font-black flex items-center gap-1 shrink-0 ${
+                            confirmSellId === spec.id
+                              ? 'bg-rose-600 text-white'
+                              : 'bg-slate-700 hover:bg-rose-600/80 text-rose-200'
+                          }`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          {confirmSellId === spec.id ? 'Confirm?' : `Sell +${sellVal}`}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })}
             </div>
           </div>
         </div>
+      )}
+
+      {showRaceBrowser && (
+        <RaceRoomBrowserModal
+          gameType="car"
+          activeRoomId={activeRaceRoom?.roomId ?? null}
+          onJoinRoom={joinRaceRoom}
+          onLeaveRoom={leaveRaceRoom}
+          onClose={() => setShowRaceBrowser(false)}
+        />
+      )}
+
+      {activeRaceRoom && !showLobby && (
+        <RaceHudOverlay
+          room={activeRaceRoom}
+          selfClientId={raceClientId}
+          countdownSec={countdownSec}
+          connected={raceConnected}
+          onStartRace={() => raceWsRef.current?.send(JSON.stringify({ type: 'race:start' }))}
+          onResetRace={() => raceWsRef.current?.send(JSON.stringify({ type: 'race:reset' }))}
+          onOpenRooms={() => setShowRaceBrowser(true)}
+          onLeave={leaveRaceRoom}
+        />
       )}
 
       {showSetup && (

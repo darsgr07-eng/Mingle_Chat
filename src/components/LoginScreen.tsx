@@ -527,14 +527,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       displayError?.includes('auth/internal-error'));
 
   return (
-    <div className="min-h-[100dvh] relative overflow-y-auto bg-[#F4F4F5] dark:bg-[#0E1621] flex flex-col items-center justify-center p-4 sm:p-6">
-      <div className="relative z-10 w-full max-w-[420px] bg-white dark:bg-[#17212B] rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.08)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.45)] border border-black/[0.06] dark:border-white/[0.07] overflow-hidden">
+    <div className="min-h-[100dvh] relative overflow-y-auto bg-[#F4F4F5] dark:bg-[#0E1621] flex flex-col items-center justify-start sm:justify-center py-4 px-3 sm:p-6">
+      <div className="relative z-10 w-full max-w-[420px] bg-white dark:bg-[#17212B] rounded-2xl shadow-[0_8px_32px_rgba(0,0,0,0.08)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.45)] border border-black/[0.06] dark:border-white/[0.07] overflow-hidden my-auto">
         {/* Telegram Paper Plane Header */}
-        <div className="px-6 pt-8 pb-4 text-center">
-          <div className="w-16 h-16 mx-auto mb-3.5 rounded-full bg-[#3390EC] text-white flex items-center justify-center shadow-md shadow-[#3390EC]/25">
-            <Send className="w-7 h-7 -ml-0.5 mt-0.5" />
+        <div className="px-6 pt-5 pb-3 text-center">
+          <div className="w-14 h-14 mx-auto mb-2.5 rounded-full bg-[#3390EC] text-white flex items-center justify-center shadow-md shadow-[#3390EC]/25">
+            <Send className="w-6 h-6 -ml-0.5 mt-0.5" />
           </div>
-          <h1 className="text-[22px] font-bold text-[#0F1419] dark:text-white tracking-tight">
+          <h1 className="text-[21px] font-bold text-[#0F1419] dark:text-white tracking-tight">
             MingleWaveChat
           </h1>
           <p className="text-xs text-[#707579] dark:text-[#7F91A4] mt-1 leading-relaxed">
@@ -542,7 +542,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </p>
         </div>
 
-        <div className="px-5 sm:px-6 pb-6 space-y-4">
+        <div className="px-4 sm:px-6 pb-5 space-y-3">
           {pendingQrLogin && (
             <div className="p-3.5 rounded-xl bg-[#3390EC]/10 border border-[#3390EC]/30 text-xs text-[#3390EC] dark:text-[#6AB2F2] space-y-1">
               <div className="font-semibold">
@@ -644,6 +644,92 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <div className="p-3 rounded-xl bg-[#1682FB]/10 border border-[#1682FB]/30 text-xs text-[#1668C7] dark:text-[#2AABEE] leading-relaxed">
               {resetNotice}
             </div>
+          )}
+
+          {step === 'form' && (
+            <>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!ensureDobAndParentConsent() || !ensureCaptchaPassed()) return;
+                    void (pendingQrLogin ? onQrLogin(pendingQrLogin) : onGoogleLogin());
+                  }}
+                  disabled={isBusy}
+                  className="w-full min-h-[44px] py-2 px-4 rounded-2xl bg-[#F2F4F6] dark:bg-[#1B2830] hover:bg-[#E7EBEF] dark:hover:bg-[#23333D] border border-black/10 dark:border-white/10 disabled:opacity-60 text-[#0B1220] dark:text-[#EEF4FC] font-semibold text-sm flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-xs"
+                >
+                  <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center shrink-0 shadow-xs">
+                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="#4285F4"
+                        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                      />
+                    </svg>
+                  </span>
+                  <span>
+                    {pendingQrLogin
+                      ? `Continue as ${pendingQrLogin.displayName}`
+                      : 'Continue with Google'}
+                  </span>
+                </button>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!ensureDobAndParentConsent() || !ensureCaptchaPassed()) return;
+                      void onGithubLogin();
+                    }}
+                    disabled={isBusy}
+                    className="min-h-[42px] py-2 px-3 rounded-2xl bg-[#1F242B] hover:bg-[#171B20] border border-white/10 disabled:opacity-60 text-white font-semibold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  >
+                    <svg className="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
+                    </svg>
+                    <span>GitHub</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => {
+                      if (!ensureDobAndParentConsent() || !ensureCaptchaPassed()) return;
+                      setShowQrScanner(true);
+                    }}
+                    className="min-h-[42px] py-2 px-3 rounded-2xl bg-[#F2F4F6] dark:bg-[#1B2830] hover:bg-[#E7EBEF] dark:hover:bg-[#23333D] border border-black/10 dark:border-white/10 disabled:opacity-60 text-[#0B1220] dark:text-[#EEF4FC] font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <QrCode className="w-4 h-4 text-[#1682FB]" />
+                    <span>QR Login</span>
+                  </button>
+                </div>
+
+                {(!dob || !captchaVerified) && (
+                  <p className="text-center text-[10.5px] text-[#657A94] dark:text-[#7C92AD]">
+                    Fill Date of Birth & CAPTCHA below before tapping Google, GitHub, or QR.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-3">
+                <div className="h-px flex-1 bg-black/10 dark:bg-white/10" />
+                <span className="text-[11px] font-medium text-[#657A94] dark:text-[#7C92AD]">
+                  or continue with email
+                </span>
+                <div className="h-px flex-1 bg-black/10 dark:bg-white/10" />
+              </div>
+            </>
           )}
 
           {step === 'form' ? (
@@ -986,17 +1072,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </form>
           )}
 
-          {/* Divider */}
-          <div className="flex items-center gap-3 pt-1">
-            <div className="h-px flex-1 bg-black/10 dark:bg-white/10" />
-            <span className="text-[11px] font-medium text-[#657A94] dark:text-[#7C92AD]">
-              or continue with
-            </span>
-            <div className="h-px flex-1 bg-black/10 dark:bg-white/10" />
-          </div>
+          {step === 'otp' && (
+            <div className="space-y-2.5 pt-1">
+              <div className="flex items-center gap-3">
+                <div className="h-px flex-1 bg-black/10 dark:bg-white/10" />
+                <span className="text-[11px] font-medium text-[#657A94] dark:text-[#7C92AD]">
+                  or continue with
+                </span>
+                <div className="h-px flex-1 bg-black/10 dark:bg-white/10" />
+              </div>
 
-          <div className="space-y-2.5">
-            {step === 'otp' && (
               <CaptchaWidget
                 verified={captchaVerified}
                 onVerifiedChange={(ok) => {
@@ -1006,74 +1091,74 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 resetSignal={captchaResetNonce}
                 disabled={isBusy}
               />
-            )}
 
-            <button
-              type="button"
-              onClick={() => {
-                if (!ensureDobAndParentConsent() || !ensureCaptchaPassed()) return;
-                void (pendingQrLogin ? onQrLogin(pendingQrLogin) : onGoogleLogin());
-              }}
-              disabled={isBusy}
-              className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl bg-[#F2F4F6] dark:bg-[#1B2830] hover:bg-[#E7EBEF] dark:hover:bg-[#23333D] border border-black/5 dark:border-white/8 disabled:opacity-60 text-[#0B1220] dark:text-[#EEF4FC] font-semibold text-sm flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-xs"
-            >
-              <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center shrink-0 shadow-xs">
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="#4285F4"
-                    d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-                  />
-                </svg>
-              </span>
-              <span>
-                {pendingQrLogin
-                  ? `Continue as ${pendingQrLogin.displayName}`
-                  : 'Continue with Google'}
-              </span>
-            </button>
-
-            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => {
                   if (!ensureDobAndParentConsent() || !ensureCaptchaPassed()) return;
-                  void onGithubLogin();
+                  void (pendingQrLogin ? onQrLogin(pendingQrLogin) : onGoogleLogin());
                 }}
                 disabled={isBusy}
-                className="min-h-[44px] py-2 px-3 rounded-2xl bg-[#1F242B] hover:bg-[#171B20] border border-white/10 disabled:opacity-60 text-white font-semibold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+                className="w-full min-h-[44px] py-2 px-4 rounded-2xl bg-[#F2F4F6] dark:bg-[#1B2830] hover:bg-[#E7EBEF] dark:hover:bg-[#23333D] border border-black/10 dark:border-white/10 disabled:opacity-60 text-[#0B1220] dark:text-[#EEF4FC] font-semibold text-sm flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-xs"
               >
-                <svg className="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
-                </svg>
-                <span>GitHub</span>
+                <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center shrink-0 shadow-xs">
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                    />
+                  </svg>
+                </span>
+                <span>
+                  {pendingQrLogin
+                    ? `Continue as ${pendingQrLogin.displayName}`
+                    : 'Continue with Google'}
+                </span>
               </button>
 
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => {
-                  if (!ensureDobAndParentConsent() || !ensureCaptchaPassed()) return;
-                  setShowQrScanner(true);
-                }}
-                className="min-h-[44px] py-2 px-3 rounded-2xl bg-[#F2F4F6] dark:bg-[#1B2830] hover:bg-[#E7EBEF] dark:hover:bg-[#23333D] border border-black/5 dark:border-white/8 disabled:opacity-60 text-[#0B1220] dark:text-[#EEF4FC] font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                <QrCode className="w-4 h-4 text-[#1682FB]" />
-                <span>QR Login</span>
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!ensureDobAndParentConsent() || !ensureCaptchaPassed()) return;
+                    void onGithubLogin();
+                  }}
+                  disabled={isBusy}
+                  className="min-h-[42px] py-2 px-3 rounded-2xl bg-[#1F242B] hover:bg-[#171B20] border border-white/10 disabled:opacity-60 text-white font-semibold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+                >
+                  <svg className="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
+                  </svg>
+                  <span>GitHub</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => {
+                    if (!ensureDobAndParentConsent() || !ensureCaptchaPassed()) return;
+                    setShowQrScanner(true);
+                  }}
+                  className="min-h-[42px] py-2 px-3 rounded-2xl bg-[#F2F4F6] dark:bg-[#1B2830] hover:bg-[#E7EBEF] dark:hover:bg-[#23333D] border border-black/10 dark:border-white/10 disabled:opacity-60 text-[#0B1220] dark:text-[#EEF4FC] font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <QrCode className="w-4 h-4 text-[#1682FB]" />
+                  <span>QR Login</span>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="pt-1 flex items-center justify-center gap-1.5 text-[11px] text-[#657A94] dark:text-[#7C92AD]">
             <ShieldCheck className="w-3.5 h-3.5 text-[#1682FB]" />

@@ -586,6 +586,168 @@ export function createMinecraftTextureAtlas(renderer: THREE.WebGLRenderer): {
     return 'rgba(0,0,0,0)';
   });
 
+  // 95: Copper Ore
+  drawTilePixels(ctx, 95, (x, y) => {
+    const speck = seededHash(x, y, 950);
+    if ((x >= 3 && x <= 6 && y >= 3 && y <= 5) || (x >= 9 && x <= 12 && y >= 8 && y <= 11)) {
+      if (speck > 0.72) return '#4FA58C';
+      return speck > 0.3 ? '#E07A48' : '#F4A261';
+    }
+    return noiseShade([125, 125, 127], x, y, 951, 14);
+  });
+  // 96: Block of Copper
+  drawTilePixels(ctx, 96, (x, y) => {
+    if (x === 0 || y === 0 || x === 15 || y === 15) return '#9A4D2E';
+    if (x === 1 || y === 1) return '#F09A6A';
+    return noiseShade([198, 106, 67], x, y, 960, 12);
+  });
+  // 97: Cut Copper (oxidized turquoise patina tiles)
+  drawTilePixels(ctx, 97, (x, y) => {
+    if (x === 0 || x === 8 || y === 0 || y === 8) return '#3A7D69';
+    return noiseShade([82, 165, 140], x, y, 970, 10);
+  });
+  // 98: Deepslate
+  drawTilePixels(ctx, 98, (x, y) => {
+    const band = Math.sin((y + seededHash(x, y, 980) * 1.4) * 1.1) > 0.25 ? 6 : -6;
+    return noiseShade([67 + band, 70 + band, 78 + band], x, y, 981, 10);
+  });
+  // 99: Deepslate Diamond Ore
+  drawTilePixels(ctx, 99, (x, y) => {
+    if (
+      (x >= 3 && x <= 5 && y >= 4 && y <= 6) ||
+      (x >= 9 && x <= 12 && y >= 9 && y <= 11) ||
+      (x >= 10 && x <= 11 && y >= 3 && y <= 4)
+    ) {
+      return seededHash(x, y, 990) > 0.45 ? '#7DF9FF' : '#2BE8DE';
+    }
+    return noiseShade([65, 68, 76], x, y, 991, 10);
+  });
+  // 100: Deepslate Copper Ore
+  drawTilePixels(ctx, 100, (x, y) => {
+    if ((x >= 3 && x <= 6 && y >= 4 && y <= 6) || (x >= 9 && x <= 12 && y >= 8 && y <= 11)) {
+      return seededHash(x, y, 1000) > 0.65 ? '#52A58C' : '#E07D4B';
+    }
+    return noiseShade([65, 68, 76], x, y, 1001, 10);
+  });
+  // 101: Deepslate Iron Ore
+  drawTilePixels(ctx, 101, (x, y) => {
+    if ((x >= 4 && x <= 6 && y >= 3 && y <= 5) || (x >= 8 && x <= 11 && y >= 9 && y <= 11)) {
+      return seededHash(x, y, 1010) > 0.4 ? '#DFC2AA' : '#BA9B82';
+    }
+    return noiseShade([65, 68, 76], x, y, 1011, 10);
+  });
+  // 102: Deepslate Gold Ore
+  drawTilePixels(ctx, 102, (x, y) => {
+    if ((x >= 3 && x <= 6 && y >= 5 && y <= 7) || (x >= 9 && x <= 12 && y >= 8 && y <= 11)) {
+      return seededHash(x, y, 1020) > 0.4 ? '#FEF08A' : '#FACC15';
+    }
+    return noiseShade([65, 68, 76], x, y, 1021, 10);
+  });
+  // 103: Block of Amethyst
+  drawTilePixels(ctx, 103, (x, y) => {
+    if (x === 0 || y === 0 || x === 15 || y === 15) return '#6B21A8';
+    const shine = Math.abs(x - y) <= 2 ? 22 : 0;
+    return noiseShade([158 + shine, 84 + shine, 236], x, y, 1030, 14);
+  });
+  // 104: Amethyst Cluster Ore
+  drawTilePixels(ctx, 104, (x, y) => {
+    if ((x >= 3 && x <= 6 && y >= 3 && y <= 7) || (x >= 9 && x <= 13 && y >= 8 && y <= 12)) {
+      return seededHash(x, y, 1040) > 0.5 ? '#F3E8FF' : '#C084FC';
+    }
+    return noiseShade([78, 60, 104], x, y, 1041, 12);
+  });
+  // 105: Ancient Debris
+  drawTilePixels(ctx, 105, (x, y) => {
+    const spiral = (x + y * 2) % 6 === 0 || (x === 3 && y > 3 && y < 12) || (y === 12 && x > 3 && x < 12);
+    if (spiral) return '#8B6256';
+    return noiseShade([88, 60, 54], x, y, 1050, 12);
+  });
+  // 106: Block of Netherite
+  drawTilePixels(ctx, 106, (x, y) => {
+    if (x === 0 || y === 0 || x === 15 || y === 15) return '#272329';
+    if (x === 1 || y === 1 || x === 14 || y === 14) return '#69606D';
+    return noiseShade([64, 58, 66], x, y, 1060, 8);
+  });
+  // 107: Enchanting Table Top
+  drawTilePixels(ctx, 107, (x, y) => {
+    if (x >= 3 && x <= 12 && y >= 3 && y <= 12) return '#B91C1C';
+    if (x >= 2 && x <= 13 && y >= 2 && y <= 13) return '#38BDF8';
+    return noiseShade([36, 27, 53], x, y, 1070, 8);
+  });
+  // 108: Enchanting Table Side
+  drawTilePixels(ctx, 108, (x, y) => {
+    if (y <= 3) return x % 3 === 0 ? '#38BDF8' : '#B91C1C';
+    if (y <= 5 && (x === 2 || x === 13)) return '#38BDF8';
+    return noiseShade([36, 27, 53], x, y, 1080, 10);
+  });
+  // 109: Anvil
+  drawTilePixels(ctx, 109, (x, y) => {
+    if (y <= 4 || y >= 12) return noiseShade([70, 76, 86], x, y, 1090, 8);
+    if (x >= 4 && x <= 11) return noiseShade([52, 57, 66], x, y, 1091, 8);
+    return '#1F2937';
+  });
+  // 110: Barrel Top
+  drawTilePixels(ctx, 110, (x, y) => {
+    if (x === 0 || y === 0 || x === 15 || y === 15) return '#5C3A1E';
+    if (x === 1 || y === 1 || x === 14 || y === 14) return '#475569';
+    return noiseShade([140, 98, 57], x, y, 1100, 10);
+  });
+  // 111: Barrel Side
+  drawTilePixels(ctx, 111, (x, y) => {
+    if (y === 3 || y === 12) return '#475569';
+    if (x % 4 === 0) return '#6B4423';
+    return noiseShade([140, 98, 57], x, y, 1110, 10);
+  });
+  // 112: Prismarine
+  drawTilePixels(ctx, 112, (x, y) => {
+    const crack = (x + y * 2) % 7 === 0;
+    return crack ? '#316C68' : noiseShade([86, 166, 158], x, y, 1120, 14);
+  });
+  // 113: Sea Lantern
+  drawTilePixels(ctx, 113, (x, y) => {
+    if (x <= 1 || y <= 1 || x >= 14 || y >= 14) return '#71C7C7';
+    const dist = Math.hypot(x - 7.5, y - 7.5);
+    return dist < 4.8 ? '#FFFFFF' : '#CCFBF1';
+  });
+  // 114: Slime Block
+  drawTilePixels(ctx, 114, (x, y) => {
+    if (x >= 4 && x <= 11 && y >= 4 && y <= 11) return 'rgba(84, 210, 68, 0.92)';
+    return 'rgba(134, 239, 118, 0.72)';
+  });
+  // 115: Honey Block
+  drawTilePixels(ctx, 115, (x, y) => {
+    if (x >= 3 && x <= 12 && y >= 3 && y <= 12) return 'rgba(217, 119, 6, 0.94)';
+    return 'rgba(251, 191, 36, 0.78)';
+  });
+  // 116: Red Terracotta
+  drawTilePixels(ctx, 116, (x, y) => noiseShade([154, 75, 56], x, y, 1160, 10));
+  // 117: Blue Terracotta
+  drawTilePixels(ctx, 117, (x, y) => noiseShade([72, 91, 140], x, y, 1170, 10));
+  // 118: Gold Terracotta
+  drawTilePixels(ctx, 118, (x, y) => noiseShade([208, 148, 50], x, y, 1180, 10));
+  // 119: Crimson Planks
+  drawTilePixels(ctx, 119, (x, y) => {
+    if (y % 4 === 0) return '#56213B';
+    return noiseShade([126, 53, 86], x, y, 1190, 10);
+  });
+  // 120: Warped Planks
+  drawTilePixels(ctx, 120, (x, y) => {
+    if (y % 4 === 0) return '#1B4B49';
+    return noiseShade([43, 110, 108], x, y, 1200, 10);
+  });
+  // 121: Shroomlight
+  drawTilePixels(ctx, 121, (x, y) => {
+    const h = seededHash(x, y, 1210);
+    if (h > 0.72) return '#FEF08A';
+    return noiseShade([249, 115, 22], x, y, 1211, 16);
+  });
+  // 122: Moss Block
+  drawTilePixels(ctx, 122, (x, y) => {
+    const h = seededHash(x, y, 1220);
+    if (h > 0.75) return '#7BA63C';
+    return noiseShade([90, 125, 50], x, y, 1221, 14);
+  });
+
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.magFilter = THREE.NearestFilter;

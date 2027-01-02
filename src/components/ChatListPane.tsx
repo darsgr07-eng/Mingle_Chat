@@ -1344,7 +1344,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span
-                          className={`text-[15px] font-semibold truncate ${
+                          className={`text-[15px] leading-snug pr-1.5 py-0.5 font-semibold truncate ${
                             isSelected && !isLongSelected
                               ? 'text-[#0F1419] dark:text-white md:text-white'
                               : 'text-[#0F1419] dark:text-white'
@@ -1463,7 +1463,7 @@ export const ChatListPane: React.FC<ChatListPaneProps> = ({
                               </span>
                             )}
                             <span
-                              className={`text-[13px] truncate ${
+                              className={`text-[13px] leading-snug pr-1.5 py-0.5 truncate ${
                                 isSelected && !isLongSelected
                                   ? 'text-[#707579] dark:text-[#7F91A4] md:text-white/90'
                                   : 'text-[#707579] dark:text-[#7F91A4]'

@@ -7,6 +7,7 @@ import {
   CloudLightning,
   CloudRain,
   Coins,
+  Compass,
   Flame,
   Gauge,
   Gift,
@@ -14,6 +15,7 @@ import {
   Moon,
   Palette,
   RotateCcw,
+  Search,
   Sun,
   Sunset,
   Volume2,
@@ -25,16 +27,32 @@ import {
   arcadeSfx,
   buyOrEquipCar,
   CAR_FLEET,
+  CITY_DRIVE_LEVELS,
   claimAllPendingCoins,
+  completeGameLevel,
   isArcadeMuted,
   loadArcadeProfile,
   recordGameResult,
   setArcadeMuted,
   type CarSpec,
+  type GameLevelDef,
 } from '../../game/arcadeStore';
 import {
+  LevelCompleteModal,
+  LevelObjectiveBar,
+  LevelSelectModal,
+} from './LevelOverlay';
+import {
+  type RideConfig,
+  RideSetupModal,
+} from './RideSetupModal';
+import { GameStartLobby } from './GameStartLobby';
+import {
   cancelNextTick,
+  createCarInteriorRig,
   createRainSystem,
+  createTrafficVehicle,
+  createVillageHouse,
   createVoxelCar,
   createVoxelPixelTexture,
   createVoxelTree,
@@ -61,7 +79,7 @@ const CAR_COLORS = [
 
 type TimeOfDay = 'day' | 'sunset' | 'night';
 type WeatherMode = 'clear' | 'rain' | 'storm';
-type CameraMode = 'chase' | 'far' | 'hood';
+type CameraMode = 'chase' | 'interior' | 'far' | 'hood';
 
 interface AABB {
   minX: number;
@@ -78,7 +96,8 @@ interface RampBox {
   height: number;
 }
 
-const WORLD_HALF = 265;
+const WORLD_HALF = 620;
+const LAND_LIMIT = 560;
 
 function getGear(speed: number): string {
   const abs = Math.abs(speed);
@@ -112,8 +131,39 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
   const [carColorIdx, setCarColorIdx] = useState(0);
   const [muted, setMuted] = useState(isArcadeMuted());
   const [showGarage, setShowGarage] = useState(false);
+  const [garageSearch, setGarageSearch] = useState('');
+  const [garageCat, setGarageCat] = useState<string>('All');
   const [garageMsg, setGarageMsg] = useState<string | null>(null);
-  const [zoneName, setZoneName] = useState('Downtown City');
+  const [zoneName, setZoneName] = useState('Express Highway');
+  const [autoGas, setAutoGas] = useState(false);
+  const [showSetup, setShowSetup] = useState(false);
+  const [showLobby, setShowLobby] = useState(true);
+  const [rideConfig, setRideConfig] = useState<RideConfig>({
+    mode: 'career',
+    zone: 'highway',
+    flow: 'two_way',
+    trafficEnabled: true,
+    rampsEnabled: true,
+  });
+  const [cutBanner, setCutBanner] = useState<string | null>(null);
+  const [riverSplash, setRiverSplash] = useState(false);
+  const [completedLevels, setCompletedLevels] = useState<number[]>(
+    () => initialProfile.completedLevels.city_drive ?? [],
+  );
+  const [activeLevelNum, setActiveLevelNum] = useState<number>(() => {
+    const done = initialProfile.completedLevels.city_drive ?? [];
+    const next = CITY_DRIVE_LEVELS.find((l) => !done.includes(l.level));
+    return next ? next.level : 1;
+  });
+  const [levelProgress, setLevelProgress] = useState(0);
+  const [showLevels, setShowLevels] = useState(false);
+  const [levelCompleteData, setLevelCompleteData] = useState<{
+    level: GameLevelDef;
+    reward: number;
+  } | null>(null);
+
+  const activeLevelDef: GameLevelDef =
+    CITY_DRIVE_LEVELS.find((l) => l.level === activeLevelNum) ?? CITY_DRIVE_LEVELS[0];
 
   const equippedCar: CarSpec =
     CAR_FLEET.find((c) => c.id === equippedCarId) ?? CAR_FLEET[0];
@@ -128,7 +178,17 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
   const cameraModeRef = useRef<CameraMode>('chase');
   const carColorIdxRef = useRef<number>(0);
   const carSpecRef = useRef<CarSpec>(equippedCar);
+  const rideConfigRef = useRef<RideConfig>(rideConfig);
+  const autoGasRef = useRef(false);
+  const spawnZoneRef = useRef<RideConfig['zone'] | null>(null);
   const coinsRef = useRef(0);
+  const levelCoinsRef = useRef(0);
+  const levelRainCoinsRef = useRef(0);
+  const levelCutsRef = useRef(0);
+  const levelDistRef = useRef(0);
+  const activeLevelRef = useRef<GameLevelDef>(activeLevelDef);
+  const levelClearedRef = useRef(false);
+  const lastProgressReportedRef = useRef(-1);
   const resetFlagRef = useRef(false);
   const keysRef = useRef({
     forward: false,
@@ -143,6 +203,43 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
   useEffect(() => { cameraModeRef.current = cameraMode; }, [cameraMode]);
   useEffect(() => { carColorIdxRef.current = carColorIdx; }, [carColorIdx]);
   useEffect(() => { carSpecRef.current = equippedCar; }, [equippedCar]);
+  useEffect(() => { activeLevelRef.current = activeLevelDef; }, [activeLevelDef]);
+  useEffect(() => { rideConfigRef.current = rideConfig; }, [rideConfig]);
+  useEffect(() => { autoGasRef.current = autoGas; }, [autoGas]);
+
+  const selectLevel = (lvlNum: number) => {
+    setActiveLevelNum(lvlNum);
+    setRideConfig((prev) => ({ ...prev, mode: 'career' }));
+    levelCoinsRef.current = 0;
+    levelRainCoinsRef.current = 0;
+    levelCutsRef.current = 0;
+    levelDistRef.current = 0;
+    levelClearedRef.current = false;
+    lastProgressReportedRef.current = -1;
+    setLevelProgress(0);
+    setLevelCompleteData(null);
+  };
+
+  const checkLevelObjective = (progressVal: number) => {
+    if (rideConfigRef.current.mode === 'free_ride') return;
+    const lvl = activeLevelRef.current;
+    const clamped = Math.min(Math.floor(progressVal), lvl.target);
+    if (clamped !== lastProgressReportedRef.current) {
+      lastProgressReportedRef.current = clamped;
+      setLevelProgress(clamped);
+    }
+    if (!levelClearedRef.current && progressVal >= lvl.target) {
+      levelClearedRef.current = true;
+      const res = completeGameLevel('city_drive', lvl.level, lvl.rewardCoins);
+      const reward = res.firstClear ? lvl.rewardCoins : Math.round(lvl.rewardCoins * 0.25);
+      setCompletedLevels(res.profile.completedLevels.city_drive ?? []);
+      setPendingCoins(res.profile.pendingCoins);
+      setWalletCoins(res.profile.coins);
+      arcadeSfx.win();
+      setLevelCompleteData({ level: lvl, reward });
+      onScoreSavedRef.current?.();
+    }
+  };
 
   const syncProfileUi = () => {
     const p = loadArcadeProfile();
@@ -151,6 +248,7 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
     setOwnedCars(p.ownedCars);
     setEquippedCarId(p.equippedCar);
     setBestCoins(p.highScores.city_drive ?? 0);
+    setCompletedLevels(p.completedLevels.city_drive ?? []);
   };
 
   const handleClaimCoins = () => {
@@ -179,6 +277,7 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
   };
 
   useEffect(() => {
+    if (showLobby) return;
     const container = mountRef.current;
     if (!container) return;
 
@@ -190,7 +289,7 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
     const fog = new THREE.Fog(0x7cc6fe, 70, 290);
     scene.fog = fog;
 
-    const camera = new THREE.PerspectiveCamera(64, width / height, 0.25, 420);
+    const camera = new THREE.PerspectiveCamera(64, width / height, 0.1, 460);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(width, height);
@@ -212,82 +311,156 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
     // Rain particle system
     const rainSys = createRainSystem(scene, 110, 48, isSoftware ? 380 : 850);
 
-    // Huge Ground
-    const grassTex = createVoxelPixelTexture('#4ea847', '#3f9139', 'grass', 72, 72);
+    // Huge Island Landmass surrounded by a Deep Sparkling River!
+    const riverMat = new THREE.MeshStandardMaterial({
+      map: createVoxelPixelTexture('#0284c7', '#38bdf8', 'water', 28, 28),
+      roughness: 0.16,
+      metalness: 0.28,
+    });
+    const riverBed = new THREE.Mesh(
+      new THREE.PlaneGeometry(WORLD_HALF * 2 + 420, WORLD_HALF * 2 + 420),
+      riverMat,
+    );
+    riverBed.rotation.x = -Math.PI / 2;
+    riverBed.position.y = -0.35;
+    scene.add(riverBed);
+
+    // Sandy riverbanks around the whole island edge
+    const bankGeo = new THREE.BoxGeometry(LAND_LIMIT * 2 + 16, 0.22, LAND_LIMIT * 2 + 16);
+    const bankMat = new THREE.MeshStandardMaterial({
+      map: createVoxelPixelTexture('#e5c879', '#d4b461', 'sand', 48, 48),
+      roughness: 0.96,
+    });
+    const riverBank = new THREE.Mesh(bankGeo, bankMat);
+    riverBank.position.y = -0.14;
+    scene.add(riverBank);
+
+    const grassTex = createVoxelPixelTexture('#4ea847', '#3f9139', 'grass', 110, 110);
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(WORLD_HALF * 2 + 40, WORLD_HALF * 2 + 40),
+      new THREE.BoxGeometry(LAND_LIMIT * 2 - 20, 0.2, LAND_LIMIT * 2 - 20),
       new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95 }),
     );
-    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.09;
     scene.add(ground);
 
     // Biome 1: Desert Zone (South-West)
     const desert = new THREE.Mesh(
-      new THREE.BoxGeometry(200, 0.12, 200),
+      new THREE.BoxGeometry(340, 0.12, 340),
       new THREE.MeshStandardMaterial({
-        map: createVoxelPixelTexture('#e3b868', '#c9974c', 'sand', 24, 24),
+        map: createVoxelPixelTexture('#e3b868', '#c9974c', 'sand', 34, 34),
         roughness: 0.96,
       }),
     );
-    desert.position.set(-165, 0.06, 165);
+    desert.position.set(-280, 0.06, 280);
     scene.add(desert);
 
-    // Biome 2: Coastal Beach & Ocean Bay (East)
+    // Biome 2: Coastal Beach Strip (East bank leading to the river)
     const beachSand = new THREE.Mesh(
-      new THREE.BoxGeometry(85, 0.14, 520),
+      new THREE.BoxGeometry(100, 0.14, LAND_LIMIT * 2 - 24),
       new THREE.MeshStandardMaterial({
-        map: createVoxelPixelTexture('#f5dea0', '#e5c879', 'sand', 12, 46),
+        map: createVoxelPixelTexture('#f5dea0', '#e5c879', 'sand', 14, 68),
         roughness: 0.95,
       }),
     );
-    beachSand.position.set(195, 0.07, 0);
+    beachSand.position.set(495, 0.07, 0);
     scene.add(beachSand);
 
-    const ocean = new THREE.Mesh(
-      new THREE.BoxGeometry(60, 0.16, 540),
-      new THREE.MeshStandardMaterial({
-        map: createVoxelPixelTexture('#0ea5e9', '#38bdf8', 'water', 6, 40),
-        roughness: 0.18,
-        metalness: 0.25,
-      }),
-    );
-    ocean.position.set(255, 0.08, 0);
-    scene.add(ocean);
-
-    // Highway & City Road Grid
-    const roadPositions = [-160, -80, 0, 80, 155];
-    const roadTexV = createVoxelPixelTexture('#334155', '#facc15', 'road', 1, 30);
-    const roadTexH = createVoxelPixelTexture('#334155', '#facc15', 'road', 1, 30);
+    // MASSIVE Express 4-Lane Highway (runs 1,150 units North-South right into the River!)
+    const roadPositions = [-160, -80, 0, 80, 160];
+    const roadTexV = createVoxelPixelTexture('#334155', '#facc15', 'road', 1, 64);
+    const roadTexH = createVoxelPixelTexture('#334155', '#facc15', 'road', 1, 40);
     const roadMatV = new THREE.MeshStandardMaterial({ map: roadTexV, roughness: 0.88 });
     const roadMatH = new THREE.MeshStandardMaterial({ map: roadTexH, roughness: 0.88 });
 
-    for (const rp of roadPositions) {
-      if (rp <= 155) {
-        const roadZ = new THREE.Mesh(new THREE.BoxGeometry(14, 0.2, WORLD_HALF * 2 - 12), roadMatV);
-        roadZ.position.set(rp, 0.1, 0);
-        scene.add(roadZ);
-      }
-      const roadX = new THREE.Mesh(new THREE.BoxGeometry(WORLD_HALF * 2 - 80, 0.21, 14), roadMatH);
-      roadX.position.set(-20, 0.105, rp);
+    // Central Super-Expressway (extra wide 22 units!)
+    const superHighway = new THREE.Mesh(new THREE.BoxGeometry(22, 0.22, LAND_LIMIT * 2 + 12), roadMatV);
+    superHighway.position.set(0, 0.11, 0);
+    scene.add(superHighway);
+
+    // Secondary City Avenues & Cross Streets (with turning intersections!)
+    for (const rp of [-160, -80, 80, 160]) {
+      const roadZ = new THREE.Mesh(new THREE.BoxGeometry(14, 0.2, 520), roadMatV);
+      roadZ.position.set(rp, 0.1, 0);
+      scene.add(roadZ);
+    }
+    for (const rp of [-240, -160, -80, 0, 80, 160, 240]) {
+      const roadX = new THREE.Mesh(new THREE.BoxGeometry(460, 0.21, 14), roadMatH);
+      roadX.position.set(0, 0.105, rp);
       roadX.rotation.y = Math.PI / 2;
       scene.add(roadX);
     }
 
-    // Perimeter Boundary Walls
-    const wallMat = new THREE.MeshStandardMaterial({
-      map: createVoxelPixelTexture('#64748b', '#475569', 'stone', 48, 2),
-      roughness: 0.9,
-    });
-    const wallConfigs: [number, number, number, number][] = [
-      [0, -WORLD_HALF, WORLD_HALF * 2 + 6, 4],
-      [0, WORLD_HALF, WORLD_HALF * 2 + 6, 4],
-      [-WORLD_HALF, 0, 4, WORLD_HALF * 2 + 6],
-      [226, 0, 4, WORLD_HALF * 2 + 6], // boardwalk seawall
+    // Long East-West Cross Highway running straight to the West & East Rivers
+    const crossHwy = new THREE.Mesh(new THREE.BoxGeometry(LAND_LIMIT * 2 + 12, 0.21, 18), roadMatH);
+    crossHwy.position.set(0, 0.105, 0);
+    scene.add(crossHwy);
+
+    // Downtown Turning Roundabout Ring (smooth circular turn hub at City Center!)
+    const roundabout = new THREE.Mesh(
+      new THREE.RingGeometry(24, 38, 32),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.86, side: THREE.DoubleSide }),
+    );
+    roundabout.rotation.x = -Math.PI / 2;
+    roundabout.position.set(0, 0.14, 0);
+    scene.add(roundabout);
+    const roundaboutIsland = new THREE.Mesh(
+      new THREE.CylinderGeometry(21, 22, 0.9, 24),
+      new THREE.MeshStandardMaterial({ color: 0x4ea847, roughness: 0.9 }),
+    );
+    roundaboutIsland.position.set(0, 0.45, 0);
+    scene.add(roundaboutIsland);
+    const hubFountain = new THREE.Mesh(
+      new THREE.CylinderGeometry(7, 8, 1.4, 16),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15 }),
+    );
+    hubFountain.position.set(0, 1.1, 0);
+    scene.add(hubFountain);
+
+    // City Turning Curve Blocks & Bold Corner Chevron Signs (Left / Right Turns!)
+    const chevronMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xb45309, emissiveIntensity: 0.35 });
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x1e293b });
+    const cornerTurns: Array<[number, number, number]> = [
+      [-160, -240, Math.PI * 0.25],
+      [160, -240, -Math.PI * 0.25],
+      [-160, 240, Math.PI * 0.75],
+      [160, 240, -Math.PI * 0.75],
+      [-80, -160, Math.PI * 0.25],
+      [80, -160, -Math.PI * 0.25],
+      [-80, 160, Math.PI * 0.75],
+      [80, 160, -Math.PI * 0.75],
+      [0, -545, 0], // End-of-highway River Warning
+      [0, 545, Math.PI],
+      [-545, 0, Math.PI / 2],
+      [545, 0, -Math.PI / 2],
     ];
-    for (const [wx, wz, ww, wd] of wallConfigs) {
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(ww, 5, wd), wallMat);
-      wall.position.set(wx, 2.5, wz);
-      scene.add(wall);
+    for (const [cx, cz, ry] of cornerTurns) {
+      const signGroup = new THREE.Group();
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 4.2, 0.5), postMat);
+      post.position.y = 2.1;
+      const isRiverWarn = Math.abs(cx) > 500 || Math.abs(cz) > 500;
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(isRiverWarn ? 10 : 4.2, isRiverWarn ? 2.4 : 1.6, 0.3),
+        isRiverWarn ? new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x7f1d1d, emissiveIntensity: 0.45 }) : chevronMat,
+      );
+      board.position.y = 4.2;
+      signGroup.add(post, board);
+      signGroup.position.set(cx, 0, cz);
+      signGroup.rotation.y = ry;
+      scene.add(signGroup);
+    }
+
+    // Winding S-Curve Scenic Bypass Roads connecting Outer City Turns
+    const diagSegments: Array<[number, number, number, number]> = [
+      [-210, -210, 75, -Math.PI / 4],
+      [210, -210, 75, Math.PI / 4],
+      [-210, 210, 75, Math.PI / 4],
+      [210, 210, 75, -Math.PI / 4],
+    ];
+    for (const [dx, dz, len, rot] of diagSegments) {
+      const curve = new THREE.Mesh(new THREE.BoxGeometry(13, 0.215, len), roadMatV);
+      curve.position.set(dx, 0.11, dz);
+      curve.rotation.y = rot;
+      scene.add(curve);
     }
 
     // Obstacles (Skyscrapers, Mesas, Trees, Fuel Station)
@@ -397,6 +570,45 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
       scene.add(palm);
     }
 
+    // Express Highway Overhead Gantries spanning the ENTIRE giant highway!
+    const gantryMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 });
+    const signGreenMat = new THREE.MeshStandardMaterial({ color: 0x15803d, emissive: 0x052e16, emissiveIntensity: 0.3 });
+    for (const gz of [-480, -360, -240, -120, 120, 240, 360, 480]) {
+      const archL = new THREE.Mesh(new THREE.BoxGeometry(0.9, 10.5, 0.9), gantryMat);
+      archL.position.set(-12.5, 5.25, gz);
+      scene.add(archL);
+      const archR = archL.clone();
+      archR.position.x = 12.5;
+      scene.add(archR);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(26, 0.9, 0.9), gantryMat);
+      bar.position.set(0, 10.5, gz);
+      scene.add(bar);
+      const board = new THREE.Mesh(new THREE.BoxGeometry(13, 2.6, 0.35), signGreenMat);
+      board.position.set(0, 10.8, gz);
+      scene.add(board);
+    }
+
+    // Country Village Biome (North-East around x=90..150, z=-225..-140)
+    const villageSpots: [number, number, number, number][] = [
+      [100, -210, 0xd6b588, 0x9a3412],
+      [126, -212, 0xe2e8f0, 0x1e40af],
+      [102, -184, 0xfde68a, 0x7c2d12],
+      [130, -185, 0xfecaca, 0x3f6212],
+      [112, -238, 0xd9f99d, 0x991b1b],
+    ];
+    for (const [vx, vz, wc, rc] of villageSpots) {
+      const house = createVillageHouse(wc, rc);
+      house.position.set(vx, 0, vz);
+      scene.add(house);
+      obstacles.push({ minX: vx - 5, maxX: vx + 5, minZ: vz - 4.5, maxZ: vz + 4.5 });
+    }
+    const farmPatch = new THREE.Mesh(
+      new THREE.BoxGeometry(22, 0.14, 14),
+      new THREE.MeshStandardMaterial({ color: 0xa16207, roughness: 1 }),
+    );
+    farmPatch.position.set(120, 0.07, -155);
+    scene.add(farmPatch);
+
     // Desert Canyon Mesas (South-West)
     const mesaMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.9 });
     const mesaCoords: [number, number, number, number][] = [
@@ -423,8 +635,9 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
       emissive: 0xfef08a,
       emissiveIntensity: 0.4,
     });
-    for (let z = -220; z <= 220; z += 44) {
-      for (const side of [-9.5, 9.5]) {
+    // Street Lamps along the entire 1,150-unit Express Highway
+    for (let z = -520; z <= 520; z += 65) {
+      for (const side of [-12, 12]) {
         const pole = new THREE.Mesh(new THREE.BoxGeometry(0.45, 7.5, 0.45), lampPostMat);
         pole.position.set(side, 3.75, z);
         scene.add(pole);
@@ -434,26 +647,29 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
       }
     }
 
-    // Jump Ramps spread across highways
+    // Jump Ramps spread across highways (toggleable with Ramps ON/OFF)
     const rampTex = createVoxelPixelTexture('#f59e0b', '#92400e', 'wood', 2, 2);
     const rampMat = new THREE.MeshStandardMaterial({ map: rampTex, roughness: 0.8 });
     const ramps: RampBox[] = [
-      { x: 0, z: 40, halfW: 4.5, halfL: 6.5, height: 3.4 },
-      { x: 0, z: -40, halfW: 4.5, halfL: 6.5, height: 3.4 },
-      { x: 0, z: -120, halfW: 4.5, halfL: 6.5, height: 4.2 },
+      { x: 0, z: 80, halfW: 4.5, halfL: 6.5, height: 3.4 },
+      { x: 0, z: -80, halfW: 4.5, halfL: 6.5, height: 3.4 },
+      { x: 0, z: -260, halfW: 4.5, halfL: 6.5, height: 4.2 },
+      { x: 0, z: 260, halfW: 4.5, halfL: 6.5, height: 4.2 },
+      { x: 0, z: -430, halfW: 4.5, halfL: 7.0, height: 4.5 },
+      { x: 0, z: 430, halfW: 4.5, halfL: 7.0, height: 4.5 },
       { x: 80, z: 20, halfW: 4.5, halfL: 6.5, height: 3.8 },
       { x: -80, z: -20, halfW: 4.5, halfL: 6.5, height: 3.8 },
-      { x: 155, z: 100, halfW: 4.5, halfL: 7.0, height: 4.5 },
-      { x: -160, z: 120, halfW: 4.5, halfL: 7.0, height: 4.5 },
     ];
-    for (const r of ramps) {
+    const rampMeshes = ramps.map((r) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(r.halfW * 2, 0.55, r.halfL * 2), rampMat);
       m.position.set(r.x, r.height * 0.42, r.z);
       m.rotation.x = -0.25;
+      m.visible = rideConfigRef.current.rampsEnabled;
       scene.add(m);
-    }
+      return m;
+    });
 
-    // Collectible Gold Coins (64+ coins across the whole world!)
+    // Collectible Gold Coins across the giant highway & turning city blocks
     const coinGeo = new THREE.BoxGeometry(1.4, 1.4, 0.36);
     const coinMat = new THREE.MeshStandardMaterial({
       color: 0xfacc15,
@@ -463,8 +679,12 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
       metalness: 0.8,
     });
     const coinSpots: [number, number][] = [];
-    for (const roadX of [-160, -80, 0, 80, 155]) {
-      for (let z = -220; z <= 220; z += 40) {
+    for (let z = -520; z <= 520; z += 52) {
+      if (Math.abs(z) < 42) continue;
+      coinSpots.push([0, z]);
+    }
+    for (const roadX of [-160, -80, 80, 160]) {
+      for (let z = -220; z <= 220; z += 55) {
         coinSpots.push([roadX, z]);
       }
     }
@@ -476,46 +696,99 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
       return m;
     });
 
-    // Dynamic Car Rig (swaps seamlessly whenever user buys/equips a new car!)
+    // Dynamic Car Rig + 3D Interior Cockpit Rig (swaps seamlessly whenever user buys/equips a new car!)
     let activeCarId = carSpecRef.current.id;
     let car = createVoxelCar(carSpecRef.current.defaultColor, carSpecRef.current.style);
     scene.add(car.group);
-    const carHeadlight = new THREE.PointLight(0xfffbeb, 0, 34);
-    carHeadlight.position.set(0, 1.6, 5);
-    car.group.add(carHeadlight);
+    const carHeadlight = new THREE.PointLight(0xfffbeb, 0, 38);
+    scene.add(carHeadlight);
+
+    let interiorRig = createCarInteriorRig(carSpecRef.current.defaultColor, carSpecRef.current.style);
+    interiorRig.group.visible = false;
+    scene.add(interiorRig.group);
+    let steerAngle = 0;
+    const _eyeWorld = new THREE.Vector3();
+    const _lookWorld = new THREE.Vector3();
 
     const swapCarModel = (spec: CarSpec) => {
-      car.group.remove(carHeadlight);
       scene.remove(car.group);
       car = createVoxelCar(spec.defaultColor, spec.style);
-      car.group.add(carHeadlight);
       scene.add(car.group);
+
+      scene.remove(interiorRig.group);
+      interiorRig.dispose();
+      interiorRig = createCarInteriorRig(spec.defaultColor, spec.style);
+      interiorRig.group.visible = cameraModeRef.current === 'interior';
+      scene.add(interiorRig.group);
       activeCarId = spec.id;
     };
 
+    // Moving AI Traffic Fleet (for Express Highway & City cutting!)
+    interface TrafficUnit {
+      group: THREE.Group;
+      roadX: number;
+      laneOffset: number;
+      z: number;
+      speed: number;
+      dirBase: 1 | -1;
+      cutCooldown: number;
+    }
+    const trafficColors = [0xf8fafc, 0x3b82f6, 0xef4444, 0xfacc15, 0x10b981, 0x64748b, 0xf97316, 0x8b5cf6];
+    const trafficKinds: Array<'sedan' | 'taxi' | 'truck' | 'bus'> = ['sedan', 'taxi', 'sedan', 'truck', 'bus', 'sedan'];
+    const trafficUnits: TrafficUnit[] = [];
+    const trafficRoads = [0, 80, -80, 155, -160];
+    for (let i = 0; i < 24; i++) {
+      const roadX = i < 10 ? 0 : trafficRoads[i % trafficRoads.length];
+      const kind = trafficKinds[i % trafficKinds.length];
+      const col = kind === 'taxi' ? 0xfacc15 : trafficColors[i % trafficColors.length];
+      const g = createTrafficVehicle(col, kind);
+      const dirBase: 1 | -1 = i % 2 === 0 ? 1 : -1;
+      const laneOffset = dirBase === 1 ? -3.4 : 3.4;
+      const startZ = -230 + ((i * 39) % 460);
+      g.position.set(roadX + laneOffset, 0, startZ);
+      scene.add(g);
+      trafficUnits.push({
+        group: g,
+        roadX,
+        laneOffset,
+        z: startZ,
+        speed: kind === 'bus' || kind === 'truck' ? 14 + (i % 6) : 18 + (i % 10),
+        dirBase,
+        cutCooldown: 0,
+      });
+    }
+
     // Physics state
-    let posX = 0;
+    let posX = 4.5;
     let posY = 0;
-    let posZ = -18;
+    let posZ = -490;
     let velY = 0;
     let yaw = 0;
     let speed = 0;
     let nitroVal = 100;
     let distanceBank = 0;
+    let cutCombo = 0;
+    let cutComboTimer = 0;
+    let cutBannerTimer: number | null = null;
+    let riverRestartAt = 0;
     let lastTime = performance.now();
     let hudTimer = 0;
     let elapsed = 0;
     let flashTimer = 0;
     const camTarget = new THREE.Vector3();
 
+    const spawnAtZone = (z: RideConfig['zone']) => {
+      if (z === 'highway') { posX = 4.5; posZ = -490; yaw = 0; }
+      else if (z === 'village') { posX = 80; posZ = -190; yaw = 0; }
+      else if (z === 'city') { posX = 0; posZ = -58; yaw = 0; }
+      else { posX = -80; posZ = 20; yaw = 0; }
+      posY = 0; velY = 0; speed = 0; nitroVal = 100;
+      riverRestartAt = 0;
+      setRiverSplash(false);
+    };
+
     const resetCar = () => {
-      posX = 0;
-      posY = 0;
-      posZ = -18;
-      velY = 0;
-      yaw = 0;
-      speed = 0;
-      nitroVal = 100;
+      spawnAtZone(rideConfigRef.current.zone);
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -534,7 +807,9 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
       }
       if (k === 'r') resetCar();
       if (k === 'c') {
-        setCameraMode((prev) => (prev === 'chase' ? 'far' : prev === 'far' ? 'hood' : 'chase'));
+        setCameraMode((prev) =>
+          prev === 'chase' ? 'interior' : prev === 'interior' ? 'far' : prev === 'far' ? 'hood' : 'chase',
+        );
       }
       if (k === 'g') setShowGarage((prev) => !prev);
     };
@@ -574,6 +849,10 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
         resetCar();
         resetFlagRef.current = false;
       }
+      if (spawnZoneRef.current) {
+        spawnAtZone(spawnZoneRef.current);
+        spawnZoneRef.current = null;
+      }
 
       // Live vehicle swap
       const spec = carSpecRef.current;
@@ -581,15 +860,21 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
         swapCarModel(spec);
       }
 
-      // Sync custom paint
+      // Sync custom paint across both exterior & interior hood/mirrors
       const chosenPaint = CAR_COLORS[carColorIdxRef.current];
-      car.bodyMaterial.color.setHex(chosenPaint.hex === -1 ? spec.defaultColor : chosenPaint.hex);
+      const paintHex = chosenPaint.hex === -1 ? spec.defaultColor : chosenPaint.hex;
+      car.bodyMaterial.color.setHex(paintHex);
+      interiorRig.paintMaterial.color.setHex(paintHex);
 
       // Police siren flash
       if (car.sirenRed && car.sirenBlue) {
         const flip = Math.sin(elapsed * 14) > 0;
         car.sirenRed.emissiveIntensity = flip ? 3.2 : 0.2;
         car.sirenBlue.emissiveIntensity = flip ? 0.2 : 3.2;
+        if (interiorRig.sirenGlowMat) {
+          interiorRig.sirenGlowMat.color.setHex(flip ? 0xef4444 : 0x3b82f6);
+          interiorRig.sirenGlowMat.emissive.setHex(flip ? 0xef4444 : 0x3b82f6);
+        }
       }
 
       // Lighting + Weather
@@ -659,14 +944,15 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
       // Rain particles
       rainSys.update(dt, posX, posZ, isRaining);
 
-      // Driving physics using real CarSpec stats
+      // Driving physics using real CarSpec stats (+ mobile Auto-Gas)
       const keys = keysRef.current;
-      const boosting = keys.boost && nitroVal > 2 && keys.forward;
+      const forwardHeld = keys.forward || (autoGasRef.current && !keys.backward);
+      const boosting = keys.boost && nitroVal > 2 && forwardHeld;
       const grip = isRaining ? 0.88 : 1.0;
       const maxSpd = boosting ? spec.boostSpeed : spec.topSpeed;
       const accel = (boosting ? spec.accel * 1.45 : spec.accel) * grip;
 
-      if (keys.forward) speed += accel * dt;
+      if (forwardHeld) speed += accel * dt;
       else if (keys.backward) speed -= (spec.accel * 1.15) * dt;
       else speed *= Math.pow(0.28, dt);
 
@@ -683,12 +969,49 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
         if (keys.right) yaw -= turnRate * steerDir * dt;
       }
 
+      // River splash restart handling
+      if (riverRestartAt > 0) {
+        posY = Math.max(-1.6, posY - dt * 2.2);
+        speed *= Math.pow(0.08, dt);
+        if (now >= riverRestartAt) {
+          coinsRef.current = 0;
+          levelDistRef.current = 0;
+          levelCutsRef.current = 0;
+          levelCoinsRef.current = 0;
+          cutCombo = 0;
+          setSessionCoins(0);
+          setLevelProgress(0);
+          resetCar();
+        }
+        car.group.position.set(posX, posY, posZ);
+        car.group.rotation.y = yaw;
+        interiorRig.group.position.set(posX, posY, posZ);
+        interiorRig.group.rotation.y = yaw;
+        const isInteriorSplash = cameraModeRef.current === 'interior';
+        car.group.visible = !isInteriorSplash;
+        interiorRig.group.visible = isInteriorSplash;
+        renderer.render(scene, camera);
+        scheduleNextTick(isSoftware, tick, cancelRef);
+        return;
+      }
+
       const stepDist = Math.abs(speed) * dt;
       const nextX = posX + Math.sin(yaw) * speed * dt;
       const nextZ = posZ + Math.cos(yaw) * speed * dt;
 
-      let blocked = nextX < -WORLD_HALF + 4 || nextX > 222 || Math.abs(nextZ) > WORLD_HALF - 4;
-      if (!blocked) {
+      // Did the car drive off the road into the surrounding RIVER?
+      const fellInRiver =
+        Math.abs(nextX) > LAND_LIMIT + 3 || Math.abs(nextZ) > LAND_LIMIT + 3;
+      if (fellInRiver) {
+        posX = nextX;
+        posZ = nextZ;
+        riverRestartAt = now + 1450;
+        arcadeSfx.lose();
+        setRiverSplash(true);
+      }
+
+      let blocked = false;
+      if (!fellInRiver) {
         for (const box of obstacles) {
           if (nextX > box.minX && nextX < box.maxX && nextZ > box.minZ && nextZ < box.maxZ) {
             blocked = true;
@@ -700,9 +1023,10 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
       if (blocked) {
         if (Math.abs(speed) > 10) arcadeSfx.hit();
         speed = -speed * 0.25;
-      } else {
+      } else if (!fellInRiver) {
         posX = nextX;
         posZ = nextZ;
+        levelDistRef.current += stepDist * 0.45;
         // Distance reward coins (every ~120 units driven earns +4 claimable coins!)
         distanceBank += stepDist;
         if (distanceBank >= 120) {
@@ -714,9 +1038,64 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
         }
       }
 
-      // Ramp physics
+      // Update AI Traffic & Near-Miss Cut Combos across the HUGE Highway!
+      const rc = rideConfigRef.current;
+      if (cutComboTimer > 0) {
+        cutComboTimer -= dt;
+        if (cutComboTimer <= 0) cutCombo = 0;
+      }
+      for (const tu of trafficUnits) {
+        tu.group.visible = rc.trafficEnabled;
+        if (!rc.trafficEnabled) continue;
+        const dir = rc.flow === 'one_way' ? 1 : tu.dirBase;
+        tu.z += dir * tu.speed * dt;
+        const wrapLim = tu.roadX === 0 ? 540 : 245;
+        if (tu.z > wrapLim) tu.z = -wrapLim;
+        if (tu.z < -wrapLim) tu.z = wrapLim;
+        const laneOff = tu.roadX === 0 ? (tu.dirBase === 1 ? -5.0 : 5.0) : tu.laneOffset;
+        const tx = tu.roadX + laneOff;
+        tu.group.position.set(tx, 0, tu.z);
+        tu.group.rotation.y = dir === 1 ? 0 : Math.PI;
+        if (tu.cutCooldown > 0) tu.cutCooldown -= dt;
+
+        const dx = Math.abs(posX - tx);
+        const dz = Math.abs(posZ - tu.z);
+        if (posY < 2.1) {
+          if (dx < 2.05 && dz < 3.6) {
+            // Bumper graze / crash
+            if (Math.abs(speed) > 12) arcadeSfx.hit();
+            speed = -speed * 0.25;
+            posX += posX >= tx ? 1.4 : -1.4;
+            cutCombo = 0;
+          } else if (tu.cutCooldown <= 0 && Math.abs(speed) > 18 && dx < 4.8 && dz < 5.0) {
+            // Clean Near-Miss CUT!
+            tu.cutCooldown = 3.2;
+            cutCombo += 1;
+            cutComboTimer = 4.5;
+            levelCutsRef.current += 1;
+            const bonus = Math.min(80, 12 + cutCombo * 8);
+            const p = addPendingCoins(bonus, 12);
+            setPendingCoins(p.pendingCoins);
+            setWalletCoins(p.coins);
+            arcadeSfx.stunt();
+            setCutBanner(`CLOSE CUT x${cutCombo}! +${bonus} Coins`);
+            if (cutBannerTimer) window.clearTimeout(cutBannerTimer);
+            cutBannerTimer = window.setTimeout(() => setCutBanner(null), 1500);
+            if (activeLevelRef.current.goalType === 'cuts') {
+              checkLevelObjective(levelCutsRef.current);
+            }
+            onScoreSavedRef.current?.();
+          }
+        }
+      }
+
+      // Ramp physics (controlled by Ramps ON/OFF option)
       let groundY = 0;
-      for (const r of ramps) {
+      const rampsOn = rideConfigRef.current.rampsEnabled;
+      for (let i = 0; i < ramps.length; i++) {
+        rampMeshes[i].visible = rampsOn;
+        if (!rampsOn) continue;
+        const r = ramps[i];
         if (Math.abs(posX - r.x) < r.halfW && Math.abs(posZ - r.z) < r.halfL) {
           const t = 1 - Math.abs(posZ - r.z) / r.halfL;
           groundY = Math.max(groundY, Math.max(0, t * r.height));
@@ -759,6 +1138,10 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
           cm.userData.respawnAt = now + 22000;
           cm.visible = false;
           coinsRef.current += 1;
+          levelCoinsRef.current += 1;
+          if (weatherRef.current === 'rain' || weatherRef.current === 'storm') {
+            levelRainCoinsRef.current += 1;
+          }
           setSessionCoins(coinsRef.current);
           arcadeSfx.coin();
           const res = recordGameResult('city_drive', coinsRef.current, {
@@ -770,20 +1153,72 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
           setWalletCoins(res.profile.coins);
           setBestCoins(res.profile.highScores.city_drive ?? coinsRef.current);
           onScoreSavedRef.current?.();
+          const curGoal = activeLevelRef.current.goalType;
+          if (curGoal === 'coins') checkLevelObjective(levelCoinsRef.current);
+          else if (curGoal === 'rain_coins') checkLevelObjective(levelRainCoinsRef.current);
         }
       }
 
       // Dynamic Camera FOV for blazing speed feel (especially Ferrari!)
-      const targetFov = 62 + Math.min(20, (Math.abs(speed) / 110) * 20);
+      const mode = cameraModeRef.current;
+      const isInterior = mode === 'interior';
+      const targetFov = isInterior
+        ? 68 + Math.min(12, (Math.abs(speed) / 110) * 12)
+        : 62 + Math.min(20, (Math.abs(speed) / 110) * 20);
       if (Math.abs(camera.fov - targetFov) > 0.2) {
         camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
         camera.updateProjectionMatrix();
       }
 
-      const mode = cameraModeRef.current;
+      // Toggle exterior body vs detailed 3D interior cockpit
+      car.group.visible = !isInterior;
+      interiorRig.group.visible = isInterior;
+
+      // Smooth steering wheel rotation & rain wipers (+Z forward => -theta turns 12-o'clock toward +X Left)
+      const targetSteer = keys.left ? -1.15 : keys.right ? 1.15 : 0;
+      steerAngle += (targetSteer - steerAngle) * Math.min(1, dt * 11);
+
       const forwardX = Math.sin(yaw);
       const forwardZ = Math.cos(yaw);
-      if (mode === 'hood') {
+      carHeadlight.position.set(posX + forwardX * 4.8, posY + 1.5, posZ + forwardZ * 4.8);
+      if (isInterior) {
+        interiorRig.group.position.set(posX, posY, posZ);
+        interiorRig.group.rotation.y = yaw;
+        interiorRig.group.rotation.x = Math.max(-0.28, Math.min(0.28, -velY * 0.018));
+        interiorRig.group.updateMatrixWorld(true);
+
+        // Rotate steering wheel smoothly
+        interiorRig.steeringWheel.rotation.z = steerAngle;
+
+        // Animate windshield wipers automatically in Rain & Storm
+        if (isRaining) {
+          const wipeAngle = Math.sin(elapsed * (wm === 'storm' ? 7.5 : 4.5)) * 0.62 - 0.1;
+          interiorRig.wiperL.rotation.y = wipeAngle;
+          interiorRig.wiperR.rotation.y = wipeAngle;
+        } else {
+          interiorRig.wiperL.rotation.y *= 0.85;
+          interiorRig.wiperR.rotation.y *= 0.85;
+        }
+
+        // Update live digital instrument cluster screen
+        const curKmh = Math.round(Math.abs(speed) * 3.1);
+        const rpmRatio = Math.min(1, 0.12 + ((curKmh % 48) / 48) * 0.82);
+        interiorRig.updateCluster(curKmh, getGear(speed), nitroVal, rpmRatio, tod === 'night', wm);
+
+        // Subtle head-bob + speed shake inside cockpit
+        const bobY = Math.sin(elapsed * 14) * Math.min(0.016, Math.abs(speed) * 0.00022);
+        const swayX = -steerAngle * 0.032;
+        _eyeWorld.copy(interiorRig.eyeLocalPos);
+        _eyeWorld.x += swayX;
+        _eyeWorld.y += bobY;
+        _eyeWorld.applyMatrix4(interiorRig.group.matrixWorld);
+        _lookWorld.copy(interiorRig.lookLocalPos);
+        _lookWorld.x += -steerAngle * 1.4;
+        _lookWorld.applyMatrix4(interiorRig.group.matrixWorld);
+
+        camera.position.copy(_eyeWorld);
+        camera.lookAt(_lookWorld);
+      } else if (mode === 'hood') {
         camera.position.set(posX + forwardX * 0.9, posY + 2.15, posZ + forwardZ * 0.9);
         camera.lookAt(posX + forwardX * 26, posY + 1.5, posZ + forwardZ * 26);
       } else {
@@ -800,43 +1235,56 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
       hudTimer += dt;
       if (hudTimer >= 0.08) {
         hudTimer = 0;
-        setSpeedKmh(Math.round(Math.abs(speed) * 3.1));
+        const kmh = Math.round(Math.abs(speed) * 3.1);
+        setSpeedKmh(kmh);
         setGear(getGear(speed));
         setNitro(Math.round(nitroVal));
+        if (activeLevelRef.current.goalType === 'speed') {
+          checkLevelObjective(kmh);
+        } else if (activeLevelRef.current.goalType === 'distance') {
+          checkLevelObjective(levelDistRef.current);
+        }
 
-        if (posX > 165) setZoneName('Coastal Beachfront');
-        else if (posX < -70 && posZ > 70) setZoneName('Desert Canyon');
-        else if (posZ < -150) setZoneName('Pine Forest Reserve');
-        else setZoneName('Downtown City');
+        if (Math.abs(posX) > LAND_LIMIT - 25 || Math.abs(posZ) > LAND_LIMIT - 25) setZoneName('River Edge Warning!');
+        else if (posX > 440) setZoneName('Coastal Beachfront');
+        else if (posX > 85 && posZ < -130) setZoneName('Country Village');
+        else if (posX < -100 && posZ > 100) setZoneName('Desert Canyon');
+        else if (Math.abs(posX) < 18) setZoneName('Express Highway');
+        else setZoneName('Downtown City Turns');
 
-        // Draw minimap
+        // Draw minimap with blue surrounding River & Roundabout
         const mm = minimapRef.current;
         if (mm) {
           const ctx = mm.getContext('2d');
           if (ctx) {
             const s = mm.width;
-            ctx.fillStyle = '#1e293b';
+            // Blue river surround
+            ctx.fillStyle = '#0284c7';
             ctx.fillRect(0, 0, s, s);
             const mapX = (wx: number) => ((wx + WORLD_HALF) / (WORLD_HALF * 2)) * s;
             const mapZ = (wz: number) => ((wz + WORLD_HALF) / (WORLD_HALF * 2)) * s;
 
-            // Desert & Beach tint
+            // Island Land
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(mapX(-LAND_LIMIT), mapZ(-LAND_LIMIT), mapX(LAND_LIMIT) - mapX(-LAND_LIMIT), mapZ(LAND_LIMIT) - mapZ(-LAND_LIMIT));
+            // Desert SW
             ctx.fillStyle = '#a16207';
-            ctx.fillRect(0, mapZ(65), mapX(-65), s - mapZ(65));
-            ctx.fillStyle = '#0284c7';
-            ctx.fillRect(mapX(225), 0, s - mapX(225), s);
+            ctx.fillRect(mapX(-450), mapZ(110), mapX(-110) - mapX(-450), mapZ(450) - mapZ(110));
 
-            // Roads
-            ctx.fillStyle = '#64748b';
-            for (const rp of roadPositions) {
-              ctx.fillRect(mapX(rp) - 1.2, 0, 2.4, s);
-              ctx.fillRect(0, mapZ(rp) - 1.2, mapX(225), 2.4);
+            // Giant North-South & East-West Express Highways
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillRect(mapX(0) - 1.5, mapZ(-LAND_LIMIT), 3, mapZ(LAND_LIMIT) - mapZ(-LAND_LIMIT));
+            ctx.fillRect(mapX(-LAND_LIMIT), mapZ(0) - 1.2, mapX(LAND_LIMIT) - mapX(-LAND_LIMIT), 2.4);
+            // City turning grid
+            for (const rp of [-160, -80, 80, 160]) {
+              ctx.fillRect(mapX(rp) - 0.8, mapZ(-250), 1.6, mapZ(250) - mapZ(-250));
+              ctx.fillRect(mapX(-230), mapZ(rp) - 0.8, mapX(230) - mapX(-230), 1.6);
             }
             // Coins
             ctx.fillStyle = '#facc15';
             for (const cm of coinMeshes) {
               if (!cm.userData.active) continue;
-              ctx.fillRect(mapX(cm.position.x) - 1, mapZ(cm.position.z) - 1, 2, 2);
+              ctx.fillRect(mapX(cm.position.x) - 0.8, mapZ(cm.position.z) - 0.8, 1.6, 1.6);
             }
             // Player arrow
             ctx.save();
@@ -863,6 +1311,8 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
       disposed = true;
       cancelNextTick(cancelRef);
       rainSys.dispose();
+      interiorRig.dispose();
+      if (cutBannerTimer) window.clearTimeout(cutBannerTimer);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('resize', handleResize);
@@ -871,7 +1321,7 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
       }
       disposeScene(scene, renderer);
     };
-  }, []);
+  }, [showLobby]);
 
   const holdKey = (key: keyof typeof keysRef.current, down: boolean) => {
     keysRef.current[key] = down;
@@ -881,15 +1331,54 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
     <div className="relative h-full w-full overflow-hidden bg-slate-900 select-none">
       <div ref={mountRef} className="h-full w-full" />
 
+      {showLobby && (
+        <div className="fixed inset-0 z-40">
+          <GameStartLobby
+            title="Voxel City Drive 3D"
+            subtitle="120 Cars · Express Highway · Village · AI Traffic Cuts"
+            accentGradient="from-rose-600 via-red-600 to-orange-500"
+            icon={<Car className="h-5 w-5 text-white" />}
+            walletCoins={walletCoins}
+            pendingCoins={pendingCoins}
+            bestScore={bestCoins}
+            bestLabel="Best"
+            levelsDone={completedLevels.length}
+            levelsTotal={CITY_DRIVE_LEVELS.length}
+            vehicleLabel={equippedCar.name}
+            vehicleSub={`${Math.round(equippedCar.boostSpeed * 3.1)} KM/H · ${equippedCar.category}`}
+            vehicleCountText={`${CAR_FLEET.length} Cars`}
+            vehicleColor={equippedCar.cssColor}
+            config={rideConfig}
+            weather={weather}
+            timeOfDay={timeOfDay}
+            showTimeSunset={true}
+            controlsHint="• PC: WASD / Arrows to drive · Shift: Nitro · C: Camera · G: Garage"
+            onConfigChange={setRideConfig}
+            onWeatherChange={setWeather}
+            onTimeChange={setTimeOfDay}
+            onOpenGarage={() => { syncProfileUi(); setShowGarage(true); }}
+            onOpenLevels={() => setShowLevels(true)}
+            onClaimCoins={handleClaimCoins}
+            onStart={() => {
+              rideConfigRef.current = rideConfig;
+              spawnZoneRef.current = rideConfig.zone;
+              arcadeSfx.click();
+              setShowLobby(false);
+            }}
+            onExit={onExit}
+          />
+        </div>
+      )}
+
       {/* Top HUD */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-2 p-3">
         <div className="pointer-events-auto flex flex-wrap items-center gap-2">
           <button
-            onClick={onExit}
+            onClick={() => setShowLobby(true)}
             className="flex items-center gap-1.5 rounded-xl bg-slate-900/85 px-3 py-2 text-sm font-semibold text-white shadow hover:bg-slate-800"
           >
             <ArrowLeft className="h-4 w-4" />
-            Games
+            Lobby
           </button>
           <div className="flex items-center gap-2.5 rounded-xl bg-slate-900/85 px-3.5 py-2 text-xs font-bold text-white shadow">
             <span className="flex items-center gap-1 text-amber-400">
@@ -909,15 +1398,38 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
               Claim +{pendingCoins}
             </button>
           )}
+          {rideConfig.mode === 'career' ? (
+            <LevelObjectiveBar
+              level={activeLevelDef}
+              progress={levelProgress}
+              completed={completedLevels.includes(activeLevelDef.level)}
+              onOpenLevels={() => setShowLevels(true)}
+            />
+          ) : (
+            <button
+              onClick={() => setShowSetup(true)}
+              className="pointer-events-auto flex items-center gap-1.5 rounded-xl bg-emerald-600/90 px-3 py-2 text-xs font-black text-white shadow"
+            >
+              <Compass className="h-4 w-4" />
+              Free Ride · {rideConfig.flow === 'one_way' ? '1-Way' : '2-Way'}
+            </button>
+          )}
         </div>
 
         <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+          <button
+            onClick={() => setShowSetup(true)}
+            className="flex h-10 items-center gap-1.5 rounded-xl bg-sky-600 px-3 text-xs font-bold text-white shadow hover:bg-sky-500"
+          >
+            <Compass className="h-4 w-4" />
+            <span className="hidden sm:inline">Mode / Map</span>
+          </button>
           <button
             onClick={() => { syncProfileUi(); setShowGarage(true); }}
             className="flex h-10 items-center gap-1.5 rounded-xl bg-rose-600 px-3 text-xs font-bold text-white shadow hover:bg-rose-500"
           >
             <Car className="h-4 w-4" />
-            Garage
+            {CAR_FLEET.length} Cars
           </button>
           <button
             onClick={() =>
@@ -952,12 +1464,17 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
           </button>
           <button
             onClick={() =>
-              setCameraMode((c) => (c === 'chase' ? 'far' : c === 'far' ? 'hood' : 'chase'))
+              setCameraMode((c) =>
+                c === 'chase' ? 'interior' : c === 'interior' ? 'far' : c === 'far' ? 'hood' : 'chase',
+              )
             }
-            title="Switch Camera"
-            className="flex h-10 items-center gap-1 rounded-xl bg-slate-900/85 px-2.5 text-xs font-semibold text-white shadow"
+            title="Switch Camera (Chase / Interior / Far / Hood)"
+            className={`flex h-10 items-center gap-1 rounded-xl px-2.5 text-xs font-bold shadow ${
+              cameraMode === 'interior' ? 'bg-amber-500 text-slate-950' : 'bg-slate-900/85 text-white'
+            }`}
           >
             <Camera className="h-4 w-4" />
+            <span className="capitalize">{cameraMode}</span>
           </button>
           <button
             onClick={() => setCarColorIdx((i) => (i + 1) % CAR_COLORS.length)}
@@ -993,9 +1510,21 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
         <span className="text-[10px] font-bold text-slate-300">{zoneName}</span>
       </div>
 
-      {/* Notification Toast */}
+      {riverSplash && (
+        <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-sky-900/50 backdrop-blur-[2px]">
+          <div className="rounded-3xl border-2 border-sky-300 bg-sky-950/95 px-7 py-5 text-center shadow-2xl">
+            <div className="text-3xl font-black text-sky-300">SPLASH!</div>
+            <p className="mt-1 text-sm font-bold text-white">You fell into the river — Restarting...</p>
+          </div>
+        </div>
+      )}
+      {cutBanner && (
+        <div className="pointer-events-none absolute left-1/2 top-24 z-50 -translate-x-1/2 rounded-2xl bg-amber-400 px-5 py-2 text-base font-black text-slate-950 shadow-2xl">
+          {cutBanner}
+        </div>
+      )}
       {garageMsg && (
-        <div className="pointer-events-none absolute left-1/2 top-20 z-50 -translate-x-1/2 rounded-2xl bg-emerald-600 px-5 py-2 text-sm font-bold text-white shadow-xl">
+        <div className="pointer-events-none absolute left-1/2 top-16 z-50 -translate-x-1/2 rounded-2xl bg-emerald-600 px-5 py-2 text-sm font-bold text-white shadow-xl">
           {garageMsg}
         </div>
       )}
@@ -1028,13 +1557,13 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
         WASD: Drive · Shift/Space: Nitro · G: Garage · H: Horn/Siren · C: Camera
       </div>
 
-      {/* Mobile Touch Controls */}
-      <div className="absolute bottom-4 left-4 flex items-center gap-2 md:hidden">
+      {/* Smartphone / Tablet Touch Controls (Android & iOS safe-area) */}
+      <div className="touch-none absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-[max(1rem,env(safe-area-inset-left))] flex items-center gap-2 lg:hidden">
         <button
           onPointerDown={() => holdKey('left', true)}
           onPointerUp={() => holdKey('left', false)}
           onPointerLeave={() => holdKey('left', false)}
-          className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900/80 text-xl font-bold text-white shadow"
+          className="flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-900/85 text-2xl font-bold text-white shadow-lg border border-white/15 active:scale-95"
         >
           ◀
         </button>
@@ -1042,17 +1571,25 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
           onPointerDown={() => holdKey('right', true)}
           onPointerUp={() => holdKey('right', false)}
           onPointerLeave={() => holdKey('right', false)}
-          className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900/80 text-xl font-bold text-white shadow"
+          className="flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-900/85 text-2xl font-bold text-white shadow-lg border border-white/15 active:scale-95"
         >
           ▶
         </button>
       </div>
-      <div className="absolute bottom-4 right-4 flex items-center gap-2 md:hidden">
+      <div className="touch-none absolute bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] flex items-center gap-2 lg:hidden">
+        <button
+          onClick={() => setAutoGas((v) => !v)}
+          className={`flex h-14 px-2.5 items-center justify-center rounded-2xl text-[10px] font-black shadow border border-white/15 ${
+            autoGas ? 'bg-sky-500 text-slate-950' : 'bg-slate-900/85 text-sky-300'
+          }`}
+        >
+          AUTO
+        </button>
         <button
           onPointerDown={() => holdKey('boost', true)}
           onPointerUp={() => holdKey('boost', false)}
           onPointerLeave={() => holdKey('boost', false)}
-          className="flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-500/90 text-white shadow"
+          className="flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-500/90 text-white shadow active:scale-95"
         >
           <Flame className="h-6 w-6" />
         </button>
@@ -1060,7 +1597,7 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
           onPointerDown={() => holdKey('backward', true)}
           onPointerUp={() => holdKey('backward', false)}
           onPointerLeave={() => holdKey('backward', false)}
-          className="flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-600/85 text-xs font-bold text-white shadow"
+          className="flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-600/85 text-xs font-bold text-white shadow active:scale-95"
         >
           BRK
         </button>
@@ -1068,25 +1605,26 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
           onPointerDown={() => holdKey('forward', true)}
           onPointerUp={() => holdKey('forward', false)}
           onPointerLeave={() => holdKey('forward', false)}
-          className="flex h-14 w-16 items-center justify-center rounded-2xl bg-emerald-600/90 text-xs font-bold text-white shadow"
+          className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-600/90 text-xs font-black text-white shadow active:scale-95"
         >
           GAS
         </button>
       </div>
 
-      {/* Garage Modal */}
+      {/* Searchable 120-Car Garage Modal */}
       {showGarage && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4">
-          <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-3xl border border-slate-700 bg-slate-900 p-5 text-white shadow-2xl">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="w-full max-w-3xl max-h-[88vh] flex flex-col rounded-3xl border border-slate-700 bg-slate-900 p-5 text-white shadow-2xl">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div>
                 <h2 className="text-lg font-black flex items-center gap-2">
                   <Car className="h-5 w-5 text-rose-500" />
-                  City Car Garage
+                  Mega Car Garage ({CAR_FLEET.length} Cars)
                 </h2>
                 <p className="text-xs text-slate-400">
                   Wallet: <span className="font-bold text-amber-400">{walletCoins}</span> · Pending:{' '}
-                  <span className="font-bold text-emerald-400">{pendingCoins}</span>
+                  <span className="font-bold text-emerald-400">{pendingCoins}</span> · Owned:{' '}
+                  <span className="font-bold text-sky-400">{ownedCars.length}</span>
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1104,32 +1642,62 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {CAR_FLEET.map((spec) => {
+            <div className="mb-3 space-y-2 shrink-0">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={garageSearch}
+                  onChange={(e) => setGarageSearch(e.target.value)}
+                  placeholder="Search Ferrari, Bugatti, Thar, Mustang, Police..."
+                  className="w-full rounded-xl border border-slate-700 bg-slate-800 py-2 pl-9 pr-3 text-sm text-white outline-none focus:border-rose-500"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {['All', 'Owned', 'Street', 'SUV', 'Police', 'Muscle', 'Supercar', 'Hypercar'].map((cat) => (
+                  <button
+                    key={cat}
+                    onClick={() => setGarageCat(cat)}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                      garageCat === cat ? 'bg-rose-600 text-white' : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="overflow-y-auto grid grid-cols-1 gap-3 sm:grid-cols-2 pr-1">
+              {CAR_FLEET.filter((spec) => {
+                if (garageCat === 'Owned' && !ownedCars.includes(spec.id)) return false;
+                if (garageCat !== 'All' && garageCat !== 'Owned' && spec.category !== garageCat) return false;
+                const q = garageSearch.trim().toLowerCase();
+                return !q || spec.name.toLowerCase().includes(q) || spec.category.toLowerCase().includes(q);
+              }).map((spec) => {
                 const owned = ownedCars.includes(spec.id);
                 const equipped = equippedCarId === spec.id;
                 const maxKmh = Math.round(spec.boostSpeed * 3.1);
                 return (
                   <div
                     key={spec.id}
-                    className={`rounded-2xl border p-4 space-y-2.5 ${
+                    className={`rounded-2xl border p-3.5 space-y-2 ${
                       equipped
                         ? 'border-emerald-500 bg-emerald-500/10'
                         : 'border-slate-700 bg-slate-800/70'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div>
+                      <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span
-                            className="inline-block h-3.5 w-3.5 rounded-full"
+                            className="inline-block h-3.5 w-3.5 rounded-full shrink-0"
                             style={{ backgroundColor: spec.cssColor }}
                           />
-                          <h3 className="text-sm font-black">{spec.name}</h3>
+                          <h3 className="text-sm font-black truncate">{spec.name}</h3>
                         </div>
-                        <p className="text-[11px] font-semibold text-amber-300 mt-0.5">{spec.tag}</p>
+                        <p className="text-[11px] font-semibold text-amber-300 mt-0.5 truncate">{spec.tag}</p>
                       </div>
-                      <span className="font-mono text-xs font-black text-sky-300">{maxKmh} KM/H</span>
+                      <span className="font-mono text-xs font-black text-sky-300 shrink-0">{maxKmh} KM/H</span>
                     </div>
 
                     <div className="space-y-1 text-[10px] text-slate-300">
@@ -1138,7 +1706,7 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
                         <div className="h-1.5 flex-1 rounded-full bg-slate-700">
                           <div
                             className="h-full rounded-full bg-rose-500"
-                            style={{ width: `${Math.min(100, (spec.boostSpeed / 128) * 100)}%` }}
+                            style={{ width: `${Math.min(100, (spec.boostSpeed / 140) * 100)}%` }}
                           />
                         </div>
                       </div>
@@ -1147,7 +1715,7 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
                         <div className="h-1.5 flex-1 rounded-full bg-slate-700">
                           <div
                             className="h-full rounded-full bg-amber-400"
-                            style={{ width: `${Math.min(100, (spec.accel / 66) * 100)}%` }}
+                            style={{ width: `${Math.min(100, (spec.accel / 76) * 100)}%` }}
                           />
                         </div>
                       </div>
@@ -1172,6 +1740,42 @@ export const VoxelCityDrive: React.FC<VoxelCityDriveProps> = ({ onExit, onScoreS
             </div>
           </div>
         </div>
+      )}
+
+      {showSetup && (
+        <RideSetupModal
+          title="Voxel City Drive"
+          config={rideConfig}
+          onChange={setRideConfig}
+          onApplyAndPlay={(cfg) => {
+            setRideConfig(cfg);
+            spawnZoneRef.current = cfg.zone;
+            setShowSetup(false);
+            arcadeSfx.click();
+          }}
+          onClose={() => setShowSetup(false)}
+        />
+      )}
+
+      {showLevels && (
+        <LevelSelectModal
+          title="Voxel City Drive"
+          levels={CITY_DRIVE_LEVELS}
+          activeLevel={activeLevelNum}
+          completedLevels={completedLevels}
+          onSelect={selectLevel}
+          onClose={() => setShowLevels(false)}
+        />
+      )}
+
+      {levelCompleteData && (
+        <LevelCompleteModal
+          level={levelCompleteData.level}
+          rewardCoins={levelCompleteData.reward}
+          hasNext={levelCompleteData.level.level < CITY_DRIVE_LEVELS.length}
+          onNext={() => selectLevel(levelCompleteData.level.level + 1)}
+          onStay={() => setLevelCompleteData(null)}
+        />
       )}
     </div>
   );

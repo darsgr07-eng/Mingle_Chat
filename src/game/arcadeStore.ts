@@ -5,6 +5,7 @@ export interface CarSpec {
   id: string;
   name: string;
   style: 'hatchback' | 'suv' | 'police' | 'muscle' | 'supercar' | 'ferrari';
+  category: string;
   price: number;
   topSpeed: number; // world units/s (×3.1 for km/h)
   boostSpeed: number;
@@ -16,97 +17,110 @@ export interface CarSpec {
   tag: string;
 }
 
-export const CAR_FLEET: CarSpec[] = [
+const CAR_PALETTE: [string, number, string][] = [
+  ['Crimson', 0xdc2626, '#dc2626'],
+  ['Cobalt', 0x2563eb, '#2563eb'],
+  ['Emerald', 0x10b981, '#10b981'],
+  ['Gold', 0xfacc15, '#facc15'],
+  ['Obsidian', 0x0f172a, '#1e293b'],
+  ['Pearl', 0xf1f5f9, '#cbd5e1'],
+  ['Violet', 0x8b5cf6, '#8b5cf6'],
+  ['Sunset', 0xf97316, '#f97316'],
+  ['Cyan', 0x06b6d4, '#06b6d4'],
+  ['Lime', 0x84cc16, '#84cc16'],
+  ['Ruby', 0xe11d48, '#e11d48'],
+  ['Bronze', 0xb45309, '#b45309'],
+];
+
+const CAR_FLAGSHIPS: CarSpec[] = [
+  { id: 'hatchback', name: 'City Hatchback', style: 'hatchback', category: 'Street', price: 0, topSpeed: 38, boostSpeed: 54, accel: 24, handling: 2.35, nitroDrain: 28, defaultColor: 0x3b82f6, cssColor: '#3b82f6', tag: 'Starter' },
+  { id: 'suv', name: 'Canyon SUV 4x4', style: 'suv', category: 'SUV', price: 250, topSpeed: 46, boostSpeed: 64, accel: 28, handling: 2.15, nitroDrain: 26, defaultColor: 0x10b981, cssColor: '#10b981', tag: 'Off-Road' },
+  { id: 'police', name: 'Interceptor Police', style: 'police', category: 'Police', price: 500, topSpeed: 56, boostSpeed: 76, accel: 34, handling: 2.45, nitroDrain: 24, defaultColor: 0x0f172a, cssColor: '#1e293b', tag: 'Siren Bar' },
+  { id: 'muscle', name: 'V8 Muscle GT', style: 'muscle', category: 'Muscle', price: 850, topSpeed: 68, boostSpeed: 90, accel: 42, handling: 2.55, nitroDrain: 23, defaultColor: 0xf59e0b, cssColor: '#f59e0b', tag: 'High Torque' },
+  { id: 'supercar', name: 'Apex Supercar', style: 'supercar', category: 'Supercar', price: 1350, topSpeed: 84, boostSpeed: 108, accel: 52, handling: 2.75, nitroDrain: 21, defaultColor: 0x8b5cf6, cssColor: '#8b5cf6', tag: 'Track Aero' },
+  { id: 'ferrari', name: 'Ferrari F-Voxel GT', style: 'ferrari', category: 'Hypercar', price: 2000, topSpeed: 102, boostSpeed: 128, accel: 66, handling: 2.95, nitroDrain: 16, defaultColor: 0xdc2626, cssColor: '#dc2626', tag: '397 KM/H Hyper' },
+];
+
+const CAR_BRAND_MODELS: Array<{ category: string; style: CarSpec['style']; names: string[] }> = [
   {
-    id: 'hatchback',
-    name: 'City Hatchback',
+    category: 'Street',
     style: 'hatchback',
-    price: 0,
-    topSpeed: 38,
-    boostSpeed: 54,
-    accel: 24,
-    handling: 2.35,
-    nitroDrain: 28,
-    defaultColor: 0x3b82f6,
-    cssColor: '#3b82f6',
-    tag: 'Starter',
+    names: ['Swift Turbo', 'Civic VTi', 'Golf GTI', 'Polo RS', 'Corolla GR', 'Mazda3 Aero', 'Focus ST', 'Civic Type R', 'Mini JCW', 'i20 N-Line', 'Clio RS', 'Yaris GR', 'Altima SR', 'Octavia vRS', 'Megane Sport', 'Impreza S', 'Lancer Evo X', 'Elantra N', 'WRX STI'],
   },
   {
-    id: 'suv',
-    name: 'Canyon SUV 4x4',
+    category: 'SUV',
     style: 'suv',
-    price: 250,
-    topSpeed: 46,
-    boostSpeed: 64,
-    accel: 28,
-    handling: 2.15,
-    nitroDrain: 26,
-    defaultColor: 0x10b981,
-    cssColor: '#10b981',
-    tag: 'Off-Road',
+    names: ['Thar 4x4', 'Scorpio-N', 'Fortuner Legender', 'Land Cruiser', 'Defender V8', 'G-Wagon G63', 'Range Rover SV', 'Urus Performante', 'Purosangue V12', 'Bronco Raptor', 'Wrangler Rubicon', 'Cayenne GT', 'X5 M Comp', 'Q8 RS', 'G-Class Brabus', 'Hummer EV', 'Escalade V', 'Patrol Nismo', 'TRX 6x6'],
   },
   {
-    id: 'police',
-    name: 'Interceptor Police',
+    category: 'Police',
     style: 'police',
-    price: 500,
-    topSpeed: 56,
-    boostSpeed: 76,
-    accel: 34,
-    handling: 2.45,
-    nitroDrain: 24,
-    defaultColor: 0x0f172a,
-    cssColor: '#1e293b',
-    tag: 'Siren Bar',
+    names: ['City Patrol', 'Highway Unit', 'SWAT Cruiser', 'Sheriff V8', 'State Trooper', 'K9 Interceptor', 'Night Enforcer', 'Metro Charger', 'Traffic Hawk', 'Express Unit', 'Border Pursuit', 'Viper Squad', 'Apex Patrol', 'Nitro Enforcer', 'Cyber Police', 'Taskforce GT', 'Iron Sheriff', 'Hyper Patrol', 'Chief Interceptor'],
   },
   {
-    id: 'muscle',
-    name: 'V8 Muscle GT',
+    category: 'Muscle',
     style: 'muscle',
-    price: 850,
-    topSpeed: 68,
-    boostSpeed: 90,
-    accel: 42,
-    handling: 2.55,
-    nitroDrain: 23,
-    defaultColor: 0xf59e0b,
-    cssColor: '#f59e0b',
-    tag: 'High Torque',
+    names: ['Mustang GT', 'Camaro ZL1', 'Challenger SRT', 'Charger Hellcat', 'Viper ACR', 'GTO Judge', 'Chevelle SS', 'Corvette Z06', 'Shelby GT500', 'Barracuda Hemi', 'Firebird Trans', 'Dominator V8', 'Demon 170', 'Boss 429', 'Roadrunner R/T', 'Bullitt Fastback', 'Venom Muscle', 'Thunderbird SC', 'Cobra Jet'],
   },
   {
-    id: 'supercar',
-    name: 'Apex Supercar',
+    category: 'Supercar',
     style: 'supercar',
-    price: 1350,
-    topSpeed: 84,
-    boostSpeed: 108,
-    accel: 52,
-    handling: 2.75,
-    nitroDrain: 21,
-    defaultColor: 0x8b5cf6,
-    cssColor: '#8b5cf6',
-    tag: 'Track Aero',
+    names: ['Lamborghini Huracan', 'Porsche 911 GT3', 'Audi R8 V10', 'McLaren 720S', 'AMG GT Black', 'Nissan GT-R R35', 'NSX Type S', 'Supra MK5 RZ', 'Maserati MC20', 'Aston Vantage', 'Lotus Emira', 'BMW M4 CSL', 'Lexus LFA V10', 'Alfa Giulia GTA', 'Corvette C8 E-Ray', 'GTR Nismo R34', 'Noble M600', 'Spyker C8', 'Saleen S7'],
   },
   {
-    id: 'ferrari',
-    name: 'Ferrari F-Voxel GT',
+    category: 'Hypercar',
     style: 'ferrari',
-    price: 2000,
-    topSpeed: 102,
-    boostSpeed: 128,
-    accel: 66,
-    handling: 2.95,
-    nitroDrain: 16,
-    defaultColor: 0xdc2626,
-    cssColor: '#dc2626',
-    tag: '395 KM/H Hyper',
+    names: ['Ferrari SF90', 'Ferrari 812 Comp', 'Ferrari LaFerrari', 'Bugatti Chiron', 'Bugatti Bolide', 'Koenigsegg Jesko', 'Pagani Huayra', 'McLaren P1', 'Porsche 918', 'Rimac Nevera', 'Aventador SVJ', 'Revuelto V12', 'Hennessey Venom', 'SSC Tuatara', 'Aston Valkyrie', 'Mercedes AMG One', 'Apollo IE', 'Devel Sixteen', 'F1 Apex Proto'],
   },
 ];
+
+function buildCarFleet(): CarSpec[] {
+  const list: CarSpec[] = [...CAR_FLAGSHIPS];
+  let idx = 0;
+  for (const group of CAR_BRAND_MODELS) {
+    for (let i = 0; i < group.names.length; i++) {
+      const baseName = group.names[i];
+      const [colName, colHex, colCss] = CAR_PALETTE[(idx * 5 + i) % CAR_PALETTE.length];
+      const tierBoost =
+        group.category === 'Street' ? 0 :
+        group.category === 'SUV' ? 6 :
+        group.category === 'Police' ? 14 :
+        group.category === 'Muscle' ? 24 :
+        group.category === 'Supercar' ? 40 : 56;
+      const topSpeed = Math.min(116, 40 + tierBoost + Math.floor(i * 1.15));
+      const boostSpeed = Math.min(140, topSpeed + 18 + (group.category === 'Hypercar' ? 8 : 2));
+      const accel = Math.min(76, 24 + Math.round(tierBoost * 0.65) + Math.floor(i * 0.7));
+      const handling = Number(Math.min(3.25, 2.15 + (group.category === 'Supercar' || group.category === 'Hypercar' ? 0.65 : 0.25) + (i % 5) * 0.06).toFixed(2));
+      const price = Math.round(120 + tierBoost * 42 + i * (80 + tierBoost * 2.5));
+      const kmh = Math.round(boostSpeed * 3.1);
+      list.push({
+        id: `car_${group.category.toLowerCase()}_${i + 1}`,
+        name: baseName,
+        style: group.style,
+        category: group.category,
+        price,
+        topSpeed,
+        boostSpeed,
+        accel,
+        handling,
+        nitroDrain: Math.max(13, 28 - Math.floor(tierBoost / 7)),
+        defaultColor: colHex,
+        cssColor: colCss,
+        tag: `${group.category} · ${colName} · ${kmh} KM/H`,
+      });
+      idx++;
+    }
+  }
+  return list;
+}
+
+export const CAR_FLEET: CarSpec[] = buildCarFleet(); // 120 Cars!
 
 export interface BikeSpec {
   id: string;
   name: string;
   style: 'dirt' | 'cruiser' | 'bmx' | 'sport' | 'hyper';
+  category: string;
   price: number;
   topSpeed: number; // world units/s (×3.3 for km/h)
   boostSpeed: number;
@@ -118,77 +132,139 @@ export interface BikeSpec {
   tag: string;
 }
 
-export const BIKE_FLEET: BikeSpec[] = [
+const BIKE_FLAGSHIPS: BikeSpec[] = [
+  { id: 'dirt', name: 'Trail Dirt Bike', style: 'dirt', category: 'Dirt', price: 0, topSpeed: 40, boostSpeed: 56, accel: 26, handling: 2.65, jumpBonus: 1.0, defaultColor: 0xf97316, cssColor: '#f97316', tag: 'Starter' },
+  { id: 'cruiser', name: 'Highway Cruiser', style: 'cruiser', category: 'Cruiser', price: 300, topSpeed: 50, boostSpeed: 68, accel: 30, handling: 2.45, jumpBonus: 0.95, defaultColor: 0x475569, cssColor: '#475569', tag: 'Smooth Ride' },
+  { id: 'bmx', name: 'Pro Stunt Jumper', style: 'bmx', category: 'Stunt', price: 600, topSpeed: 58, boostSpeed: 78, accel: 38, handling: 3.1, jumpBonus: 1.38, defaultColor: 0x06b6d4, cssColor: '#06b6d4', tag: 'Mega Flip' },
+  { id: 'sport', name: 'Ninja Sport 600', style: 'sport', category: 'Sport', price: 1050, topSpeed: 74, boostSpeed: 96, accel: 48, handling: 2.9, jumpBonus: 1.15, defaultColor: 0x16a34a, cssColor: '#16a34a', tag: 'Race Spec' },
+  { id: 'hyper', name: 'Turbo HyperBike H2', style: 'hyper', category: 'HyperBike', price: 1800, topSpeed: 94, boostSpeed: 118, accel: 62, handling: 3.05, jumpBonus: 1.25, defaultColor: 0xe11d48, cssColor: '#e11d48', tag: '389 KM/H Beast' },
+];
+
+const BIKE_BRAND_MODELS: Array<{ category: string; style: BikeSpec['style']; names: string[] }> = [
   {
-    id: 'dirt',
-    name: 'Trail Dirt Bike',
+    category: 'Dirt',
     style: 'dirt',
-    price: 0,
-    topSpeed: 40,
-    boostSpeed: 56,
-    accel: 26,
-    handling: 2.65,
-    jumpBonus: 1.0,
-    defaultColor: 0xf97316,
-    cssColor: '#f97316',
-    tag: 'Starter',
+    names: ['KTM EXC 350', 'CRF 450R', 'YZ 250F', 'KX 450X', 'RM-Z 450', 'Beta 300 RR', 'Sherco SEF', 'GasGas MC 450', 'Husky FE 501', 'Rally Dakar 450', 'Enduro Pro', 'Canyon Scrambler', 'Desert Nomad', 'Ridge Cross', 'MX Beast 500', 'Terra Jumper', 'Dune Viper', 'Trail King', 'Mud Shredder'],
   },
   {
-    id: 'cruiser',
-    name: 'Highway Cruiser',
+    category: 'Cruiser',
     style: 'cruiser',
-    price: 300,
-    topSpeed: 50,
-    boostSpeed: 68,
-    accel: 30,
-    handling: 2.45,
-    jumpBonus: 0.95,
-    defaultColor: 0x475569,
-    cssColor: '#475569',
-    tag: 'Smooth Ride',
+    names: ['Royal Enfield 650', 'Harley Iron 883', 'Fat Boy 114', 'Indian Scout', 'Classic 350', 'Meteor 350', 'Avenger 220', 'Vulcan S 650', 'Rebel 500', 'Shadow Phantom', 'Boulevard M109', 'Road King', 'Street Glide', 'Low Rider ST', 'Chief Bobber', 'Rocket 3 GT', 'Diavel V4', 'Bolt R-Spec', 'Interceptor 650'],
   },
   {
-    id: 'bmx',
-    name: 'Pro Stunt Jumper',
+    category: 'Stunt',
     style: 'bmx',
-    price: 600,
-    topSpeed: 58,
-    boostSpeed: 78,
-    accel: 38,
-    handling: 3.1,
-    jumpBonus: 1.38,
-    defaultColor: 0x06b6d4,
-    cssColor: '#06b6d4',
-    tag: 'Mega Flip',
+    names: ['Duke 390', 'MT-09 SP', 'Z900 Stunt', 'Grom 125', 'Stunt BMX X', 'Freestyle 250', 'Wheelie King', 'Apex Flip 600', 'Street Triple', 'Monster 937', 'Super Duke 1290', 'Tuono V4', 'FTR 1200', 'Hypermotard', 'DRZ 400SM', 'SMC R 690', 'Zero FXE', 'Sur-Ron Ultra', 'Sky Jumper R'],
   },
   {
-    id: 'sport',
-    name: 'Ninja Sport 600',
+    category: 'Sport',
     style: 'sport',
-    price: 1050,
-    topSpeed: 74,
-    boostSpeed: 96,
-    accel: 48,
-    handling: 2.9,
-    jumpBonus: 1.15,
-    defaultColor: 0x16a34a,
-    cssColor: '#16a34a',
-    tag: 'Race Spec',
+    names: ['Yamaha R15 V4', 'RC 390 GP', 'Apache RR 310', 'Ninja 400', 'CBR 650R', 'GSX-R750', 'Yamaha R6', 'Daytona 675', 'Aprilia RS660', 'Ninja ZX-6R', 'Ducati Supersport', 'BMW S1000R', 'Pulsar RS400', 'CFMoto 450SR', 'Panigale V2', 'MV Agusta F3', 'RC8 Track', 'CBR 600RR', 'Gixxer SF 250'],
   },
   {
-    id: 'hyper',
-    name: 'Turbo HyperBike H2',
+    category: 'HyperBike',
     style: 'hyper',
-    price: 1800,
-    topSpeed: 94,
-    boostSpeed: 118,
-    accel: 62,
-    handling: 3.05,
-    jumpBonus: 1.25,
-    defaultColor: 0xe11d48,
-    cssColor: '#e11d48',
-    tag: '385 KM/H Beast',
+    names: ['Kawasaki ZX-10R', 'Yamaha R1M', 'BMW S1000RR', 'Ducati Panigale V4R', 'Hayabusa Gen 3', 'Ninja H2R', 'Aprilia RSV4', 'Honda CBR1000RR-R', 'Suzuki GSX-R1000R', 'MV Agusta Rush', 'MTT 420RR Turbine', 'Arch 1s Carbon', 'Bimota Tesi H2', 'Lightning LS-218', 'Energica Ego+', 'Superleggera V4', 'MotoGP Desmo', 'Apex Hyper 1400', 'Valkyrie X2'],
   },
+];
+
+function buildBikeFleet(): BikeSpec[] {
+  const list: BikeSpec[] = [...BIKE_FLAGSHIPS];
+  let idx = 0;
+  for (const group of BIKE_BRAND_MODELS) {
+    for (let i = 0; i < group.names.length; i++) {
+      const baseName = group.names[i];
+      const [colName, colHex, colCss] = CAR_PALETTE[(idx * 3 + i) % CAR_PALETTE.length];
+      const tierBoost =
+        group.category === 'Dirt' ? 0 :
+        group.category === 'Cruiser' ? 8 :
+        group.category === 'Stunt' ? 16 :
+        group.category === 'Sport' ? 30 : 48;
+      const topSpeed = Math.min(108, 42 + tierBoost + Math.floor(i * 1.1));
+      const boostSpeed = Math.min(128, topSpeed + 18 + (group.category === 'HyperBike' ? 6 : 2));
+      const accel = Math.min(74, 26 + Math.round(tierBoost * 0.65) + Math.floor(i * 0.65));
+      const handling = Number(Math.min(3.35, 2.5 + (group.category === 'Stunt' ? 0.55 : 0.25) + (i % 4) * 0.06).toFixed(2));
+      const jumpBonus = Number((group.category === 'Stunt' ? 1.32 + (i % 3) * 0.06 : 1.0 + (i % 4) * 0.08).toFixed(2));
+      const price = Math.round(110 + tierBoost * 42 + i * (75 + tierBoost * 2.2));
+      const kmh = Math.round(boostSpeed * 3.3);
+      list.push({
+        id: `bike_${group.category.toLowerCase()}_${i + 1}`,
+        name: baseName,
+        style: group.style,
+        category: group.category,
+        price,
+        topSpeed,
+        boostSpeed,
+        accel,
+        handling,
+        jumpBonus,
+        defaultColor: colHex,
+        cssColor: colCss,
+        tag: `${group.category} · ${colName} · ${kmh} KM/H`,
+      });
+      idx++;
+    }
+  }
+  return list;
+}
+
+export const BIKE_FLEET: BikeSpec[] = buildBikeFleet(); // 100 Bikes!
+
+export type LevelDifficulty = 'Easy' | 'Medium' | 'Hard' | 'Extreme';
+
+export interface GameLevelDef {
+  level: number;
+  title: string;
+  difficulty: LevelDifficulty;
+  goalType: 'coins' | 'speed' | 'rain_coins' | 'score' | 'rings' | 'kills' | 'cuts' | 'distance';
+  target: number;
+  rewardCoins: number;
+  description: string;
+}
+
+export const CITY_DRIVE_LEVELS: GameLevelDef[] = [
+  { level: 1, title: 'City Cruise', difficulty: 'Easy', goalType: 'coins', target: 5, rewardCoins: 80, description: 'Collect 5 coins around City Downtown.' },
+  { level: 2, title: 'Highway Start', difficulty: 'Easy', goalType: 'speed', target: 140, rewardCoins: 120, description: 'Hit 140 KM/H on the Express Highway.' },
+  { level: 3, title: 'First Traffic Cuts', difficulty: 'Easy', goalType: 'cuts', target: 3, rewardCoins: 150, description: 'Do 3 close Near-Miss Cuts past traffic!' },
+  { level: 4, title: 'Village Explorer', difficulty: 'Medium', goalType: 'distance', target: 600, rewardCoins: 200, description: 'Drive 600m across Highway, City or Village.' },
+  { level: 5, title: 'Coin Sprint', difficulty: 'Medium', goalType: 'coins', target: 14, rewardCoins: 240, description: 'Collect 14 gold coins in one run.' },
+  { level: 6, title: 'Rainy Roads', difficulty: 'Medium', goalType: 'rain_coins', target: 6, rewardCoins: 280, description: 'Turn on Rain/Storm & pick 6 coins.' },
+  { level: 7, title: 'Cut Master', difficulty: 'Hard', goalType: 'cuts', target: 10, rewardCoins: 360, description: 'Chain 10 close traffic cuts at high speed!' },
+  { level: 8, title: 'Fast Lane 240', difficulty: 'Hard', goalType: 'speed', target: 240, rewardCoins: 420, description: 'Push your car to 240 KM/H on Highway.' },
+  { level: 9, title: 'Storm Rush', difficulty: 'Hard', goalType: 'rain_coins', target: 12, rewardCoins: 480, description: 'Pick 12 coins during heavy Rain or Storm.' },
+  { level: 10, title: 'Pro Highway Runner', difficulty: 'Extreme', goalType: 'distance', target: 1800, rewardCoins: 600, description: 'Cruise 1,800m weaving through traffic.' },
+  { level: 11, title: 'Traffic Assassin', difficulty: 'Extreme', goalType: 'cuts', target: 22, rewardCoins: 750, description: 'Pull off 22 razor-close traffic cuts!' },
+  { level: 12, title: 'Ferrari 350+ Legend', difficulty: 'Extreme', goalType: 'speed', target: 350, rewardCoins: 1000, description: 'Blast past 350 KM/H in a Hypercar!' },
+];
+
+export const MOTO_STUNT_LEVELS: GameLevelDef[] = [
+  { level: 1, title: 'First Air', difficulty: 'Easy', goalType: 'score', target: 150, rewardCoins: 80, description: 'Score 150 stunt points.' },
+  { level: 2, title: 'Ring Jumper', difficulty: 'Easy', goalType: 'rings', target: 2, rewardCoins: 130, description: 'Fly through 2 glowing stunt rings.' },
+  { level: 3, title: 'Highway Cut', difficulty: 'Easy', goalType: 'cuts', target: 3, rewardCoins: 160, description: 'Perform 3 close traffic cuts on the bike.' },
+  { level: 4, title: 'Trick Rider', difficulty: 'Medium', goalType: 'score', target: 550, rewardCoins: 220, description: 'Reach 550 total stunt points.' },
+  { level: 5, title: 'Sky Master', difficulty: 'Medium', goalType: 'rings', target: 5, rewardCoins: 280, description: 'Clear 5 airborne stunt rings.' },
+  { level: 6, title: 'Cross-Country', difficulty: 'Medium', goalType: 'distance', target: 700, rewardCoins: 320, description: 'Ride 700m across Highway, Village & Snow.' },
+  { level: 7, title: 'Speed Freak 240', difficulty: 'Hard', goalType: 'speed', target: 240, rewardCoins: 400, description: 'Reach 240 KM/H on the Speedway.' },
+  { level: 8, title: 'Lane Splitter', difficulty: 'Hard', goalType: 'cuts', target: 10, rewardCoins: 460, description: 'Split traffic for 10 near-miss cuts.' },
+  { level: 9, title: 'Stunt Legend', difficulty: 'Hard', goalType: 'score', target: 1200, rewardCoins: 550, description: 'Score 1,200 stunt points.' },
+  { level: 10, title: 'Ring Hurricane', difficulty: 'Extreme', goalType: 'rings', target: 10, rewardCoins: 680, description: 'Blast through 10 aerial stunt rings.' },
+  { level: 11, title: 'Hyper Cut King', difficulty: 'Extreme', goalType: 'cuts', target: 20, rewardCoins: 820, description: 'Pull 20 insane high-speed bike cuts!' },
+  { level: 12, title: 'H2 350+ God', difficulty: 'Extreme', goalType: 'speed', target: 350, rewardCoins: 1000, description: 'Hit 350+ KM/H on a HyperBike!' },
+];
+
+export const TANK_BATTLE_LEVELS: GameLevelDef[] = [
+  { level: 1, title: 'Bootcamp', difficulty: 'Easy', goalType: 'kills', target: 3, rewardCoins: 90, description: 'Destroy 3 enemy tanks.' },
+  { level: 2, title: 'Armored Patrol', difficulty: 'Easy', goalType: 'kills', target: 5, rewardCoins: 130, description: 'Destroy 5 enemy tanks.' },
+  { level: 3, title: 'Outpost Hold', difficulty: 'Easy', goalType: 'kills', target: 8, rewardCoins: 180, description: 'Destroy 8 enemy tanks.' },
+  { level: 4, title: 'Fortress Breach', difficulty: 'Medium', goalType: 'kills', target: 11, rewardCoins: 240, description: 'Destroy 11 enemy tanks.' },
+  { level: 5, title: 'Desert Siege', difficulty: 'Medium', goalType: 'kills', target: 14, rewardCoins: 300, description: 'Destroy 14 enemy tanks.' },
+  { level: 6, title: 'Iron Storm', difficulty: 'Medium', goalType: 'kills', target: 18, rewardCoins: 370, description: 'Destroy 18 enemy tanks.' },
+  { level: 7, title: 'Heavy Division', difficulty: 'Hard', goalType: 'kills', target: 22, rewardCoins: 450, description: 'Destroy 22 enemy tanks.' },
+  { level: 8, title: 'Steel Commander', difficulty: 'Hard', goalType: 'kills', target: 26, rewardCoins: 540, description: 'Destroy 26 enemy tanks.' },
+  { level: 9, title: 'Apex Artillery', difficulty: 'Hard', goalType: 'kills', target: 30, rewardCoins: 640, description: 'Destroy 30 enemy tanks.' },
+  { level: 10, title: 'Doomsday Armor', difficulty: 'Extreme', goalType: 'kills', target: 36, rewardCoins: 760, description: 'Destroy 36 enemy tanks.' },
+  { level: 11, title: 'Tank Warlord', difficulty: 'Extreme', goalType: 'kills', target: 42, rewardCoins: 900, description: 'Destroy 42 enemy tanks.' },
+  { level: 12, title: 'Tank Legend', difficulty: 'Extreme', goalType: 'kills', target: 50, rewardCoins: 1200, description: 'Destroy 50 enemy tanks.' },
 ];
 
 export interface ArcadeAchievement {
@@ -232,6 +308,7 @@ export interface ArcadeProfile {
   equippedBike: string;
   mcBlocksMined: number;
   mcBlocksPlaced: number;
+  completedLevels: Record<string, number[]>;
 }
 
 const STORAGE_KEY = 'mingle_arcade_profile_v1';
@@ -254,6 +331,7 @@ const DEFAULT_PROFILE: ArcadeProfile = {
   equippedBike: 'dirt',
   mcBlocksMined: 0,
   mcBlocksPlaced: 0,
+  completedLevels: {},
 };
 
 function todayKey(): string {
@@ -306,6 +384,10 @@ export function loadArcadeProfile(): ArcadeProfile {
         : 'dirt',
       mcBlocksMined: typeof parsed.mcBlocksMined === 'number' ? parsed.mcBlocksMined : 0,
       mcBlocksPlaced: typeof parsed.mcBlocksPlaced === 'number' ? parsed.mcBlocksPlaced : 0,
+      completedLevels:
+        parsed.completedLevels && typeof parsed.completedLevels === 'object'
+          ? parsed.completedLevels
+          : {},
     };
   } catch {
     return { ...DEFAULT_PROFILE };
@@ -320,10 +402,43 @@ export function saveArcadeProfile(profile: ArcadeProfile): void {
   }
 }
 
-export function getArcadeLevel(xp: number): { level: number; currentXp: number; neededXp: number } {
+export function getArcadeLevel(xp: number): { level: number; currentXp: number; neededXp: number; rank: string } {
   const level = Math.floor(xp / 250) + 1;
   const currentXp = xp % 250;
-  return { level, currentXp, neededXp: 250 };
+  const rank =
+    level >= 20 ? 'Legend' :
+    level >= 14 ? 'Champion' :
+    level >= 10 ? 'Master' :
+    level >= 6 ? 'Pro' :
+    level >= 3 ? 'Explorer' :
+    'Rookie';
+  return { level, currentXp, neededXp: 250, rank };
+}
+
+export function completeGameLevel(
+  gameId: string,
+  levelNum: number,
+  rewardCoins: number,
+): { profile: ArcadeProfile; firstClear: boolean } {
+  const profile = loadArcadeProfile();
+  const list = Array.isArray(profile.completedLevels[gameId])
+    ? [...profile.completedLevels[gameId]]
+    : [];
+  const firstClear = !list.includes(levelNum);
+  if (firstClear) {
+    list.push(levelNum);
+    list.sort((a, b) => a - b);
+    profile.completedLevels[gameId] = list;
+    profile.pendingCoins += rewardCoins;
+    profile.xp += 60 + levelNum * 15;
+    profile.totalWins += 1;
+  } else {
+    profile.pendingCoins += Math.round(rewardCoins * 0.25);
+    profile.xp += 20;
+  }
+  checkAchievements(profile);
+  saveArcadeProfile(profile);
+  return { profile, firstClear };
 }
 
 function checkAchievements(profile: ArcadeProfile): ArcadeAchievement[] {

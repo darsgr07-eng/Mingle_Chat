@@ -1102,11 +1102,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div className="flex items-center gap-3.5 min-w-0">
                   <HelpCircle className="w-[18px] h-[18px] text-[#657A94] dark:text-[#C5D3E8] shrink-0" />
                   <span className="text-[14.5px] font-medium text-[#0B1220] dark:text-[#F1F5F9]">
-                    Custom Sound & Voice
+                    Language, Sound & Voice
                   </span>
                 </div>
-                <div className="flex items-center gap-1 text-xs text-[#657A94] dark:text-[#8DA2C0] shrink-0">
-                  <span>Default</span>
+                <div className="flex items-center gap-1 text-xs text-[#657A94] dark:text-[#8DA2C0] shrink-0 capitalize">
+                  <span>{preferredLanguage === 'auto' ? 'Auto (All)' : preferredLanguage}</span>
                   <ChevronRight className="w-4 h-4" />
                 </div>
               </button>

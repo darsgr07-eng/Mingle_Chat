@@ -116,17 +116,17 @@ export const FlappyCubeGame: React.FC<MiniGameProps> = ({ onScoreSaved }) => {
   }, []);
 
   return (
-    <div className="flex flex-col items-center gap-3">
+    <div className="flex h-full w-full flex-col items-center justify-center gap-3">
       <div className="text-sm font-bold">Score: <span className="text-amber-500">{score}</span></div>
       <canvas
         ref={canvasRef}
         width={320}
         height={360}
-        onClick={flap}
-        className="cursor-pointer rounded-2xl border-2 border-slate-300 shadow-xl dark:border-slate-700"
+        onPointerDown={(e) => { e.preventDefault(); flap(); }}
+        className="w-full max-w-[440px] h-auto max-h-[70dvh] aspect-[8/9] cursor-pointer touch-none rounded-2xl border-2 border-slate-300 shadow-xl dark:border-slate-700"
       />
       <p className="text-xs text-slate-500 dark:text-slate-400">
-        {gameOver ? 'Game Over! Tap the screen to fly again.' : started ? 'Tap to keep jumping!' : 'Tap the canvas to launch.'}
+        {gameOver ? 'Game Over! Tap the screen to fly again.' : started ? 'Tap to keep jumping!' : 'Tap anywhere on the sky to launch.'}
       </p>
     </div>
   );
@@ -237,7 +237,7 @@ export const BrickBreakerGame: React.FC<MiniGameProps> = ({ onScoreSaved }) => {
   };
 
   return (
-    <div className="flex flex-col items-center gap-3">
+    <div className="flex h-full w-full flex-col items-center justify-center gap-3">
       <div className="flex items-center gap-4 text-sm font-bold">
         <span>Score: {score}</span>
         {status === 'won' && <span className="text-emerald-500">Cleared!</span>}
@@ -249,11 +249,11 @@ export const BrickBreakerGame: React.FC<MiniGameProps> = ({ onScoreSaved }) => {
         height={360}
         onPointerMove={(e) => movePaddle(e.clientX)}
         onPointerDown={(e) => movePaddle(e.clientX)}
-        className="touch-none rounded-2xl border-2 border-slate-700 shadow-xl"
+        className="w-full max-w-[440px] h-auto max-h-[68dvh] aspect-[8/9] touch-none rounded-2xl border-2 border-slate-700 shadow-xl"
       />
       <button
         onClick={() => { setScore(0); setStatus('playing'); setRound((r) => r + 1); }}
-        className="rounded-xl bg-blue-600 px-5 py-2 text-sm font-bold text-white"
+        className="w-full max-w-[260px] rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white"
       >
         Restart
       </button>

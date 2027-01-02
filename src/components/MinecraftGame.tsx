@@ -16,6 +16,7 @@ import {
   MessageSquare,
   Moon,
   Plus,
+  RotateCw,
   Send,
   Share2,
   Shield,
@@ -321,10 +322,15 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
     typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0)
   );
   const [touchControlStyle, setTouchControlStyle] = useState<'joystick' | 'dpad'>('joystick');
+  const [isPortrait, setIsPortrait] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerHeight > window.innerWidth && window.innerWidth < 900 : false
+  );
+  const [forceLandscape, setForceLandscape] = useState<boolean>(false);
+  const [dismissRotateHint, setDismissRotateHint] = useState<boolean>(false);
   const [ridingMobId, setRidingMobId] = useState<string | null>(null);
   const [dimension, setDimension] = useState<DimensionId>('overworld');
   const [dimTransition, setDimTransition] = useState<string>('');
-  const [coords, setCoords] = useState({ x: 128, y: 20, z: 121 });
+  const [coords, setCoords] = useState({ x: 192, y: 21, z: 185 });
   const [timeOfDayLabel, setTimeOfDayLabel] = useState<'Day' | 'Sunset' | 'Night'>('Day');
   const [targetBlockName, setTargetBlockName] = useState<string>('');
   const [interactHint, setInteractHint] = useState<string>('');
@@ -358,6 +364,27 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
   );
   const [chestSlots, setChestSlots] = useState<Array<InventorySlot | null>>(() =>
     createDefaultChestSlots()
+  );
+  const chestStoreRef = useRef<Map<string, Array<InventorySlot | null>>>(new Map());
+  const activeChestKeyRef = useRef<string>('overworld:default');
+  const persistChestStore = useCallback((roomId: string) => {
+    try {
+      const obj: Record<string, Array<InventorySlot | null>> = {};
+      chestStoreRef.current.forEach((val, key) => {
+        obj[key] = val;
+      });
+      localStorage.setItem(`mw_mc_chests_${roomId}`, JSON.stringify(obj));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
+  const saveCurrentChest = useCallback(
+    (next: Array<InventorySlot | null>) => {
+      chestStoreRef.current.set(activeChestKeyRef.current, next);
+      persistChestStore(activeRoom.roomId);
+      setChestSlots(next);
+    },
+    [activeRoom.roomId, persistChestStore]
   );
   const [equippedArmorItemId, setEquippedArmorItemId] = useState<string | null>(null);
   const [selectedHotbar, setSelectedHotbar] = useState(0);
@@ -486,6 +513,38 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
     mcSound.muted = muted;
   }, [muted]);
 
+  useEffect(() => {
+    const checkOrient = () => {
+      const portrait = window.innerHeight > window.innerWidth && window.innerWidth < 900;
+      setIsPortrait(portrait);
+      if (!portrait) setForceLandscape(false);
+    };
+    checkOrient();
+    window.addEventListener('resize', checkOrient);
+    window.addEventListener('orientationchange', checkOrient);
+    return () => {
+      window.removeEventListener('resize', checkOrient);
+      window.removeEventListener('orientationchange', checkOrient);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    const t = window.setTimeout(() => window.dispatchEvent(new Event('resize')), 80);
+    return () => window.clearTimeout(t);
+  }, [forceLandscape, phase]);
+
+  const triggerHorizontalMode = useCallback(() => {
+    try {
+      const orient = screen.orientation as unknown as { lock?: (o: string) => Promise<void> };
+      orient?.lock?.('landscape')?.catch(() => {});
+    } catch {
+      // iOS Safari fallback handled via CSS rotation
+    }
+    setForceLandscape((prev) => !prev);
+    setDismissRotateHint(true);
+  }, []);
+
   const enterRoom = useCallback(
     (room: { roomId: string; name: string; mode: McMode; seed: number; offline?: boolean }) => {
       const cleanId =
@@ -498,6 +557,19 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
         offline: Boolean(room.offline),
       });
       setSlots(createStarterInventory(room.mode));
+      const loadedChests = new Map<string, Array<InventorySlot | null>>();
+      try {
+        const raw = localStorage.getItem(`mw_mc_chests_${cleanId}`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Record<string, Array<InventorySlot | null>>;
+          Object.entries(parsed).forEach(([k, v]) => {
+            if (Array.isArray(v)) loadedChests.set(k, v);
+          });
+        }
+      } catch {
+        // ignore corrupt cache
+      }
+      chestStoreRef.current = loadedChests;
       setChestSlots(createDefaultChestSlots());
       setEquippedArmorItemId(null);
       setRidingMobId(null);
@@ -517,6 +589,16 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
       setShowHelp(false);
       setShowChat(false);
       setChatLines([]);
+      setDismissRotateHint(false);
+      if (window.innerHeight > window.innerWidth && window.innerWidth < 900) {
+        try {
+          const orient = screen.orientation as unknown as { lock?: (o: string) => Promise<void> };
+          orient?.lock?.('landscape')?.catch(() => {});
+        } catch {
+          // Use CSS horizontal mode fallback on iOS/mobile
+        }
+        setForceLandscape(true);
+      }
       setPhase('playing');
     },
     []
@@ -610,41 +692,41 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
     mount.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const skyDayColor = new THREE.Color(0x78b7ff);
-    const skySunsetColor = new THREE.Color(0xd96838);
-    const skyNightColor = new THREE.Color(0x02040a); // Pitch-dark sky at night!
-    const skyNetherColor = new THREE.Color(0x360808);
-    const skyEndColor = new THREE.Color(0x0d0618);
-    const fogColor = new THREE.Color(0x78b7ff);
+    const skyDayColor = new THREE.Color(0x78bfff);
+    const skySunsetColor = new THREE.Color(0xe57c42);
+    const skyNightColor = new THREE.Color(0x0c152e); // Crisp moonlit twilight sky
+    const skyNetherColor = new THREE.Color(0x3a0c0c);
+    const skyEndColor = new THREE.Color(0x100820);
+    const fogColor = new THREE.Color(0x78bfff);
     scene.background = fogColor;
-    const worldFog = new THREE.Fog(fogColor, 34, 118);
+    const worldFog = new THREE.Fog(fogColor, 42, 132);
     scene.fog = worldFog;
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envTarget.texture;
-    scene.environmentIntensity = 0.42;
+    scene.environmentIntensity = 0.46;
 
     const camera = new THREE.PerspectiveCamera(
       fovRef.current,
       (mount.clientWidth || 1) / (mount.clientHeight || 1),
       0.1,
-      210
+      220
     );
     scene.add(camera);
 
-    // Lighting: Bright sunlit day, pitch-dark night unless illuminated by torches/glowstone/lanterns!
-    const hemiLight = new THREE.HemisphereLight(0xcfe8ff, 0x3b3024, 0.9);
+    // Lighting: Bright vibrant sunlit day, clear moonlit night + warm glowing torches/lanterns
+    const hemiLight = new THREE.HemisphereLight(0xd9f0ff, 0x4b3f30, 0.96);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff5db, 1.65);
-    sunLight.position.set(148, 82, 132);
+    const sunLight = new THREE.DirectionalLight(0xfff5db, 1.72);
+    sunLight.position.set(212, 86, 196);
     if (!isSoftwareGl) {
       sunLight.castShadow = initRealistic;
       sunLight.shadow.mapSize.set(1024, 1024);
       sunLight.shadow.camera.near = 1;
-      sunLight.shadow.camera.far = 195;
-      const d = 58;
+      sunLight.shadow.camera.far = 210;
+      const d = 64;
       sunLight.shadow.camera.left = -d;
       sunLight.shadow.camera.right = d;
       sunLight.shadow.camera.top = d;
@@ -653,7 +735,7 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
     }
     scene.add(sunLight);
     scene.add(sunLight.target);
-    sunLight.target.position.set(128, 18, 128);
+    sunLight.target.position.set(192, 18, 192);
 
     // Dynamic PointLights: 4 nearest placed lights + 1 handheld Torch/Glowstone light
     const torchLights: THREE.PointLight[] = [];
@@ -996,16 +1078,18 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
       mobs.splice(idx, 1);
     };
 
-    // Dimension-aware Creature Seeder (Peaceful Overworld Villages / Nether Fortress / End City Shulkers)
+    // Dimension-aware Creature Seeder (Huge 384x384 Overworld / Nether Fortress / End City Shulkers)
     const seedDimensionCreatures = (dim: DimensionId) => {
+      const cx = WORLD_X / 2;
+      const cz = WORLD_Z / 2;
       if (dim === 'nether') {
         const netherSpawns: Array<[MobType, number, number, number]> = [
-          ['blaze', 154, 27, 126],
-          ['blaze', 160, 27, 130],
-          ['blaze', 157, 38, 128],
-          ['skeleton', 142, 24, 128],
-          ['skeleton', 155, 24, 122],
-          ['enderman', 136, 24, 120],
+          ['blaze', cx + 26, 27, cz - 2],
+          ['blaze', cx + 32, 27, cz + 2],
+          ['blaze', cx + 29, 38, cz],
+          ['skeleton', cx + 14, 24, cz],
+          ['skeleton', cx + 27, 24, cz - 6],
+          ['enderman', cx + 8, 24, cz - 8],
         ];
         for (const [t, mx, my, mz] of netherSpawns) {
           spawnMob(t, mx + 0.5, my, mz + 0.5);
@@ -1015,14 +1099,14 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
 
       if (dim === 'end') {
         const endSpawns: Array<[MobType, number, number, number]> = [
-          ['enderman', 108, 25.2, 110],
-          ['enderman', 118, 25.2, 108],
-          ['enderman', 120, 25.2, 122],
-          ['enderman', 104, 25.2, 120],
-          ['shulker', 167, 27.1, 133],
-          ['shulker', 175, 27.1, 139],
-          ['shulker', 172, 44.1, 136],
-          ['shulker', 186, 45.1, 136],
+          ['enderman', 172, 25.2, 174],
+          ['enderman', 182, 25.2, 172],
+          ['enderman', 184, 25.2, 186],
+          ['enderman', 168, 25.2, 184],
+          ['shulker', 231, 27.1, 197],
+          ['shulker', 239, 27.1, 203],
+          ['shulker', 236, 44.1, 200],
+          ['shulker', 250, 45.1, 200],
         ];
         for (const [t, mx, my, mz] of endSpawns) {
           spawnMob(t, mx + 0.5, my, mz + 0.5);
@@ -1031,24 +1115,28 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
       }
 
       const villageSpawns: Array<[MobType, number, number]> = [
-        // Main Plains Village (128, 128)
-        ['villager', 125, 125],
-        ['villager', 132, 126],
-        ['villager', 123, 133],
-        ['iron_golem', 130, 131],
-        ['cat', 120, 126],
-        ['horse', 126, 117],
-        ['bee', 136, 134],
-        // Desert Village (48, 204)
-        ['villager', 46, 202],
-        ['cat', 50, 205],
-        // Snow Village (208, 48)
-        ['villager', 206, 46],
-        ['fox', 211, 50],
-        ['wolf', 204, 49],
-        // Southern Village (204, 204)
-        ['villager', 202, 202],
-        ['horse', 207, 205],
+        // Main Plains Village (192, 192)
+        ['villager', cx - 3, cz - 3],
+        ['villager', cx + 4, cz - 2],
+        ['villager', cx - 5, cz + 5],
+        ['iron_golem', cx + 2, cz + 3],
+        ['cat', cx - 8, cz - 2],
+        ['horse', cx - 2, cz - 11],
+        ['bee', cx + 8, cz + 6],
+        // Desert Villages
+        ['villager', 66, 298],
+        ['cat', 70, 302],
+        ['villager', 304, 302],
+        // Snow Villages
+        ['villager', 302, 70],
+        ['fox', 307, 74],
+        ['wolf', 300, 73],
+        ['villager', 110, 72],
+        // Regional Plains Villages
+        ['villager', 190, 308],
+        ['horse', 195, 312],
+        ['villager', 88, 158],
+        ['villager', 303, 213],
       ];
       for (const [t, vx, vz] of villageSpawns) {
         const vy = world.getSolidSurfaceY(vx, vz) + 1.05;
@@ -1069,9 +1157,9 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
       for (let i = 0; i < 16; i++) {
         const t = wildTypes[i % wildTypes.length];
         const ang = (i / 16) * Math.PI * 2;
-        const dist = 18 + (i % 4) * 12;
-        const mx = Math.max(6, Math.min(WORLD_X - 6, 128 + Math.cos(ang) * dist));
-        const mz = Math.max(6, Math.min(WORLD_Z - 6, 128 + Math.sin(ang) * dist));
+        const dist = 20 + (i % 4) * 14;
+        const mx = Math.max(6, Math.min(WORLD_X - 6, cx + Math.cos(ang) * dist));
+        const mz = Math.max(6, Math.min(WORLD_Z - 6, cz + Math.sin(ang) * dist));
         const my = world.getSolidSurfaceY(mx, mz) + (MOB_META[t].flying ? 2.4 : 1.05);
         spawnMob(t, mx, my, mz);
       }
@@ -1706,37 +1794,47 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
         if (document.pointerLockElement) document.exitPointerLock?.();
         return true;
       }
-      if (hit.blockId === BLOCK.CHEST) {
+      if (hit.blockId === BLOCK.CHEST || hit.blockId === BLOCK.BARREL) {
         const cKey = `${activeDim}:${hit.bx},${hit.by},${hit.bz}`;
-        if (!openedTreasureChests.has(cKey)) {
-          openedTreasureChests.add(cKey);
-          const bonusLoot: Array<[string, number]> =
-            activeDim === 'end'
-              ? [
-                  ['elytra', 1],
-                  ['diamond_sword', 1],
-                  ['ender_pearl', 6],
-                  ['emerald', 8],
-                ]
-              : activeDim === 'nether'
-              ? [
-                  ['blaze_rod', 4],
-                  ['golden_apple', 2],
-                  ['flint_and_steel', 1],
-                ]
-              : [
-                  ['eye_of_ender', 4],
-                  ['flint_and_steel', 1],
-                  ['iron_ingot', 4],
-                ];
-          setChestSlots((prev) => {
-            let next = prev.map((s) => (s ? { ...s } : null));
+        activeChestKeyRef.current = cKey;
+        let existing = chestStoreRef.current.get(cKey);
+        if (!existing) {
+          existing =
+            openedTreasureChests.has(cKey)
+              ? new Array(27).fill(null)
+              : createDefaultChestSlots();
+          if (!openedTreasureChests.has(cKey)) {
+            openedTreasureChests.add(cKey);
+            const bonusLoot: Array<[string, number]> =
+              activeDim === 'end'
+                ? [
+                    ['elytra', 1],
+                    ['netherite_sword', 1],
+                    ['ender_pearl', 6],
+                    ['emerald', 8],
+                  ]
+                : activeDim === 'nether'
+                ? [
+                    ['blaze_rod', 4],
+                    ['netherite_scrap', 2],
+                    ['golden_apple', 2],
+                    ['flint_and_steel', 1],
+                  ]
+                : [
+                    ['eye_of_ender', 3],
+                    ['copper_ingot', 6],
+                    ['carrot', 6],
+                    ['spyglass', 1],
+                  ];
             for (const [itemId, count] of bonusLoot) {
-              next = addItemToInventory(next, itemId, count).next;
+              existing = addItemToInventory(existing, itemId, count).next;
             }
-            return next;
-          });
+          }
+          chestStoreRef.current.set(cKey, existing);
+          persistChestStore(activeRoom.roomId);
         }
+        setChestSlots(existing.map((s) => (s ? { ...s } : null)));
+        setSelectedInvIndex(null);
         setInvStation('chest');
         setShowInventory(true);
         if (document.pointerLockElement) document.exitPointerLock?.();
@@ -2490,34 +2588,49 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
       const isBrightDay = activeDim === 'overworld' && sunElev > 0.12;
       if (activeDim === 'overworld' && isNight !== prevIsNight) {
         prevIsNight = isNight;
-        if (isNight) showToast('Night fell — Light Torches & Lanterns! Hostiles prowl.');
-        else showToast('Sunrise! Sunlight burns Zombies, Skeletons & Phantoms.');
+        if (isNight) {
+          showToast('Night fell! Zombies, Skeletons & Creepers are spawning!');
+          // Immediately spawn a visible night monster wave outside torch rings
+          if (isHostRef.current && difficultyRef.current !== 'peaceful') {
+            const nightWave: MobType[] = ['zombie', 'zombie', 'skeleton', 'creeper', 'spider', 'zombie'];
+            for (const wType of nightWave) {
+              const ang = Math.random() * Math.PI * 2;
+              const dist = 14 + Math.random() * 14;
+              const wx = Math.max(4, Math.min(WORLD_X - 4, player.x + Math.cos(ang) * dist));
+              const wz = Math.max(4, Math.min(WORLD_Z - 4, player.z + Math.sin(ang) * dist));
+              const wy = world.getSolidSurfaceY(wx, wz) + 1.05;
+              spawnMob(wType, wx, wy, wz);
+            }
+          }
+        } else {
+          showToast('Sunrise! Sunlight burns Zombies, Skeletons & Phantoms.');
+        }
       }
 
       let nightMix = 0;
       if (activeDim === 'nether') {
         fogColor.copy(skyNetherColor);
-        sunLight.intensity = 0.55;
+        sunLight.intensity = 0.65;
         sunLight.position.set(player.x + 20, 62, player.z + 18);
-        hemiLight.intensity = 0.72;
-        scene.environmentIntensity = 0.22;
+        hemiLight.intensity = 0.82;
+        scene.environmentIntensity = 0.25;
         starsMat.opacity = 0;
-        world.setNightFactor(0.15);
+        world.setNightFactor(0.12);
       } else if (activeDim === 'end') {
         fogColor.copy(skyEndColor);
-        sunLight.intensity = 0.65;
+        sunLight.intensity = 0.72;
         sunLight.position.set(player.x + 25, 64, player.z + 20);
-        hemiLight.intensity = 0.76;
-        scene.environmentIntensity = 0.24;
+        hemiLight.intensity = 0.84;
+        scene.environmentIntensity = 0.28;
         starsMat.opacity = 0.92;
-        world.setNightFactor(0.25);
+        world.setNightFactor(0.2);
       } else {
         if (sunElev > 0.2) {
           nightMix = 0;
           fogColor.copy(skyDayColor);
-          sunLight.intensity = 1.65;
-          hemiLight.intensity = 0.92;
-          scene.environmentIntensity = 0.44;
+          sunLight.intensity = 1.72;
+          hemiLight.intensity = 0.96;
+          scene.environmentIntensity = 0.46;
           starsMat.opacity = 0;
         } else if (sunElev > -0.15) {
           const k = (sunElev + 0.15) / 0.35; // 1 = day, 0 = night
@@ -2525,17 +2638,17 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
           fogColor
             .copy(skyNightColor)
             .lerp(skySunsetColor, Math.sin(k * Math.PI))
-            .lerp(skyDayColor, k * 0.55);
-          sunLight.intensity = 0.02 + k * 1.45;
-          hemiLight.intensity = 0.025 + k * 0.85;
-          scene.environmentIntensity = 0.01 + k * 0.4;
+            .lerp(skyDayColor, k * 0.58);
+          sunLight.intensity = 0.34 + k * 1.38;
+          hemiLight.intensity = 0.28 + k * 0.68;
+          scene.environmentIntensity = 0.14 + k * 0.32;
           starsMat.opacity = Math.max(0, (1 - k) * 0.95);
         } else {
           nightMix = 1;
           fogColor.copy(skyNightColor);
-          sunLight.intensity = 0.02;
-          hemiLight.intensity = 0.025;
-          scene.environmentIntensity = 0.01;
+          sunLight.intensity = 0.34;
+          hemiLight.intensity = 0.28;
+          scene.environmentIntensity = 0.14;
           starsMat.opacity = 0.96;
         }
         world.setNightFactor(nightMix);
@@ -2544,12 +2657,12 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
       }
       sunLight.target.position.set(player.x, player.y, player.z);
       sunLight.target.updateMatrixWorld();
-      starsPoints.position.set(player.x - 128, 0, player.z - 128);
+      starsPoints.position.set(player.x - WORLD_X / 2, 0, player.z - WORLD_Z / 2);
 
-      cloudMat.color.copy(fogColor).lerp(new THREE.Color(0xffffff), isNight ? 0.06 : 0.85);
+      cloudMat.color.copy(fogColor).lerp(new THREE.Color(0xffffff), isNight ? 0.18 : 0.88);
       for (const cm of cloudMeshes) {
         cm.position.x += dt * 0.55;
-        if (cm.position.x > 250) cm.position.x = 4;
+        if (cm.position.x > WORLD_X - 8) cm.position.x = 6;
       }
 
       // Weather Rain/Snow Particles (Overworld only)
@@ -3031,18 +3144,73 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
             if (modeRef.current === 'survival') {
               const dropId = spec.dropItemId || spec.itemId;
               if (dropId && ITEMS[dropId]) {
-                spawnDrop(dropId, 1, targetHit.bx + 0.5, targetHit.by + 0.5, targetHit.bz + 0.5);
+                const isValuableOre =
+                  brokenId === BLOCK.DIAMOND_ORE ||
+                  brokenId === BLOCK.DEEPSLATE_DIAMOND_ORE ||
+                  brokenId === BLOCK.EMERALD_ORE ||
+                  brokenId === BLOCK.GOLD_ORE ||
+                  brokenId === BLOCK.DEEPSLATE_GOLD_ORE ||
+                  brokenId === BLOCK.IRON_ORE ||
+                  brokenId === BLOCK.DEEPSLATE_IRON_ORE ||
+                  brokenId === BLOCK.COPPER_ORE ||
+                  brokenId === BLOCK.DEEPSLATE_COPPER_ORE ||
+                  brokenId === BLOCK.AMETHYST_ORE ||
+                  brokenId === BLOCK.ANCIENT_DEBRIS ||
+                  brokenId === BLOCK.REDSTONE_ORE ||
+                  brokenId === BLOCK.LAPIS_ORE ||
+                  brokenId === BLOCK.COAL_ORE;
+                if (isValuableOre) {
+                  const dropQty =
+                    brokenId === BLOCK.COPPER_ORE || brokenId === BLOCK.DEEPSLATE_COPPER_ORE
+                      ? 2
+                      : brokenId === BLOCK.REDSTONE_ORE || brokenId === BLOCK.LAPIS_ORE
+                      ? 3
+                      : 1;
+                  const { next, added } = addItemToInventory(slotsRef.current, dropId, dropQty);
+                  if (added > 0) {
+                    setSlots(next);
+                  } else {
+                    spawnDrop(dropId, dropQty, targetHit.bx + 0.5, targetHit.by + 0.5, targetHit.bz + 0.5);
+                  }
+                  if (brokenId === BLOCK.DIAMOND_ORE || brokenId === BLOCK.DEEPSLATE_DIAMOND_ORE) {
+                    showToast('Diamond Found! +1 Diamond (+30 Coins)');
+                    arcadeSfx.win();
+                  } else if (brokenId === BLOCK.COPPER_ORE || brokenId === BLOCK.DEEPSLATE_COPPER_ORE) {
+                    showToast(`Copper Found! +${dropQty} Raw Copper`);
+                  } else if (brokenId === BLOCK.EMERALD_ORE) {
+                    showToast('Emerald Found! +1 Emerald (+22 Coins)');
+                  } else if (brokenId === BLOCK.AMETHYST_ORE) {
+                    showToast('Amethyst Shard Found!');
+                  } else if (brokenId === BLOCK.ANCIENT_DEBRIS) {
+                    showToast('Ancient Debris Found! Smelt for Netherite!');
+                    arcadeSfx.win();
+                  } else if (brokenId === BLOCK.GOLD_ORE || brokenId === BLOCK.DEEPSLATE_GOLD_ORE) {
+                    showToast('Raw Gold Found!');
+                  } else if (brokenId === BLOCK.IRON_ORE || brokenId === BLOCK.DEEPSLATE_IRON_ORE) {
+                    showToast('Raw Iron Found!');
+                  }
+                } else {
+                  spawnDrop(dropId, 1, targetHit.bx + 0.5, targetHit.by + 0.5, targetHit.bz + 0.5);
+                }
               }
               if (
-                targetHit.blockId === BLOCK.COAL_ORE ||
-                targetHit.blockId === BLOCK.DIAMOND_ORE ||
-                targetHit.blockId === BLOCK.GOLD_ORE ||
-                targetHit.blockId === BLOCK.EMERALD_ORE ||
-                targetHit.blockId === BLOCK.REDSTONE_ORE ||
-                targetHit.blockId === BLOCK.LAPIS_ORE
+                brokenId === BLOCK.COAL_ORE ||
+                brokenId === BLOCK.COPPER_ORE ||
+                brokenId === BLOCK.DEEPSLATE_COPPER_ORE ||
+                brokenId === BLOCK.DIAMOND_ORE ||
+                brokenId === BLOCK.DEEPSLATE_DIAMOND_ORE ||
+                brokenId === BLOCK.GOLD_ORE ||
+                brokenId === BLOCK.DEEPSLATE_GOLD_ORE ||
+                brokenId === BLOCK.EMERALD_ORE ||
+                brokenId === BLOCK.AMETHYST_ORE ||
+                brokenId === BLOCK.ANCIENT_DEBRIS ||
+                brokenId === BLOCK.REDSTONE_ORE ||
+                brokenId === BLOCK.LAPIS_ORE
               ) {
-                setXpPoints((x) => x + 5);
+                setXpPoints((x) => x + 6);
               }
+            } else if (brokenId === BLOCK.DIAMOND_ORE || brokenId === BLOCK.DEEPSLATE_DIAMOND_ORE) {
+              showToast('Diamond Mined! (+30 Coins)');
             }
             miningElapsed = 0;
             miningKey = '';
@@ -3057,43 +3225,50 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
         crackBox.visible = false;
       }
 
-      // 5. Mobs AI: Dimension-Native Spawning, Difficulty Modes & Night Hostiles
+      // 5. Mobs AI: Separate Hostile & Passive Caps so Zombies ALWAYS Spawn at Night!
       const diffMode = difficultyRef.current;
       const dmgMult = diffMode === 'peaceful' ? 0 : diffMode === 'easy' ? 0.65 : 1.0;
 
       if (isHostRef.current) {
         mobSpawnTimer -= dt;
         if (mobSpawnTimer <= 0) {
-          mobSpawnTimer = 5.5;
-          if (mobs.length < 30) {
+          let hostileCount = 0;
+          let passiveCount = 0;
+          for (const mb of mobs) {
+            if (MOB_META[mb.type].hostile) hostileCount++;
+            else passiveCount++;
+          }
+          const wantsHostile =
+            diffMode !== 'peaceful' &&
+            (activeDim !== 'overworld' || isNight || player.y < 15);
+          mobSpawnTimer = wantsHostile ? 3.2 : 5.5;
+
+          const canSpawnHostile = wantsHostile && hostileCount < 18;
+          const canSpawnPassive = activeDim === 'overworld' && !isNight && passiveCount < 28;
+          if (canSpawnHostile || canSpawnPassive) {
             const pool: MobType[] =
               activeDim === 'nether'
-                ? diffMode === 'peaceful'
-                  ? []
-                  : ['blaze', 'skeleton', 'enderman']
+                ? ['blaze', 'skeleton', 'enderman']
                 : activeDim === 'end'
-                ? diffMode === 'peaceful'
-                  ? []
-                  : ['enderman', 'shulker']
-                : isNight && diffMode !== 'peaceful'
-                ? ['zombie', 'skeleton', 'creeper', 'spider', 'enderman', 'slime', 'witch', 'phantom']
+                ? ['enderman', 'shulker']
+                : canSpawnHostile
+                ? ['zombie', 'zombie', 'skeleton', 'creeper', 'spider', 'enderman', 'slime', 'witch', 'phantom']
                 : ['pig', 'cow', 'sheep', 'chicken', 'wolf', 'villager', 'horse', 'cat', 'fox', 'panda', 'bee'];
 
-            if (pool.length > 0) {
-              const type = pool[Math.floor(Math.random() * pool.length)];
-              const ang = Math.random() * Math.PI * 2;
-              const dist = 14 + Math.random() * 18;
-              const mx = Math.max(4, Math.min(WORLD_X - 4, player.x + Math.cos(ang) * dist));
-              const mz = Math.max(4, Math.min(WORLD_Z - 4, player.z + Math.sin(ang) * dist));
-              const my = world.getSolidSurfaceY(mx, mz) + (MOB_META[type].flying ? 3.2 : 1.05);
-              const lightHere = world.getBlockLight(Math.floor(mx), Math.floor(my), Math.floor(mz));
-              if (
-                activeDim !== 'overworld' ||
-                !MOB_META[type].hostile ||
-                (isNight && lightHere < 7)
-              ) {
-                spawnMob(type, mx, my, mz);
-              }
+            const type = pool[Math.floor(Math.random() * pool.length)];
+            const ang = Math.random() * Math.PI * 2;
+            const dist = 13 + Math.random() * 17;
+            const mx = Math.max(4, Math.min(WORLD_X - 4, player.x + Math.cos(ang) * dist));
+            const mz = Math.max(4, Math.min(WORLD_Z - 4, player.z + Math.sin(ang) * dist));
+            const my = world.getSolidSurfaceY(mx, mz) + (MOB_META[type].flying ? 3.0 : 1.05);
+            const lightHere = world.getBlockLight(Math.floor(mx), Math.floor(my), Math.floor(mz));
+            if (
+              activeDim !== 'overworld' ||
+              !MOB_META[type].hostile ||
+              (isNight && lightHere < 11) ||
+              (player.y < 15 && lightHere < 7)
+            ) {
+              spawnMob(type, mx, my, mz);
             }
           }
         }
@@ -3752,18 +3927,105 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
   };
 
   const handleChestSlotClick = (chestIdx: number) => {
+    // If an inventory slot is selected, STORE / STACK / SWAP into this chest slot!
+    if (selectedInvIndex !== null && slots[selectedInvIndex]) {
+      const invItem = slots[selectedInvIndex]!;
+      const nextChest = chestSlots.map((s) => (s ? { ...s } : null));
+      const nextInv = slots.map((s) => (s ? { ...s } : null));
+      const existing = nextChest[chestIdx];
+      if (!existing) {
+        nextChest[chestIdx] = { ...invItem };
+        nextInv[selectedInvIndex] = null;
+      } else if (existing.itemId === invItem.itemId) {
+        const max = ITEMS[invItem.itemId]?.maxStack || 64;
+        const move = Math.min(max - existing.count, invItem.count);
+        existing.count += move;
+        nextInv[selectedInvIndex] = invItem.count - move > 0 ? { ...invItem, count: invItem.count - move } : null;
+      } else {
+        nextChest[chestIdx] = { ...invItem };
+        nextInv[selectedInvIndex] = { ...existing };
+      }
+      setSlots(nextInv);
+      saveCurrentChest(nextChest);
+      setSelectedInvIndex(null);
+      mcSound.playPickup();
+      return;
+    }
+
+    // Otherwise TAKE item from chest into inventory
     const chestItem = chestSlots[chestIdx];
     if (!chestItem) return;
     const { next, added } = addItemToInventory(slots, chestItem.itemId, chestItem.count);
     if (added > 0) {
       setSlots(next);
       mcSound.playPickup();
-      setChestSlots((prev) => {
-        const copy = prev.map((s) => (s ? { ...s } : null));
-        if (added >= chestItem.count) copy[chestIdx] = null;
-        else if (copy[chestIdx]) copy[chestIdx]!.count -= added;
-        return copy;
-      });
+      const copy = chestSlots.map((s) => (s ? { ...s } : null));
+      if (added >= chestItem.count) copy[chestIdx] = null;
+      else if (copy[chestIdx]) copy[chestIdx]!.count -= added;
+      saveCurrentChest(copy);
+    }
+  };
+
+  const handleDepositSelected = () => {
+    if (selectedInvIndex === null || !slots[selectedInvIndex]) return;
+    const invItem = slots[selectedInvIndex]!;
+    const { next, added } = addItemToInventory(chestSlots, invItem.itemId, invItem.count);
+    if (added > 0) {
+      const nextInv = slots.map((s) => (s ? { ...s } : null));
+      if (added >= invItem.count) nextInv[selectedInvIndex] = null;
+      else nextInv[selectedInvIndex]!.count -= added;
+      setSlots(nextInv);
+      saveCurrentChest(next);
+      setSelectedInvIndex(null);
+      mcSound.playPickup();
+    } else {
+      showToast('Chest is full!');
+    }
+  };
+
+  const handleDepositAll = () => {
+    let nextChest = chestSlots.map((s) => (s ? { ...s } : null));
+    const nextInv = slots.map((s) => (s ? { ...s } : null));
+    let movedAny = false;
+    // Store backpack slots (9..35) first so player keeps hotbar tools
+    for (let i = 9; i < nextInv.length; i++) {
+      const s = nextInv[i];
+      if (!s) continue;
+      const res = addItemToInventory(nextChest, s.itemId, s.count);
+      if (res.added > 0) {
+        nextChest = res.next;
+        nextInv[i] = s.count - res.added > 0 ? { ...s, count: s.count - res.added } : null;
+        movedAny = true;
+      }
+    }
+    if (movedAny) {
+      setSlots(nextInv);
+      saveCurrentChest(nextChest);
+      setSelectedInvIndex(null);
+      mcSound.playPickup();
+      showToast('Backpack stored in chest!');
+    }
+  };
+
+  const handleTakeAll = () => {
+    let nextInv = slots.map((s) => (s ? { ...s } : null));
+    const nextChest = chestSlots.map((s) => (s ? { ...s } : null));
+    let movedAny = false;
+    for (let i = 0; i < nextChest.length; i++) {
+      const s = nextChest[i];
+      if (!s) continue;
+      const res = addItemToInventory(nextInv, s.itemId, s.count);
+      if (res.added > 0) {
+        nextInv = res.next;
+        nextChest[i] = s.count - res.added > 0 ? { ...s, count: s.count - res.added } : null;
+        movedAny = true;
+      }
+    }
+    if (movedAny) {
+      setSlots(nextInv);
+      saveCurrentChest(nextChest);
+      mcSound.playPickup();
+      showToast('Took items from chest!');
     }
   };
 
@@ -3852,10 +4114,10 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
             </div>
             <div className="min-w-0">
               <h1 className="text-lg font-extrabold tracking-tight truncate">
-                MingleCraft 3D — Huge 256×256 Multi-Dimension Edition
+                MingleCraft 3D — Huge 384×384 Multi-Dimension Edition
               </h1>
               <p className="text-xs text-[#8DA2B5] truncate">
-                256×72×256 Overworld, The Nether Fortress, The End & End City, 4 Villages, 22 Mobs, Elytra & Mobile Controls
+                384×72×384 Overworld, 10 Villages, Pyramids, Castle Ruins, Caves, Copper, Amethyst, Netherite & Night Mobs
               </p>
             </div>
           </div>
@@ -4040,9 +4302,34 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
 
   // ==================== 3D PLAYING VIEW ====================
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#02040a] select-none text-white touch-none">
+    <div
+      className={`relative h-full w-full overflow-hidden bg-[#02040a] select-none text-white touch-none ${
+        forceLandscape ? 'mw-force-landscape' : ''
+      }`}
+    >
       {/* Isolated Three.js Canvas Mount */}
       <div ref={canvasMountRef} className="absolute inset-0" />
+
+      {isPortrait && !forceLandscape && !dismissRotateHint && (
+        <div className="absolute bottom-24 left-1/2 z-40 -translate-x-1/2 flex items-center gap-2 rounded-2xl border border-sky-400/50 bg-[#0E1621]/95 px-3.5 py-2 shadow-2xl">
+          <RotateCw className="w-4 h-4 text-sky-400 shrink-0" />
+          <span className="text-xs font-bold whitespace-nowrap">Best played horizontally</span>
+          <button
+            type="button"
+            onClick={triggerHorizontalMode}
+            className="rounded-lg bg-sky-500 px-2.5 py-1 text-[11px] font-black text-slate-950 cursor-pointer"
+          >
+            Rotate
+          </button>
+          <button
+            type="button"
+            onClick={() => setDismissRotateHint(true)}
+            className="rounded-lg p-1 text-slate-400 hover:text-white cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {webglError && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#0E1621] p-6">
@@ -4195,6 +4482,20 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
 
           <button
             type="button"
+            onClick={triggerHorizontalMode}
+            title="Play Horizontally (Landscape Mode)"
+            className={`h-9 px-2.5 rounded-xl border text-xs font-semibold flex items-center gap-1 cursor-pointer ${
+              forceLandscape
+                ? 'bg-sky-600/90 border-sky-300/60 text-white'
+                : 'bg-[#111827]/90 border-white/15 text-white/80 hover:bg-[#1f2937]'
+            }`}
+          >
+            <RotateCw className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">{forceLandscape ? 'Normal' : 'Wide'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setThirdPerson((v) => !v)}
             title="Switch Camera (F5)"
             className="h-9 px-2.5 rounded-xl bg-[#111827]/90 border border-white/15 text-xs font-semibold flex items-center gap-1 cursor-pointer hover:bg-[#1f2937]"
@@ -4297,7 +4598,7 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
         !isDead && (
           <div className="absolute top-14 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
             <div className="px-3.5 py-1.5 rounded-lg bg-[#111827]/90 border border-white/15 text-xs text-white font-semibold">
-              Click 3D world • [C] Crouch • [F]/Right-Click Door/Bed • Nether Portal: 108, 128 • Stronghold End Portal: 148, 128
+              Click 3D world • [C] Crouch • [F]/Right-Click Chest/Door/Bed • Nether Portal: 172, 192 • End Portal: 212, 192
             </div>
           </div>
         )}
@@ -4807,6 +5108,19 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
             <div className="flex gap-1.5 sm:gap-2">
               <button
                 type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  touchMineHeldRef.current = true;
+                }}
+                onPointerUp={() => {
+                  touchMineHeldRef.current = false;
+                }}
+                onPointerCancel={() => {
+                  touchMineHeldRef.current = false;
+                }}
+                onPointerLeave={() => {
+                  touchMineHeldRef.current = false;
+                }}
                 onTouchStart={() => {
                   touchMineHeldRef.current = true;
                 }}
@@ -4816,9 +5130,9 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
                 onTouchCancel={() => {
                   touchMineHeldRef.current = false;
                 }}
-                className="w-13 h-11 sm:w-14 sm:h-12 rounded-xl bg-rose-600/85 border border-white/30 text-[10px] sm:text-[11px] font-bold"
+                className="w-14 h-11 sm:w-16 sm:h-12 rounded-xl bg-rose-600/90 border border-white/30 text-[10px] sm:text-[11px] font-bold touch-none select-none active:scale-95"
               >
-                MINE 1s
+                MINE
               </button>
               <button
                 type="button"
@@ -4861,6 +5175,9 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
           playerName={currentUser.displayName}
           onSlotClick={handleSlotClick}
           onChestSlotClick={handleChestSlotClick}
+          onDepositSelected={handleDepositSelected}
+          onDepositAll={handleDepositAll}
+          onTakeAll={handleTakeAll}
           onCraft={handleCraft}
           onVillagerTrade={handleVillagerTrade}
           onEquipArmor={handleEquipArmor}
@@ -5202,11 +5519,11 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
               {helpTab === 'portals' && (
                 <>
                   <div className="p-3 rounded-xl bg-[#0E1621] border border-white/10 space-y-1.5">
-                    <p className="font-bold text-orange-300">Live Portals and Villages (256×256 World)</p>
-                    <p>• Plains Main Village: X=128, Z=128 (Spawn)</p>
-                    <p>• Active Nether Portal: X=108, Z=128 (Step inside purple swirling portal! Or ignite any 4×5 Obsidian frame with Flint and Steel)</p>
-                    <p>• Active End Portal (Stronghold): X=148, Z=128 (Step inside starry black portal to End Island to Bridge to End City at X=172, Z=136 and Floating End Ship!)</p>
-                    <p>• Desert Village: X=48, Z=204 • Snow Village: X=208, Z=48 • South Village: X=204, Z=204</p>
+                    <p className="font-bold text-orange-300">Live Portals, Villages & Landmarks (384×384 World)</p>
+                    <p>• Capital Plains Village: X=192, Z=192 (Spawn) • Plus 3 more Plains Villages</p>
+                    <p>• Active Nether Portal: X=172, Z=192 • Stronghold End Portal: X=212, Z=192</p>
+                    <p>• Desert Villages & Pyramids: (68, 300), (118, 326), (306, 304), (268, 328)</p>
+                    <p>• Snow Villages & Igloos: (304, 72), (112, 74), (260, 56) • Castle Ruins: (136, 134)</p>
                     <p className="text-[11px] text-amber-300">
                       Your position: X={coords.x}, Y={coords.y}, Z={coords.z} ({dimension.toUpperCase()})
                     </p>
@@ -5456,32 +5773,32 @@ export const MinecraftGame: React.FC<MinecraftGameProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    engineApiRef.current?.teleportTo(128, 20, 128);
+                    engineApiRef.current?.teleportTo(192, 21, 192);
                     setShowCheats(false);
                   }}
                   className="py-2 rounded-xl bg-[#0E1621] border border-white/10 hover:border-sky-400 font-semibold cursor-pointer"
                 >
-                  Plains Village (128, 128)
+                  Plains Village (192, 192)
                 </button>
                 <button
                   type="button"
                   onClick={() => {
-                    engineApiRef.current?.teleportTo(108, 20, 128);
+                    engineApiRef.current?.teleportTo(172, 21, 192);
                     setShowCheats(false);
                   }}
                   className="py-2 rounded-xl bg-[#0E1621] border border-white/10 hover:border-orange-400 font-semibold cursor-pointer"
                 >
-                  Nether Portal (108, 128)
+                  Nether Portal (172, 192)
                 </button>
                 <button
                   type="button"
                   onClick={() => {
-                    engineApiRef.current?.teleportTo(148, 20, 128);
+                    engineApiRef.current?.teleportTo(212, 21, 192);
                     setShowCheats(false);
                   }}
                   className="py-2 rounded-xl bg-[#0E1621] border border-white/10 hover:border-purple-400 font-semibold cursor-pointer"
                 >
-                  End Portal (148, 128)
+                  End Portal (212, 192)
                 </button>
                 <button
                   type="button"

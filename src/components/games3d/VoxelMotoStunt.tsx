@@ -3,15 +3,18 @@ import * as THREE from 'three';
 import {
   ArrowLeft,
   Bike,
+  Camera,
   CloudLightning,
   CloudRain,
   Coins,
+  Compass,
   Flame,
   Gauge,
   Gift,
   Lock,
   Moon,
   RotateCcw,
+  Search,
   Sparkles,
   Sun,
   Volume2,
@@ -24,15 +27,28 @@ import {
   BIKE_FLEET,
   buyOrEquipBike,
   claimAllPendingCoins,
+  completeGameLevel,
   isArcadeMuted,
   loadArcadeProfile,
+  MOTO_STUNT_LEVELS,
   recordGameResult,
   setArcadeMuted,
   type BikeSpec,
+  type GameLevelDef,
 } from '../../game/arcadeStore';
 import {
+  LevelCompleteModal,
+  LevelObjectiveBar,
+  LevelSelectModal,
+} from './LevelOverlay';
+import { RideSetupModal, type RideConfig, type RideZoneId } from './RideSetupModal';
+import { GameStartLobby } from './GameStartLobby';
+import {
   cancelNextTick,
+  createBikeCockpitRig,
   createRainSystem,
+  createTrafficVehicle,
+  createVillageHouse,
   createVoxelBike,
   createVoxelPixelTexture,
   createVoxelTree,
@@ -55,7 +71,8 @@ interface Ramp {
 }
 
 type WeatherMode = 'clear' | 'rain' | 'storm';
-const WORLD_HALF = 250;
+const WORLD_HALF = 560;
+const LAND_LIMIT = 500;
 
 export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreSaved }) => {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -72,10 +89,42 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
   const [trickBanner, setTrickBanner] = useState<string | null>(null);
   const [nightMode, setNightMode] = useState(false);
   const [weather, setWeather] = useState<WeatherMode>('clear');
+  const [cameraMode, setCameraMode] = useState<'chase' | 'cockpit'>('chase');
   const [muted, setMuted] = useState(isArcadeMuted());
   const [nitro, setNitro] = useState(100);
   const [showGarage, setShowGarage] = useState(false);
+  const [garageSearch, setGarageSearch] = useState('');
+  const [garageCat, setGarageCat] = useState<string>('All');
+  const [autoGas, setAutoGas] = useState(false);
+  const [showSetup, setShowSetup] = useState(false);
+  const [showLobby, setShowLobby] = useState(true);
+  const [rideConfig, setRideConfig] = useState<RideConfig>({
+    mode: 'career',
+    zone: 'open_world',
+    flow: 'two_way',
+    trafficEnabled: true,
+    rampsEnabled: true,
+  });
+  const [cutBanner, setCutBanner] = useState<string | null>(null);
+  const [riverSplash, setRiverSplash] = useState(false);
   const [zoneName, setZoneName] = useState('Desert Canyon');
+  const [completedLevels, setCompletedLevels] = useState<number[]>(
+    () => initialProfile.completedLevels.moto_stunt ?? [],
+  );
+  const [activeLevelNum, setActiveLevelNum] = useState<number>(() => {
+    const done = initialProfile.completedLevels.moto_stunt ?? [];
+    const next = MOTO_STUNT_LEVELS.find((l) => !done.includes(l.level));
+    return next ? next.level : 1;
+  });
+  const [levelProgress, setLevelProgress] = useState(0);
+  const [showLevels, setShowLevels] = useState(false);
+  const [levelCompleteData, setLevelCompleteData] = useState<{
+    level: GameLevelDef;
+    reward: number;
+  } | null>(null);
+
+  const activeLevelDef: GameLevelDef =
+    MOTO_STUNT_LEVELS.find((l) => l.level === activeLevelNum) ?? MOTO_STUNT_LEVELS[0];
 
   const equippedBike: BikeSpec =
     BIKE_FLEET.find((b) => b.id === equippedBikeId) ?? BIKE_FLEET[0];
@@ -85,9 +134,20 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
 
   const nightRef = useRef(false);
   const weatherRef = useRef<WeatherMode>('clear');
+  const cameraModeRef = useRef<'chase' | 'cockpit'>('chase');
   const bikeSpecRef = useRef<BikeSpec>(equippedBike);
+  const rideConfigRef = useRef<RideConfig>(rideConfig);
+  const autoGasRef = useRef(autoGas);
+  const spawnZoneRef = useRef<RideZoneId | null>(null);
   const resetFlagRef = useRef(false);
   const scoreRef = useRef(0);
+  const levelScoreRef = useRef(0);
+  const levelRingsRef = useRef(0);
+  const levelCutsRef = useRef(0);
+  const levelDistRef = useRef(0);
+  const activeLevelRef = useRef<GameLevelDef>(activeLevelDef);
+  const levelClearedRef = useRef(false);
+  const lastProgressReportedRef = useRef(-1);
   const keysRef = useRef({
     forward: false,
     backward: false,
@@ -99,7 +159,57 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
 
   useEffect(() => { nightRef.current = nightMode; }, [nightMode]);
   useEffect(() => { weatherRef.current = weather; }, [weather]);
+  useEffect(() => { cameraModeRef.current = cameraMode; }, [cameraMode]);
   useEffect(() => { bikeSpecRef.current = equippedBike; }, [equippedBike]);
+  useEffect(() => { activeLevelRef.current = activeLevelDef; }, [activeLevelDef]);
+  useEffect(() => { rideConfigRef.current = rideConfig; }, [rideConfig]);
+  useEffect(() => { autoGasRef.current = autoGas; }, [autoGas]);
+
+  const selectLevel = (lvlNum: number) => {
+    setActiveLevelNum(lvlNum);
+    setRideConfig((prev) => ({ ...prev, mode: 'career' }));
+    levelScoreRef.current = 0;
+    levelRingsRef.current = 0;
+    levelCutsRef.current = 0;
+    levelDistRef.current = 0;
+    levelClearedRef.current = false;
+    lastProgressReportedRef.current = -1;
+    setLevelProgress(0);
+    setLevelCompleteData(null);
+  };
+
+  const handleApplySetup = (next: RideConfig) => {
+    setRideConfig(next);
+    rideConfigRef.current = next;
+    spawnZoneRef.current = next.zone;
+    setShowSetup(false);
+    arcadeSfx.click();
+    if (next.mode === 'free_ride') {
+      setTrickBanner(`Free Ride · ${next.flow === 'one_way' ? 'One-Way' : 'Two-Way'} · ${next.trafficEnabled ? 'Traffic ON' : 'No Traffic'}`);
+      window.setTimeout(() => setTrickBanner(null), 2000);
+    }
+  };
+
+  const checkLevelObjective = (progressVal: number) => {
+    if (rideConfigRef.current.mode === 'free_ride') return;
+    const lvl = activeLevelRef.current;
+    const clamped = Math.min(progressVal, lvl.target);
+    if (clamped !== lastProgressReportedRef.current) {
+      lastProgressReportedRef.current = clamped;
+      setLevelProgress(clamped);
+    }
+    if (!levelClearedRef.current && progressVal >= lvl.target) {
+      levelClearedRef.current = true;
+      const res = completeGameLevel('moto_stunt', lvl.level, lvl.rewardCoins);
+      const reward = res.firstClear ? lvl.rewardCoins : Math.round(lvl.rewardCoins * 0.25);
+      setCompletedLevels(res.profile.completedLevels.moto_stunt ?? []);
+      setPendingCoins(res.profile.pendingCoins);
+      setWalletCoins(res.profile.coins);
+      arcadeSfx.win();
+      setLevelCompleteData({ level: lvl, reward });
+      onScoreSavedRef.current?.();
+    }
+  };
 
   const syncProfileUi = () => {
     const p = loadArcadeProfile();
@@ -108,6 +218,7 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
     setOwnedBikes(p.ownedBikes);
     setEquippedBikeId(p.equippedBike);
     setBestScore(p.highScores.moto_stunt ?? 0);
+    setCompletedLevels(p.completedLevels.moto_stunt ?? []);
   };
 
   const handleClaim = () => {
@@ -135,6 +246,7 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
   };
 
   useEffect(() => {
+    if (showLobby) return;
     const container = mountRef.current;
     if (!container) return;
 
@@ -146,7 +258,7 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
     const fog = new THREE.Fog(0x8ecae6, 70, 290);
     scene.fog = fog;
 
-    const camera = new THREE.PerspectiveCamera(64, width / height, 0.25, 420);
+    const camera = new THREE.PerspectiveCamera(64, width / height, 0.1, 460);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(width, height);
@@ -165,48 +277,95 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
 
     const rainSys = createRainSystem(scene, 110, 48, isSoftware ? 380 : 850);
 
-    // Massive Multi-Biome Stunt World (520×520)
-    const sandTex = createVoxelPixelTexture('#e0b36b', '#c9974c', 'sand', 68, 68);
+    // Deep Sparkling River Surrounding the Huge Stunt Island!
+    const riverBed = new THREE.Mesh(
+      new THREE.PlaneGeometry(WORLD_HALF * 2 + 400, WORLD_HALF * 2 + 400),
+      new THREE.MeshStandardMaterial({
+        map: createVoxelPixelTexture('#0284c7', '#38bdf8', 'water', 26, 26),
+        roughness: 0.16,
+        metalness: 0.28,
+      }),
+    );
+    riverBed.rotation.x = -Math.PI / 2;
+    riverBed.position.y = -0.35;
+    scene.add(riverBed);
+
+    const sandTex = createVoxelPixelTexture('#e0b36b', '#c9974c', 'sand', 100, 100);
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(WORLD_HALF * 2 + 40, WORLD_HALF * 2 + 40),
+      new THREE.BoxGeometry(LAND_LIMIT * 2, 0.24, LAND_LIMIT * 2),
       new THREE.MeshStandardMaterial({ map: sandTex, roughness: 0.96 }),
     );
-    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.12;
     scene.add(ground);
 
     // Emerald Forest Park (West)
     const grassPatch = new THREE.Mesh(
-      new THREE.BoxGeometry(220, 0.16, 260),
+      new THREE.BoxGeometry(300, 0.16, 360),
       new THREE.MeshStandardMaterial({
-        map: createVoxelPixelTexture('#52b043', '#3e9231', 'grass', 28, 32),
+        map: createVoxelPixelTexture('#52b043', '#3e9231', 'grass', 36, 40),
         roughness: 0.94,
       }),
     );
-    grassPatch.position.set(-130, 0.08, -90);
+    grassPatch.position.set(-165, 0.08, -110);
     scene.add(grassPatch);
 
     // Alpine Snow Peaks Zone (North-East)
     const snowPatch = new THREE.Mesh(
-      new THREE.BoxGeometry(230, 0.18, 220),
+      new THREE.BoxGeometry(300, 0.18, 300),
       new THREE.MeshStandardMaterial({
-        map: createVoxelPixelTexture('#e2e8f0', '#cbd5e1', 'snow', 28, 28),
+        map: createVoxelPixelTexture('#e2e8f0', '#cbd5e1', 'snow', 34, 34),
         roughness: 0.9,
       }),
     );
-    snowPatch.position.set(130, 0.09, -135);
+    snowPatch.position.set(170, 0.09, -170);
     scene.add(snowPatch);
 
-    // Long Dirt & Asphalt Speedway Strip (South)
+    // HUGE 1,030-unit Express 4-Lane Highway Strip straight to the West & East Rivers!
     const speedway = new THREE.Mesh(
-      new THREE.BoxGeometry(440, 0.22, 20),
+      new THREE.BoxGeometry(LAND_LIMIT * 2 + 12, 0.22, 26),
       new THREE.MeshStandardMaterial({
-        map: createVoxelPixelTexture('#334155', '#facc15', 'road', 1, 32),
+        map: createVoxelPixelTexture('#334155', '#facc15', 'road', 64, 1),
         roughness: 0.85,
       }),
     );
-    speedway.rotation.y = Math.PI / 2;
     speedway.position.set(0, 0.11, 140);
     scene.add(speedway);
+
+    // Highway Overhead Gantries + End-of-Road River Warning Boards
+    const gantryMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7 });
+    const signMat = new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.55 });
+    for (const gx of [-380, -200, 0, 200, 380]) {
+      const pL = new THREE.Mesh(new THREE.BoxGeometry(0.9, 10, 0.9), gantryMat);
+      pL.position.set(gx, 5, 126);
+      const pR = pL.clone();
+      pR.position.set(gx, 5, 154);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.9, 29), gantryMat);
+      beam.position.set(gx, 9.6, 140);
+      const board = new THREE.Mesh(new THREE.BoxGeometry(0.4, 2.5, 13), signMat);
+      board.position.set(gx, 9.8, 140);
+      scene.add(pL, pR, beam, board);
+    }
+    const warnMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x7f1d1d, emissiveIntensity: 0.45 });
+    for (const wx of [-485, 485]) {
+      const wBoard = new THREE.Mesh(new THREE.BoxGeometry(0.4, 3.0, 12), warnMat);
+      wBoard.position.set(wx, 4.5, 140);
+      scene.add(wBoard);
+    }
+
+    // Country Village Cottages in the Emerald Forest Meadow (West)
+    const villageCoords: Array<[number, number, number, number]> = [
+      [-155, -135, 0xfef3c7, 0xb91c1c],
+      [-128, -148, 0xe0f2fe, 0x92400e],
+      [-98, -142, 0xfce7f3, 0x7c2d12],
+      [-162, -96, 0xecfccb, 0x9a3412],
+      [-132, -88, 0xfef9c3, 0xb45309],
+    ];
+    for (const [vx, vz, wc, rc] of villageCoords) {
+      const h = createVillageHouse(wc, rc);
+      h.position.set(vx, 0, vz);
+      h.rotation.y = Math.PI * 0.5;
+      scene.add(h);
+    }
 
     // Cross Tracks
     const dirtMat = new THREE.MeshStandardMaterial({
@@ -281,12 +440,14 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
       { x: 95, z: 140, halfW: 7, halfL: 7, height: 5.4 },
       { x: -95, z: 140, halfW: 7, halfL: 7, height: 5.4 },
     ];
-    for (const r of ramps) {
+    const rampMeshes = ramps.map((r) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(r.halfW * 2, 0.65, r.halfL * 2), rampMat);
       m.position.set(r.x, r.height * 0.44, r.z);
       m.rotation.x = -0.28;
+      m.visible = rideConfigRef.current.rampsEnabled;
       scene.add(m);
-    }
+      return m;
+    });
 
     // Glowing Airborne Stunt Rings
     const ringMat = new THREE.MeshStandardMaterial({
@@ -317,22 +478,63 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
       return mesh;
     });
 
-    // Dynamic Bike Rig
+    // Dynamic Bike Rig + First-Person Rider Cockpit Rig
     let activeBikeId = bikeSpecRef.current.id;
     let bike = createVoxelBike(bikeSpecRef.current.defaultColor, bikeSpecRef.current.style);
     scene.add(bike.group);
-    const headlight = new THREE.PointLight(0xfffbeb, 0, 28);
-    headlight.position.set(0, 1.8, 3.5);
-    bike.group.add(headlight);
+    const headlight = new THREE.PointLight(0xfffbeb, 0, 32);
+    scene.add(headlight);
+
+    let cockpitRig = createBikeCockpitRig(bikeSpecRef.current.defaultColor, bikeSpecRef.current.style);
+    cockpitRig.group.visible = false;
+    scene.add(cockpitRig.group);
+    const _eyeW = new THREE.Vector3();
+    const _lookW = new THREE.Vector3();
+    let barTurn = 0;
 
     const swapBike = (spec: BikeSpec) => {
-      bike.group.remove(headlight);
       scene.remove(bike.group);
       bike = createVoxelBike(spec.defaultColor, spec.style);
-      bike.group.add(headlight);
       scene.add(bike.group);
+
+      scene.remove(cockpitRig.group);
+      cockpitRig.dispose();
+      cockpitRig = createBikeCockpitRig(spec.defaultColor, spec.style);
+      cockpitRig.group.visible = cameraModeRef.current === 'cockpit';
+      scene.add(cockpitRig.group);
       activeBikeId = spec.id;
     };
+
+    // Moving AI Highway Traffic for Near-Miss Cut Combos
+    interface TrafficItem {
+      mesh: THREE.Group;
+      laneZ: number;
+      baseDir: 1 | -1;
+      spd: number;
+      lastCutAt: number;
+    }
+    const trafficPalette = [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0xa855f7, 0xe2e8f0, 0x06b6d4, 0xf97316];
+    const trafficKinds: Array<'sedan' | 'taxi' | 'truck' | 'bus'> = ['sedan', 'taxi', 'sedan', 'truck', 'bus'];
+    const trafficLanes = [132.5, 137.5, 142.5, 147.5];
+    const trafficItems: TrafficItem[] = [];
+    for (let i = 0; i < 16; i++) {
+      const kind = trafficKinds[i % trafficKinds.length];
+      const color = trafficPalette[i % trafficPalette.length];
+      const mesh = createTrafficVehicle(color, kind);
+      const laneIdx = i % trafficLanes.length;
+      const laneZ = trafficLanes[laneIdx];
+      const baseDir: 1 | -1 = laneIdx < 2 ? 1 : -1;
+      mesh.position.set(-210 + ((i * 27) % 420), 0.12, laneZ);
+      mesh.rotation.y = baseDir === 1 ? Math.PI / 2 : -Math.PI / 2;
+      scene.add(mesh);
+      trafficItems.push({
+        mesh,
+        laneZ,
+        baseDir,
+        spd: 14 + (i % 5) * 4,
+        lastCutAt: 0,
+      });
+    }
 
     let posX = 0;
     let posY = 0;
@@ -345,6 +547,9 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
     let airTime = 0;
     let inAir = false;
     let distanceBank = 0;
+    let cutCombo = 0;
+    let lastCutTime = 0;
+    let cutTimer: number | null = null;
     let lastTime = performance.now();
     let hudTimer = 0;
     let bannerTimer: number | null = null;
@@ -352,6 +557,7 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
 
     const showTrick = (label: string, pts: number, coinReward: number) => {
       scoreRef.current += pts;
+      levelScoreRef.current += pts;
       setScore(scoreRef.current);
       setTrickBanner(`${label} +${pts} (+${coinReward} coins)`);
       arcadeSfx.stunt();
@@ -364,6 +570,9 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
       setPendingCoins(res.profile.pendingCoins);
       setWalletCoins(res.profile.coins);
       onScoreSavedRef.current?.();
+      if (activeLevelRef.current.goalType === 'score') {
+        checkLevelObjective(levelScoreRef.current);
+      }
       if (bannerTimer) window.clearTimeout(bannerTimer);
       bannerTimer = window.setTimeout(() => setTrickBanner(null), 1650);
     };
@@ -393,6 +602,7 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
         e.preventDefault();
       }
       if (k === 'r') resetBike();
+      if (k === 'c') setCameraMode((prev) => (prev === 'chase' ? 'cockpit' : 'chase'));
       if (k === 'g') setShowGarage((prev) => !prev);
     };
     const handleKeyUp = (e: KeyboardEvent) => {
@@ -421,6 +631,8 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
     const cancelRef = { id: 0, type: 'raf' as 'raf' | 'timeout' };
     let disposed = false;
 
+    let riverRestartAt = 0;
+
     const tick = () => {
       if (disposed) return;
       const now = performance.now();
@@ -429,7 +641,25 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
 
       if (resetFlagRef.current) {
         resetBike();
+        riverRestartAt = 0;
+        setRiverSplash(false);
         resetFlagRef.current = false;
+      }
+
+      if (spawnZoneRef.current) {
+        const z = spawnZoneRef.current;
+        spawnZoneRef.current = null;
+        velY = 0;
+        speed = 0;
+        pitch = 0;
+        posY = 0;
+        inAir = false;
+        riverRestartAt = 0;
+        setRiverSplash(false);
+        if (z === 'highway') { posX = -430; posZ = 140; yaw = Math.PI / 2; }
+        else if (z === 'village') { posX = -125; posZ = -115; yaw = 0; }
+        else if (z === 'city') { posX = 0; posZ = -48; yaw = Math.PI; }
+        else { posX = 0; posZ = -8; yaw = 0; }
       }
 
       const spec = bikeSpecRef.current;
@@ -460,10 +690,11 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
       rainSys.update(dt, posX, posZ, isRaining);
 
       const keys = keysRef.current;
-      const boosting = keys.boost && nitroVal > 2 && keys.forward;
+      const goForward = keys.forward || (autoGasRef.current && !keys.backward);
+      const boosting = keys.boost && nitroVal > 2 && goForward;
       const grip = isRaining ? 0.9 : 1.0;
       const maxSpd = boosting ? spec.boostSpeed : spec.topSpeed;
-      if (keys.forward) speed += (boosting ? spec.accel * 1.4 : spec.accel) * grip * dt;
+      if (goForward) speed += (boosting ? spec.accel * 1.4 : spec.accel) * grip * dt;
       else if (keys.backward) speed -= spec.accel * 1.1 * dt;
       else speed *= Math.pow(0.28, dt);
 
@@ -480,12 +711,51 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
         if (keys.right) { yaw -= turnRate * dt; leanTarget = -0.38; }
       }
 
+      // Handle River Splash auto-restart!
+      if (riverRestartAt > 0) {
+        posY = Math.max(-1.6, posY - dt * 2.2);
+        speed *= Math.pow(0.08, dt);
+        if (now >= riverRestartAt) {
+          scoreRef.current = 0;
+          levelScoreRef.current = 0;
+          levelRingsRef.current = 0;
+          levelCutsRef.current = 0;
+          levelDistRef.current = 0;
+          setScore(0);
+          setLevelProgress(0);
+          riverRestartAt = 0;
+          setRiverSplash(false);
+          resetBike();
+        }
+        bike.group.position.set(posX, posY, posZ);
+        bike.group.rotation.y = yaw;
+        cockpitRig.group.position.set(posX, posY, posZ);
+        cockpitRig.group.rotation.y = yaw;
+        const isCockpitSplash = cameraModeRef.current === 'cockpit';
+        bike.group.visible = !isCockpitSplash;
+        cockpitRig.group.visible = isCockpitSplash;
+        renderer.render(scene, camera);
+        scheduleNextTick(isSoftware, tick, cancelRef);
+        return;
+      }
+
       const prevX = posX;
       const prevZ = posZ;
-      posX = Math.max(-WORLD_HALF + 5, Math.min(WORLD_HALF - 5, posX + Math.sin(yaw) * speed * dt));
-      posZ = Math.max(-WORLD_HALF + 5, Math.min(WORLD_HALF - 5, posZ + Math.cos(yaw) * speed * dt));
+      posX = posX + Math.sin(yaw) * speed * dt;
+      posZ = posZ + Math.cos(yaw) * speed * dt;
 
-      distanceBank += Math.hypot(posX - prevX, posZ - prevZ);
+      if (Math.abs(posX) > LAND_LIMIT + 3 || Math.abs(posZ) > LAND_LIMIT + 3) {
+        riverRestartAt = now + 1450;
+        arcadeSfx.lose();
+        setRiverSplash(true);
+      }
+
+      const moved = Math.hypot(posX - prevX, posZ - prevZ);
+      distanceBank += moved;
+      levelDistRef.current += moved;
+      if (activeLevelRef.current.goalType === 'distance') {
+        checkLevelObjective(Math.floor(levelDistRef.current));
+      }
       if (distanceBank >= 130) {
         distanceBank -= 130;
         const p = addPendingCoins(Math.abs(speed) > 65 ? 8 : 4, 4);
@@ -493,9 +763,59 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
         setWalletCoins(p.coins);
       }
 
-      // Ramp check
+      // Moving AI Traffic Update & Near-Miss Cut Combos across the HUGE Highway!
+      const cfg = rideConfigRef.current;
+      for (const tv of trafficItems) {
+        tv.mesh.visible = cfg.trafficEnabled;
+        if (!cfg.trafficEnabled) continue;
+        const dir: 1 | -1 = cfg.flow === 'one_way' ? 1 : tv.baseDir;
+        tv.mesh.rotation.y = dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+        tv.mesh.position.x += dir * tv.spd * dt;
+        if (tv.mesh.position.x > 480) tv.mesh.position.x = -480;
+        if (tv.mesh.position.x < -480) tv.mesh.position.x = 480;
+
+        if (posY < 2.2) {
+          const dx = posX - tv.mesh.position.x;
+          const dz = posZ - tv.mesh.position.z;
+          const distSq = dx * dx + dz * dz;
+          if (distSq < 8.5) {
+            speed = -speed * 0.28;
+            posZ += (dz >= 0 ? 1 : -1) * 1.4;
+            arcadeSfx.lose();
+          } else if (
+            distSq < 34 &&
+            Math.abs(speed) > 22 &&
+            now - tv.lastCutAt > 2200
+          ) {
+            tv.lastCutAt = now;
+            if (now - lastCutTime < 4200) cutCombo += 1;
+            else cutCombo = 1;
+            lastCutTime = now;
+            levelCutsRef.current += 1;
+            const bonus = 10 + Math.min(40, cutCombo * 5);
+            const p = addPendingCoins(bonus, 12);
+            setPendingCoins(p.pendingCoins);
+            setWalletCoins(p.coins);
+            arcadeSfx.coin();
+            setCutBanner(
+              cutCombo > 1 ? `Near-Miss Cut x${cutCombo}! +${bonus} Coins` : `Close Cut! +${bonus} Coins`,
+            );
+            if (cutTimer) window.clearTimeout(cutTimer);
+            cutTimer = window.setTimeout(() => setCutBanner(null), 1400);
+            if (activeLevelRef.current.goalType === 'cuts') {
+              checkLevelObjective(levelCutsRef.current);
+            }
+          }
+        }
+      }
+
+      // Ramp check (controlled by Ramps ON/OFF option)
       let groundY = 0;
-      for (const r of ramps) {
+      const rampsOn = rideConfigRef.current.rampsEnabled;
+      for (let i = 0; i < ramps.length; i++) {
+        rampMeshes[i].visible = rampsOn;
+        if (!rampsOn) continue;
+        const r = ramps[i];
         if (Math.abs(posX - r.x) < r.halfW && Math.abs(posZ - r.z) < r.halfL) {
           const t = 1 - Math.abs(posZ - r.z) / r.halfL;
           groundY = Math.max(groundY, Math.max(0, t * r.height));
@@ -555,32 +875,67 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
           ring.userData.active = false;
           ring.userData.respawnAt = now + 18000;
           ring.visible = false;
+          levelRingsRef.current += 1;
           showTrick('Stunt Ring!', 160, 20);
+          if (activeLevelRef.current.goalType === 'rings') {
+            checkLevelObjective(levelRingsRef.current);
+          }
         }
       }
 
-      const targetFov = 62 + Math.min(20, (Math.abs(speed) / 105) * 20);
+      const isCockpit = cameraModeRef.current === 'cockpit';
+      const targetFov = isCockpit
+        ? 72 + Math.min(14, (Math.abs(speed) / 105) * 14)
+        : 62 + Math.min(20, (Math.abs(speed) / 105) * 20);
       if (Math.abs(camera.fov - targetFov) > 0.2) {
         camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
         camera.updateProjectionMatrix();
       }
 
+      bike.group.visible = !isCockpit;
+      cockpitRig.group.visible = isCockpit;
+      const targetBar = keys.left ? 0.28 : keys.right ? -0.28 : 0;
+      barTurn += (targetBar - barTurn) * Math.min(1, dt * 10);
+
       const fx = Math.sin(yaw);
       const fz = Math.cos(yaw);
-      camTarget.set(posX - fx * 10.5, posY + 4.9, posZ - fz * 10.5);
-      camera.position.lerp(camTarget, Math.min(1, dt * 8));
-      camera.lookAt(posX + fx * 6, posY + 1.6, posZ + fz * 6);
+      headlight.position.set(posX + fx * 3.8, posY + 1.6, posZ + fz * 3.8);
+      if (isCockpit) {
+        cockpitRig.group.position.set(posX, posY, posZ);
+        cockpitRig.group.rotation.y = yaw;
+        cockpitRig.group.rotation.z = bike.tiltGroup.rotation.z * 0.55;
+        cockpitRig.group.rotation.x = pitch * 0.55;
+        cockpitRig.group.updateMatrixWorld(true);
+        cockpitRig.barGroup.rotation.y = barTurn;
+        const curKmh = Math.round(Math.abs(speed) * 3.3);
+        const rpmRatio = Math.min(1, 0.1 + ((curKmh % 52) / 52) * 0.85);
+        cockpitRig.updateCluster(curKmh, nitroVal, rpmRatio, nightRef.current);
+
+        _eyeW.set(0, 1.92, 0.02).applyMatrix4(cockpitRig.group.matrixWorld);
+        _lookW.set(barTurn * 4, 1.56, 26).applyMatrix4(cockpitRig.group.matrixWorld);
+        camera.position.copy(_eyeW);
+        camera.lookAt(_lookW);
+      } else {
+        camTarget.set(posX - fx * 10.5, posY + 4.9, posZ - fz * 10.5);
+        camera.position.lerp(camTarget, Math.min(1, dt * 8));
+        camera.lookAt(posX + fx * 6, posY + 1.6, posZ + fz * 6);
+      }
 
       renderer.render(scene, camera);
 
       hudTimer += dt;
       if (hudTimer >= 0.08) {
         hudTimer = 0;
-        setSpeedKmh(Math.round(Math.abs(speed) * 3.3));
+        const kmh = Math.round(Math.abs(speed) * 3.3);
+        setSpeedKmh(kmh);
         setNitro(Math.round(nitroVal));
+        if (activeLevelRef.current.goalType === 'speed') {
+          checkLevelObjective(kmh);
+        }
 
-        if (posZ > 115) setZoneName('Coastal Speedway');
+        if (posZ > 115) setZoneName('Express Highway');
         else if (posX > 20 && posZ < -30) setZoneName('Alpine Snow Peaks');
+        else if (posX < -85 && posZ < -75) setZoneName('Country Village');
         else if (posX < -20 && posZ < 20) setZoneName('Emerald Forest Park');
         else setZoneName('Desert Stunt Canyon');
 
@@ -589,16 +944,25 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
           const ctx = mm.getContext('2d');
           if (ctx) {
             const s = mm.width;
-            ctx.fillStyle = '#a16207';
+            // Blue river surround
+            ctx.fillStyle = '#0284c7';
             ctx.fillRect(0, 0, s, s);
             const mapX = (wx: number) => ((wx + WORLD_HALF) / (WORLD_HALF * 2)) * s;
             const mapZ = (wz: number) => ((wz + WORLD_HALF) / (WORLD_HALF * 2)) * s;
+            ctx.fillStyle = '#a16207';
+            ctx.fillRect(mapX(-LAND_LIMIT), mapZ(-LAND_LIMIT), mapX(LAND_LIMIT) - mapX(-LAND_LIMIT), mapZ(LAND_LIMIT) - mapZ(-LAND_LIMIT));
             ctx.fillStyle = '#15803d';
-            ctx.fillRect(0, 0, mapX(-20), mapZ(40));
+            ctx.fillRect(mapX(-315), mapZ(-290), mapX(-15) - mapX(-315), mapZ(70) - mapZ(-290));
             ctx.fillStyle = '#cbd5e1';
-            ctx.fillRect(mapX(15), 0, s - mapX(15), mapZ(-25));
+            ctx.fillRect(mapX(20), mapZ(-320), mapX(320) - mapX(20), mapZ(-20) - mapZ(-320));
             ctx.fillStyle = '#475569';
-            ctx.fillRect(mapX(-220), mapZ(132), mapX(220) - mapX(-220), 4);
+            ctx.fillRect(mapX(-LAND_LIMIT), mapZ(126), mapX(LAND_LIMIT) - mapX(-LAND_LIMIT), 5);
+            if (rideConfigRef.current.trafficEnabled) {
+              ctx.fillStyle = '#ef4444';
+              for (const tv of trafficItems) {
+                ctx.fillRect(mapX(tv.mesh.position.x) - 1, mapZ(tv.mesh.position.z) - 1, 2, 2);
+              }
+            }
             ctx.fillStyle = '#22d3ee';
             for (const r of rings) {
               if (!r.userData.active) continue;
@@ -628,7 +992,9 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
       disposed = true;
       cancelNextTick(cancelRef);
       rainSys.dispose();
+      cockpitRig.dispose();
       if (bannerTimer) window.clearTimeout(bannerTimer);
+      if (cutTimer) window.clearTimeout(cutTimer);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('resize', handleResize);
@@ -637,7 +1003,7 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
       }
       disposeScene(scene, renderer);
     };
-  }, []);
+  }, [showLobby]);
 
   const holdKey = (key: keyof typeof keysRef.current, down: boolean) => {
     keysRef.current[key] = down;
@@ -647,15 +1013,54 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
     <div className="relative h-full w-full overflow-hidden bg-slate-900 select-none">
       <div ref={mountRef} className="h-full w-full" />
 
+      {showLobby && (
+        <div className="fixed inset-0 z-40">
+          <GameStartLobby
+            title="Voxel Moto Stunt 3D"
+            subtitle="100 Bikes · Express Highway · Village · Stunts & Traffic Cuts"
+            accentGradient="from-amber-500 via-orange-600 to-yellow-500"
+            icon={<Bike className="h-5 w-5 text-white" />}
+            walletCoins={walletCoins}
+            pendingCoins={pendingCoins}
+            bestScore={bestScore}
+            bestLabel="Best"
+            levelsDone={completedLevels.length}
+            levelsTotal={MOTO_STUNT_LEVELS.length}
+            vehicleLabel={equippedBike.name}
+            vehicleSub={`${Math.round(equippedBike.boostSpeed * 3.3)} KM/H · ${equippedBike.category}`}
+            vehicleCountText={`${BIKE_FLEET.length} Bikes`}
+            vehicleColor={equippedBike.cssColor}
+            config={rideConfig}
+            weather={weather}
+            timeOfDay={nightMode ? 'night' : 'day'}
+            showTimeSunset={false}
+            controlsHint="• PC: WASD / Arrows to ride · Space: Flip/Wheelie · Shift: Nitro · G: Garage"
+            onConfigChange={setRideConfig}
+            onWeatherChange={setWeather}
+            onTimeChange={(t) => setNightMode(t === 'night')}
+            onOpenGarage={() => { syncProfileUi(); setShowGarage(true); }}
+            onOpenLevels={() => setShowLevels(true)}
+            onClaimCoins={handleClaim}
+            onStart={() => {
+              rideConfigRef.current = rideConfig;
+              spawnZoneRef.current = rideConfig.zone;
+              arcadeSfx.click();
+              setShowLobby(false);
+            }}
+            onExit={onExit}
+          />
+        </div>
+      )}
+
       {/* Top HUD */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-2 p-3">
         <div className="pointer-events-auto flex flex-wrap items-center gap-2">
           <button
-            onClick={onExit}
+            onClick={() => setShowLobby(true)}
             className="flex items-center gap-1.5 rounded-xl bg-slate-900/85 px-3 py-2 text-sm font-semibold text-white shadow"
           >
             <ArrowLeft className="h-4 w-4" />
-            Games
+            Lobby
           </button>
           <div className="flex items-center gap-2.5 rounded-xl bg-slate-900/85 px-3.5 py-2 text-xs font-bold text-white shadow">
             <span className="flex items-center gap-1 text-amber-400">
@@ -678,15 +1083,39 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
               Claim +{pendingCoins}
             </button>
           )}
+          {rideConfig.mode === 'career' ? (
+            <LevelObjectiveBar
+              level={activeLevelDef}
+              progress={levelProgress}
+              completed={completedLevels.includes(activeLevelDef.level)}
+              onOpenLevels={() => setShowLevels(true)}
+            />
+          ) : (
+            <button
+              onClick={() => setShowSetup(true)}
+              className="flex items-center gap-1.5 rounded-xl bg-emerald-600/90 px-3 py-2 text-xs font-black text-white shadow"
+            >
+              <Compass className="h-3.5 w-3.5" />
+              Free Ride · {rideConfig.flow === 'one_way' ? '1-Way' : '2-Way'} ·{' '}
+              {rideConfig.trafficEnabled ? 'Traffic' : 'Empty'}
+            </button>
+          )}
         </div>
 
         <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+          <button
+            onClick={() => setShowSetup(true)}
+            className="flex h-10 items-center gap-1.5 rounded-xl bg-sky-600 px-3 text-xs font-bold text-white shadow hover:bg-sky-500"
+          >
+            <Compass className="h-4 w-4" />
+            <span className="hidden sm:inline">Mode / Map</span>
+          </button>
           <button
             onClick={() => { syncProfileUi(); setShowGarage(true); }}
             className="flex h-10 items-center gap-1.5 rounded-xl bg-orange-600 px-3 text-xs font-bold text-white shadow hover:bg-orange-500"
           >
             <Bike className="h-4 w-4" />
-            Bikes
+            Bikes ({BIKE_FLEET.length})
           </button>
           <button
             onClick={() =>
@@ -704,6 +1133,16 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
             className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900/85 text-amber-300 shadow"
           >
             {nightMode ? <Moon className="h-4 w-4 text-sky-300" /> : <Sun className="h-4 w-4" />}
+          </button>
+          <button
+            onClick={() => setCameraMode((c) => (c === 'chase' ? 'cockpit' : 'chase'))}
+            title="Switch Camera (Chase / Cockpit)"
+            className={`flex h-10 items-center gap-1 rounded-xl px-2.5 text-xs font-bold shadow ${
+              cameraMode === 'cockpit' ? 'bg-amber-500 text-slate-950' : 'bg-slate-900/85 text-white'
+            }`}
+          >
+            <Camera className="h-4 w-4" />
+            <span className="hidden sm:inline capitalize">{cameraMode}</span>
           </button>
           <button
             onClick={() => { resetFlagRef.current = true; arcadeSfx.click(); }}
@@ -736,6 +1175,21 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
         </div>
       )}
 
+      {riverSplash && (
+        <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-sky-900/50 backdrop-blur-[2px]">
+          <div className="rounded-3xl border-2 border-sky-300 bg-sky-950/95 px-7 py-5 text-center shadow-2xl">
+            <div className="text-3xl font-black text-sky-300">SPLASH!</div>
+            <p className="mt-1 text-sm font-bold text-white">You fell into the river — Restarting...</p>
+          </div>
+        </div>
+      )}
+
+      {cutBanner && (
+        <div className="pointer-events-none absolute left-1/2 top-32 z-50 -translate-x-1/2 rounded-2xl bg-amber-400 px-5 py-2 text-sm font-black text-slate-950 shadow-xl">
+          {cutBanner}
+        </div>
+      )}
+
       {/* Speedometer */}
       <div className="pointer-events-none absolute bottom-24 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1 rounded-2xl bg-slate-900/85 px-4 py-2 text-white shadow-lg border border-white/10 md:bottom-5">
         <div className="text-[10px] font-bold uppercase tracking-wider text-orange-400">
@@ -761,64 +1215,99 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
         WASD: Ride · Space: Flip/Wheelie · Shift: Nitro · G: Bikes Garage
       </div>
 
-      {/* Touch Controls */}
-      <div className="absolute bottom-4 left-4 flex items-center gap-2 md:hidden">
+      {/* Touch Controls (Android, iOS & Tablet safe-area ready) */}
+      <div
+        className="absolute bottom-4 left-4 flex items-center gap-2 lg:hidden touch-none"
+        style={{
+          paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+          paddingLeft: 'env(safe-area-inset-left, 0px)',
+        }}
+      >
         <button
           onPointerDown={() => holdKey('left', true)}
           onPointerUp={() => holdKey('left', false)}
+          onPointerCancel={() => holdKey('left', false)}
           onPointerLeave={() => holdKey('left', false)}
-          className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900/80 text-xl font-bold text-white shadow"
+          className="flex h-16 w-16 touch-none items-center justify-center rounded-2xl bg-slate-900/80 text-2xl font-bold text-white shadow active:scale-95"
         >
           ◀
         </button>
         <button
           onPointerDown={() => holdKey('right', true)}
           onPointerUp={() => holdKey('right', false)}
+          onPointerCancel={() => holdKey('right', false)}
           onPointerLeave={() => holdKey('right', false)}
-          className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900/80 text-xl font-bold text-white shadow"
+          className="flex h-16 w-16 touch-none items-center justify-center rounded-2xl bg-slate-900/80 text-2xl font-bold text-white shadow active:scale-95"
         >
           ▶
         </button>
+        <button
+          onClick={() => setAutoGas((v) => !v)}
+          className={`flex h-12 px-3 touch-none items-center justify-center rounded-xl text-[11px] font-black shadow ${
+            autoGas ? 'bg-emerald-500 text-slate-950' : 'bg-slate-900/80 text-slate-200'
+          }`}
+        >
+          {autoGas ? 'AUTO ON' : 'AUTO'}
+        </button>
       </div>
-      <div className="absolute bottom-4 right-4 flex items-center gap-2 md:hidden">
+      <div
+        className="absolute bottom-4 right-4 flex items-center gap-2 lg:hidden touch-none"
+        style={{
+          paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+          paddingRight: 'env(safe-area-inset-right, 0px)',
+        }}
+      >
         <button
           onPointerDown={() => holdKey('wheelie', true)}
           onPointerUp={() => holdKey('wheelie', false)}
+          onPointerCancel={() => holdKey('wheelie', false)}
           onPointerLeave={() => holdKey('wheelie', false)}
-          className="flex h-14 w-14 items-center justify-center rounded-2xl bg-cyan-600/90 text-xs font-bold text-white shadow"
+          className="flex h-14 w-14 touch-none items-center justify-center rounded-2xl bg-cyan-600/90 text-xs font-bold text-white shadow active:scale-95"
         >
           FLIP
         </button>
         <button
           onPointerDown={() => holdKey('boost', true)}
           onPointerUp={() => holdKey('boost', false)}
+          onPointerCancel={() => holdKey('boost', false)}
           onPointerLeave={() => holdKey('boost', false)}
-          className="flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-500/90 text-white shadow"
+          className="flex h-14 w-14 touch-none items-center justify-center rounded-2xl bg-orange-500/90 text-white shadow active:scale-95"
         >
           <Flame className="h-6 w-6" />
         </button>
         <button
+          onPointerDown={() => holdKey('backward', true)}
+          onPointerUp={() => holdKey('backward', false)}
+          onPointerCancel={() => holdKey('backward', false)}
+          onPointerLeave={() => holdKey('backward', false)}
+          className="flex h-14 w-14 touch-none items-center justify-center rounded-2xl bg-rose-600/90 text-[11px] font-bold text-white shadow active:scale-95"
+        >
+          BRK
+        </button>
+        <button
           onPointerDown={() => holdKey('forward', true)}
           onPointerUp={() => holdKey('forward', false)}
+          onPointerCancel={() => holdKey('forward', false)}
           onPointerLeave={() => holdKey('forward', false)}
-          className="flex h-14 w-16 items-center justify-center rounded-2xl bg-emerald-600/90 text-xs font-bold text-white shadow"
+          className="flex h-16 w-16 touch-none items-center justify-center rounded-2xl bg-emerald-600/90 text-xs font-bold text-white shadow active:scale-95"
         >
           GAS
         </button>
       </div>
 
-      {/* Bike Garage Modal */}
+      {/* 100-Bike Garage Modal */}
       {showGarage && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4">
-          <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-3xl border border-slate-700 bg-slate-900 p-5 text-white shadow-2xl">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="w-full max-w-3xl max-h-[88vh] flex flex-col rounded-3xl border border-slate-700 bg-slate-900 p-5 text-white shadow-2xl">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-lg font-black flex items-center gap-2">
                   <Bike className="h-5 w-5 text-orange-400" />
-                  Moto Stunt Garage
+                  Moto Stunt Garage ({BIKE_FLEET.length} Bikes)
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Wallet: <span className="font-bold text-amber-400">{walletCoins}</span> · Pending:{' '}
+                  Owned: <span className="font-bold text-sky-400">{ownedBikes.length}</span> · Wallet:{' '}
+                  <span className="font-bold text-amber-400">{walletCoins}</span> · Pending:{' '}
                   <span className="font-bold text-emerald-400">{pendingCoins}</span>
                 </p>
               </div>
@@ -837,50 +1326,86 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {BIKE_FLEET.map((spec) => {
+            <div className="mb-3 space-y-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={garageSearch}
+                  onChange={(e) => setGarageSearch(e.target.value)}
+                  placeholder="Search 100 bikes (Ninja, H2, Ducati, Stunt, Cruiser...)"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-800 py-2 pl-9 pr-3 text-xs text-white outline-none focus:border-orange-500"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {['All', 'Owned', 'Dirt', 'Cruiser', 'Stunt', 'Sport', 'HyperBike'].map((cat) => (
+                  <button
+                    key={cat}
+                    onClick={() => setGarageCat(cat)}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                      garageCat === cat
+                        ? 'bg-orange-500 text-slate-950'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid flex-1 grid-cols-1 gap-3 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+              {BIKE_FLEET.filter((spec) => {
+                const owned = ownedBikes.includes(spec.id);
+                if (garageCat === 'Owned' && !owned) return false;
+                if (garageCat !== 'All' && garageCat !== 'Owned' && spec.category !== garageCat) return false;
+                const q = garageSearch.trim().toLowerCase();
+                if (q && !spec.name.toLowerCase().includes(q) && !spec.tag.toLowerCase().includes(q) && !spec.category.toLowerCase().includes(q)) {
+                  return false;
+                }
+                return true;
+              }).map((spec) => {
                 const owned = ownedBikes.includes(spec.id);
                 const equipped = equippedBikeId === spec.id;
                 const maxKmh = Math.round(spec.boostSpeed * 3.3);
                 return (
                   <div
                     key={spec.id}
-                    className={`rounded-2xl border p-4 space-y-2.5 ${
+                    className={`rounded-2xl border p-3.5 space-y-2 ${
                       equipped
                         ? 'border-emerald-500 bg-emerald-500/10'
                         : 'border-slate-700 bg-slate-800/70'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
                           <span
-                            className="inline-block h-3.5 w-3.5 rounded-full"
+                            className="inline-block h-3 w-3 shrink-0 rounded-full"
                             style={{ backgroundColor: spec.cssColor }}
                           />
-                          <h3 className="text-sm font-black">{spec.name}</h3>
+                          <h3 className="truncate text-xs font-black">{spec.name}</h3>
                         </div>
-                        <p className="text-[11px] font-semibold text-orange-300 mt-0.5">{spec.tag}</p>
+                        <p className="text-[10px] font-semibold text-orange-300 mt-0.5">{spec.category} · {spec.tag}</p>
                       </div>
-                      <span className="font-mono text-xs font-black text-sky-300">{maxKmh} KM/H</span>
+                      <span className="shrink-0 font-mono text-[11px] font-black text-sky-300">{maxKmh}</span>
                     </div>
 
                     <div className="space-y-1 text-[10px] text-slate-300">
                       <div className="flex items-center gap-2">
-                        <span className="w-12">Speed</span>
+                        <span className="w-10">Spd</span>
                         <div className="h-1.5 flex-1 rounded-full bg-slate-700">
                           <div
                             className="h-full rounded-full bg-orange-500"
-                            style={{ width: `${Math.min(100, (spec.boostSpeed / 118) * 100)}%` }}
+                            style={{ width: `${Math.min(100, (spec.boostSpeed / 128) * 100)}%` }}
                           />
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="w-12">Air Jump</span>
+                        <span className="w-10">Jump</span>
                         <div className="h-1.5 flex-1 rounded-full bg-slate-700">
                           <div
                             className="h-full rounded-full bg-cyan-400"
-                            style={{ width: `${Math.min(100, (spec.jumpBonus / 1.4) * 100)}%` }}
+                            style={{ width: `${Math.min(100, (spec.jumpBonus / 1.45) * 100)}%` }}
                           />
                         </div>
                       </div>
@@ -888,7 +1413,7 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
 
                     <button
                       onClick={() => handleSelectBike(spec.id)}
-                      className={`w-full rounded-xl py-2 text-xs font-bold flex items-center justify-center gap-1.5 ${
+                      className={`w-full rounded-xl py-1.5 text-[11px] font-bold flex items-center justify-center gap-1.5 ${
                         equipped
                           ? 'bg-emerald-600 text-white'
                           : owned
@@ -896,8 +1421,8 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
                             : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
                       }`}
                     >
-                      {!owned && <Lock className="h-3.5 w-3.5" />}
-                      {equipped ? 'Equipped' : owned ? 'Equip Bike' : `Buy · ${spec.price} Coins`}
+                      {!owned && <Lock className="h-3 w-3" />}
+                      {equipped ? 'Equipped' : owned ? 'Equip' : `Buy · ${spec.price}`}
                     </button>
                   </div>
                 );
@@ -905,6 +1430,37 @@ export const VoxelMotoStunt: React.FC<VoxelMotoStuntProps> = ({ onExit, onScoreS
             </div>
           </div>
         </div>
+      )}
+
+      {showSetup && (
+        <RideSetupModal
+          title="Voxel Moto Stunt"
+          config={rideConfig}
+          onChange={setRideConfig}
+          onApplyAndPlay={handleApplySetup}
+          onClose={() => setShowSetup(false)}
+        />
+      )}
+
+      {showLevels && (
+        <LevelSelectModal
+          title="Voxel Moto Stunt"
+          levels={MOTO_STUNT_LEVELS}
+          activeLevel={activeLevelNum}
+          completedLevels={completedLevels}
+          onSelect={selectLevel}
+          onClose={() => setShowLevels(false)}
+        />
+      )}
+
+      {levelCompleteData && (
+        <LevelCompleteModal
+          level={levelCompleteData.level}
+          rewardCoins={levelCompleteData.reward}
+          hasNext={levelCompleteData.level.level < MOTO_STUNT_LEVELS.length}
+          onNext={() => selectLevel(levelCompleteData.level.level + 1)}
+          onStay={() => setLevelCompleteData(null)}
+        />
       )}
     </div>
   );

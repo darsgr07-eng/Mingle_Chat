@@ -519,6 +519,249 @@ export const RECIPES: CraftingRecipe[] = [
       { itemId: 'block_purpur', count: 1 },
     ],
   },
+  // Raw Ore Smelting
+  {
+    id: 'smelt_raw_copper',
+    outputItemId: 'copper_ingot',
+    outputCount: 2,
+    requiresFurnace: true,
+    ingredients: [
+      { itemId: 'raw_copper', count: 1 },
+      { itemId: 'coal', count: 1 },
+    ],
+  },
+  {
+    id: 'smelt_raw_iron',
+    outputItemId: 'iron_ingot',
+    outputCount: 2,
+    requiresFurnace: true,
+    ingredients: [
+      { itemId: 'raw_iron', count: 1 },
+      { itemId: 'coal', count: 1 },
+    ],
+  },
+  {
+    id: 'smelt_raw_gold',
+    outputItemId: 'gold_ingot',
+    outputCount: 2,
+    requiresFurnace: true,
+    ingredients: [
+      { itemId: 'raw_gold', count: 1 },
+      { itemId: 'coal', count: 1 },
+    ],
+  },
+  {
+    id: 'smelt_ancient_debris',
+    outputItemId: 'netherite_scrap',
+    outputCount: 2,
+    requiresFurnace: true,
+    ingredients: [
+      { itemId: 'block_ancient_debris', count: 1 },
+      { itemId: 'coal', count: 1 },
+    ],
+  },
+  {
+    id: 'smelt_potato',
+    outputItemId: 'baked_potato',
+    outputCount: 1,
+    requiresFurnace: true,
+    ingredients: [
+      { itemId: 'potato', count: 1 },
+      { itemId: 'coal', count: 1 },
+    ],
+  },
+  // Copper, Emerald & Netherite Gear
+  {
+    id: 'copper_block',
+    outputItemId: 'block_copper_block',
+    outputCount: 1,
+    ingredients: [{ itemId: 'copper_ingot', count: 4 }],
+  },
+  {
+    id: 'copper_pickaxe',
+    outputItemId: 'copper_pickaxe',
+    outputCount: 1,
+    requiresTable: true,
+    ingredients: [
+      { itemId: 'copper_ingot', count: 3 },
+      { itemId: 'stick', count: 2 },
+    ],
+  },
+  {
+    id: 'copper_sword',
+    outputItemId: 'copper_sword',
+    outputCount: 1,
+    requiresTable: true,
+    ingredients: [
+      { itemId: 'copper_ingot', count: 2 },
+      { itemId: 'stick', count: 1 },
+    ],
+  },
+  {
+    id: 'copper_armor',
+    outputItemId: 'copper_armor',
+    outputCount: 1,
+    requiresTable: true,
+    ingredients: [{ itemId: 'copper_ingot', count: 5 }],
+  },
+  {
+    id: 'spyglass',
+    outputItemId: 'spyglass',
+    outputCount: 1,
+    requiresTable: true,
+    ingredients: [
+      { itemId: 'copper_ingot', count: 2 },
+      { itemId: 'amethyst_shard', count: 1 },
+    ],
+  },
+  {
+    id: 'amethyst_block',
+    outputItemId: 'block_amethyst',
+    outputCount: 1,
+    ingredients: [{ itemId: 'amethyst_shard', count: 4 }],
+  },
+  {
+    id: 'emerald_pickaxe',
+    outputItemId: 'emerald_pickaxe',
+    outputCount: 1,
+    requiresTable: true,
+    ingredients: [
+      { itemId: 'emerald', count: 3 },
+      { itemId: 'stick', count: 2 },
+    ],
+  },
+  {
+    id: 'emerald_sword',
+    outputItemId: 'emerald_sword',
+    outputCount: 1,
+    requiresTable: true,
+    ingredients: [
+      { itemId: 'emerald', count: 2 },
+      { itemId: 'stick', count: 1 },
+    ],
+  },
+  {
+    id: 'emerald_armor',
+    outputItemId: 'emerald_armor',
+    outputCount: 1,
+    requiresTable: true,
+    ingredients: [{ itemId: 'emerald', count: 6 }],
+  },
+  {
+    id: 'netherite_ingot',
+    outputItemId: 'netherite_ingot',
+    outputCount: 1,
+    requiresTable: true,
+    ingredients: [
+      { itemId: 'netherite_scrap', count: 2 },
+      { itemId: 'gold_ingot', count: 2 },
+    ],
+  },
+  {
+    id: 'netherite_pickaxe',
+    outputItemId: 'netherite_pickaxe',
+    outputCount: 1,
+    requiresTable: true,
+    ingredients: [
+      { itemId: 'diamond_pickaxe', count: 1 },
+      { itemId: 'netherite_ingot', count: 1 },
+    ],
+  },
+  {
+    id: 'netherite_sword',
+    outputItemId: 'netherite_sword',
+    outputCount: 1,
+    requiresTable: true,
+    ingredients: [
+      { itemId: 'diamond_sword', count: 1 },
+      { itemId: 'netherite_ingot', count: 1 },
+    ],
+  },
+  {
+    id: 'netherite_armor',
+    outputItemId: 'netherite_armor',
+    outputCount: 1,
+    requiresTable: true,
+    ingredients: [
+      { itemId: 'diamond_armor', count: 1 },
+      { itemId: 'netherite_ingot', count: 1 },
+    ],
+  },
+  {
+    id: 'shield',
+    outputItemId: 'shield',
+    outputCount: 1,
+    requiresTable: true,
+    ingredients: [
+      { itemId: 'block_oak_planks', count: 6 },
+      { itemId: 'iron_ingot', count: 1 },
+    ],
+  },
+  {
+    id: 'barrel',
+    outputItemId: 'block_barrel',
+    outputCount: 1,
+    ingredients: [
+      { itemId: 'block_oak_planks', count: 6 },
+      { itemId: 'stick', count: 2 },
+    ],
+  },
+  {
+    id: 'anvil',
+    outputItemId: 'block_anvil',
+    outputCount: 1,
+    requiresTable: true,
+    ingredients: [{ itemId: 'iron_ingot', count: 6 }],
+  },
+  {
+    id: 'enchanting_table',
+    outputItemId: 'block_enchanting_table',
+    outputCount: 1,
+    requiresTable: true,
+    ingredients: [
+      { itemId: 'diamond', count: 2 },
+      { itemId: 'block_obsidian', count: 4 },
+    ],
+  },
+  {
+    id: 'sea_lantern',
+    outputItemId: 'block_sea_lantern',
+    outputCount: 2,
+    requiresTable: true,
+    ingredients: [
+      { itemId: 'block_glass', count: 2 },
+      { itemId: 'block_glowstone', count: 2 },
+    ],
+  },
+  {
+    id: 'slime_block',
+    outputItemId: 'block_slime',
+    outputCount: 1,
+    ingredients: [{ itemId: 'slimeball', count: 4 }],
+  },
+  {
+    id: 'golden_carrot',
+    outputItemId: 'golden_carrot',
+    outputCount: 1,
+    requiresTable: true,
+    ingredients: [
+      { itemId: 'carrot', count: 1 },
+      { itemId: 'gold_ingot', count: 1 },
+    ],
+  },
+  {
+    id: 'cookie',
+    outputItemId: 'cookie',
+    outputCount: 4,
+    ingredients: [{ itemId: 'wheat', count: 2 }],
+  },
+  {
+    id: 'pumpkin_pie',
+    outputItemId: 'pumpkin_pie',
+    outputCount: 1,
+    requiresTable: true,
+    ingredients: [{ itemId: 'block_pumpkin', count: 1 }],
+  },
 ];
 
 export function createDefaultChestSlots(): Array<InventorySlot | null> {
@@ -561,10 +804,10 @@ export function createStarterInventory(mode: 'survival' | 'creative'): Array<Inv
   }
 
   slots[0] = { itemId: 'wooden_sword', count: 1 };
-  slots[1] = { itemId: 'wooden_pickaxe', count: 1 };
+  slots[1] = { itemId: 'iron_pickaxe', count: 1 };
   slots[2] = { itemId: 'block_oak_planks', count: 20 };
   slots[3] = { itemId: 'block_cobblestone', count: 16 };
-  slots[4] = { itemId: 'block_torch', count: 12 };
+  slots[4] = { itemId: 'block_torch', count: 24 };
   slots[5] = { itemId: 'apple', count: 5 };
   slots[6] = { itemId: 'bow', count: 1 };
   slots[7] = { itemId: 'arrow', count: 16 };

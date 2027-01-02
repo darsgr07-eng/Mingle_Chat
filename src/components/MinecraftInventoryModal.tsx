@@ -23,6 +23,9 @@ interface MinecraftInventoryModalProps {
   playerName: string;
   onSlotClick: (idx: number) => void;
   onChestSlotClick: (chestIdx: number) => void;
+  onDepositSelected?: () => void;
+  onDepositAll?: () => void;
+  onTakeAll?: () => void;
   onCraft: (recipe: CraftingRecipe) => void;
   onVillagerTrade: (trade: VillagerTrade) => void;
   onEquipArmor: (slotIdx: number) => void;
@@ -58,6 +61,9 @@ export const MinecraftInventoryModal: React.FC<MinecraftInventoryModalProps> = (
   playerName,
   onSlotClick,
   onChestSlotClick,
+  onDepositSelected,
+  onDepositAll,
+  onTakeAll,
   onCraft,
   onVillagerTrade,
   onEquipArmor,
@@ -267,19 +273,62 @@ export const MinecraftInventoryModal: React.FC<MinecraftInventoryModalProps> = (
             {/* Upper Area: Chest OR Villager Trades OR Crafting/Furnace + Armor */}
             {station === 'chest' ? (
               <div>
-                <p className="text-[11px] font-extrabold text-[#373737] mb-1">
-                  Chest Storage (Tap a slot to take)
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <p className="text-[11px] font-extrabold text-[#373737]">
+                    {selectedInvIndex !== null && slots[selectedInvIndex]
+                      ? `Tap any chest slot to STORE ${ITEMS[slots[selectedInvIndex]!.itemId]?.name}`
+                      : 'Chest Storage • Tap chest item to TAKE, or select inventory item to STORE'}
+                  </p>
+                  <div className="flex items-center gap-1">
+                    {selectedInvIndex !== null && slots[selectedInvIndex] && onDepositSelected && (
+                      <button
+                        type="button"
+                        onClick={onDepositSelected}
+                        className="px-2 py-0.5 text-[10px] font-extrabold bg-[#2E7D32] text-white border border-[#1B5E20] hover:brightness-110 cursor-pointer"
+                      >
+                        Put Selected
+                      </button>
+                    )}
+                    {onDepositAll && (
+                      <button
+                        type="button"
+                        onClick={onDepositAll}
+                        className="px-2 py-0.5 text-[10px] font-extrabold bg-[#3B82F6] text-white border border-[#1D4ED8] hover:brightness-110 cursor-pointer"
+                      >
+                        Store All
+                      </button>
+                    )}
+                    {onTakeAll && (
+                      <button
+                        type="button"
+                        onClick={onTakeAll}
+                        className="px-2 py-0.5 text-[10px] font-extrabold bg-[#D97706] text-white border border-[#92400E] hover:brightness-110 cursor-pointer"
+                      >
+                        Take All
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <div className="grid grid-cols-9 gap-1">
                   {chestSlots.map((slot, idx) => {
                     const spec = slot ? ITEMS[slot.itemId] : undefined;
+                    const depositReady = selectedInvIndex !== null && Boolean(slots[selectedInvIndex]);
                     return (
                       <button
                         key={idx}
                         type="button"
                         onClick={() => onChestSlotClick(idx)}
-                        title={spec?.name || 'Empty Chest Slot'}
-                        style={MC_SLOT_STYLE}
+                        title={
+                          depositReady
+                            ? slot
+                              ? `Swap / Stack into ${spec?.name}`
+                              : 'Store selected item here'
+                            : spec?.name || 'Empty Chest Slot'
+                        }
+                        style={{
+                          ...MC_SLOT_STYLE,
+                          outline: depositReady && !slot ? '1px dashed #22C55E' : undefined,
+                        }}
                         className="relative aspect-square flex items-center justify-center hover:brightness-110 cursor-pointer"
                       >
                         {slot && <MinecraftItemIcon itemId={slot.itemId} size={26} />}

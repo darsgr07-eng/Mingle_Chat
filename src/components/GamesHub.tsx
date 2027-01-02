@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowUpCircle,
   Award,
   Bike,
   Bomb,
@@ -51,6 +52,7 @@ import {
   WordScrambleGame,
 } from './arcade/ArcadeGamesB';
 import { ExtraToolsTab } from './arcade/ExtraToolsTab';
+import { DoodleJumpGame } from './arcade/DoodleJumpGame';
 import {
   ARCADE_ACHIEVEMENTS,
   arcadeSfx,
@@ -79,6 +81,7 @@ type GameId =
   | 'rps'
   | 'num_guess'
   | 'flappy'
+  | 'doodle_jump'
   | 'brick_breaker'
   | 'reaction'
   | 'whack_mole'
@@ -111,21 +114,21 @@ const GAMES_CATALOG: GameMeta[] = [
   {
     id: 'city_drive',
     title: 'Voxel City Drive 3D',
-    subtitle: 'Massive 4-biome driving simulator with rain/storm, police & 395 km/h Ferrari!',
+    subtitle: '120 Cars, Express Highway, Village, AI traffic cuts, Free Ride & 12 levels!',
     category: '3d',
     gradient: 'from-rose-600 via-red-600 to-orange-600',
     icon: Car,
-    tag: 'Ferrari · Weather',
+    tag: '120 Cars · Free Ride',
     isFullScreen3D: true,
   },
   {
     id: 'moto_stunt',
     title: 'Voxel Moto Stunt 3D',
-    subtitle: 'Huge snow/desert/forest stunt map with rain & 385 km/h HyperBike H2!',
+    subtitle: '100 Bikes, Highway & Village traffic cuts, rain, Free Ride & 12 levels!',
     category: '3d',
     gradient: 'from-amber-500 via-orange-600 to-yellow-600',
     icon: Bike,
-    tag: '5 Bikes · Stunts',
+    tag: '100 Bikes · Stunts',
     isFullScreen3D: true,
   },
   {
@@ -155,6 +158,15 @@ const GAMES_CATALOG: GameMeta[] = [
     gradient: 'from-sky-500 to-cyan-600',
     icon: Sparkles,
     tag: 'Arcade',
+  },
+  {
+    id: 'doodle_jump',
+    title: 'Doodle Jump',
+    subtitle: 'Classic graph-paper jumper with springs, jetpack, monsters & shooting!',
+    category: 'action',
+    gradient: 'from-lime-500 via-emerald-500 to-green-600',
+    icon: ArrowUpCircle,
+    tag: 'Classic',
   },
   {
     id: 'brick_breaker',
@@ -393,8 +405,8 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           </button>
         </div>
 
-        <div className="flex flex-1 items-center justify-center p-4 sm:p-8">
-          <div className="w-full max-w-2xl rounded-3xl border border-slate-200 bg-white p-5 sm:p-8 shadow-sm dark:border-slate-800 dark:bg-[#17212B]">
+        <div className="flex flex-1 flex-col items-center justify-center p-1.5 sm:p-6 min-h-0">
+          <div className="flex h-full w-full flex-col justify-center sm:h-auto sm:max-w-2xl rounded-2xl sm:rounded-3xl border border-slate-200 bg-white p-2.5 sm:p-6 shadow-sm dark:border-slate-800 dark:bg-[#17212B]">
             {activeGame === 'tictactoe' && <TicTacToeGame onScoreSaved={refreshProfile} />}
             {activeGame === 'connect4' && <Connect4Game onScoreSaved={refreshProfile} />}
             {activeGame === 'snake' && <SnakeGame onScoreSaved={refreshProfile} />}
@@ -403,6 +415,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
             {activeGame === 'rps' && <RpsGame onScoreSaved={refreshProfile} />}
             {activeGame === 'num_guess' && <NumberGuessGame onScoreSaved={refreshProfile} />}
             {activeGame === 'flappy' && <FlappyCubeGame onScoreSaved={refreshProfile} />}
+            {activeGame === 'doodle_jump' && <DoodleJumpGame onScoreSaved={refreshProfile} />}
             {activeGame === 'brick_breaker' && <BrickBreakerGame onScoreSaved={refreshProfile} />}
             {activeGame === 'reaction' && <ReactionTestGame onScoreSaved={refreshProfile} />}
             {activeGame === 'whack_mole' && <WhackAMoleGame onScoreSaved={refreshProfile} />}
@@ -441,7 +454,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
             <div>
               <h1 className="text-lg sm:text-xl font-black tracking-tight">MingleGames Hub</h1>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                4 Open-World 3D Games · 14 Instant Mini-Games · Extra Utilities
+                4 Open-World 3D Games · 15 Instant Mini-Games · Extra Utilities
               </p>
             </div>
           </div>
@@ -450,8 +463,8 @@ export const GamesHub: React.FC<GamesHubProps> = ({
             {/* Level / Coins summary */}
             <div className="flex items-center gap-3 rounded-2xl bg-slate-100 px-3.5 py-2 dark:bg-slate-800">
               <div className="text-xs font-bold">
-                Lvl {lvl.level}
-                <div className="mt-0.5 h-1.5 w-16 overflow-hidden rounded-full bg-slate-300 dark:bg-slate-700">
+                Lvl {lvl.level} · <span className="text-blue-600 dark:text-blue-400">{lvl.rank}</span>
+                <div className="mt-0.5 h-1.5 w-20 overflow-hidden rounded-full bg-slate-300 dark:bg-slate-700">
                   <div className="h-full rounded-full bg-blue-500" style={{ width: `${xpPct}%` }} />
                 </div>
               </div>
@@ -519,7 +532,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
             {[
               { id: 'all', label: 'All Games' },
               { id: '3d', label: '3D Open World (4)' },
-              { id: 'action', label: 'Action & Reflex (5)' },
+              { id: 'action', label: 'Action & Reflex (6)' },
               { id: 'puzzle', label: 'Puzzle & Board (9)' },
               { id: 'tools', label: 'Extra Tools' },
             ].map((tab) => (
@@ -566,6 +579,9 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                     ? String(profile.highScores[game.id])
                     : null;
 
+              const hasCampaign = game.id === 'city_drive' || game.id === 'moto_stunt' || game.id === 'tank_battle';
+              const levelsDone = hasCampaign ? (profile.completedLevels[game.id]?.length ?? 0) : 0;
+
               return (
                 <button
                   key={game.id}
@@ -586,9 +602,16 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                       {game.subtitle}
                     </p>
                     <div className="flex items-center justify-between pt-1">
-                      <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                        {best ? `Best: ${best}` : game.isFullScreen3D ? 'Ready to Launch' : 'Instant Play'}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                          {best ? `Best: ${best}` : game.isFullScreen3D ? 'Ready to Launch' : 'Instant Play'}
+                        </span>
+                        {hasCampaign && (
+                          <span className="rounded-lg bg-amber-500/15 px-2 py-0.5 text-[11px] font-black text-amber-600 dark:text-amber-400">
+                            Levels {levelsDone}/12
+                          </span>
+                        )}
+                      </div>
                       <span className="flex items-center gap-1 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white group-hover:bg-blue-500">
                         <Play className="h-3.5 w-3.5 fill-current" />
                         Play

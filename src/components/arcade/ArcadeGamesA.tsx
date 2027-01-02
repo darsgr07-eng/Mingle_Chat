@@ -430,14 +430,14 @@ export const SnakeGame: React.FC<MiniGameProps> = ({ onScoreSaved }) => {
   };
 
   return (
-    <div className="flex flex-col items-center gap-4">
-      <div className="flex items-center gap-4 text-sm font-bold">
+    <div className="flex h-full w-full flex-col items-center justify-between gap-3">
+      <div className="flex w-full max-w-[400px] items-center justify-between px-1 text-sm font-bold">
         <span>Score: <span className="text-emerald-600 dark:text-emerald-400">{score}</span></span>
         {gameOver && <span className="rounded-lg bg-rose-500/15 px-2.5 py-1 text-rose-600 dark:text-rose-400">Game Over!</span>}
       </div>
 
       <div
-        className="grid gap-[1px] rounded-2xl bg-slate-800 p-2 shadow-xl"
+        className="grid w-[min(92vw,400px)] aspect-square gap-[1px] rounded-2xl bg-slate-800 p-1.5 shadow-xl"
         style={{ gridTemplateColumns: `repeat(${SNAKE_SIZE}, minmax(0, 1fr))` }}
       >
         {Array.from({ length: SNAKE_SIZE * SNAKE_SIZE }).map((_, idx) => {
@@ -449,7 +449,7 @@ export const SnakeGame: React.FC<MiniGameProps> = ({ onScoreSaved }) => {
           return (
             <div
               key={idx}
-              className={`h-4 w-4 sm:h-5 sm:w-5 rounded-[3px] ${
+              className={`h-full w-full rounded-[3px] ${
                 isHead
                   ? 'bg-emerald-300'
                   : isBody
@@ -465,16 +465,16 @@ export const SnakeGame: React.FC<MiniGameProps> = ({ onScoreSaved }) => {
         })}
       </div>
 
-      <div className="flex flex-col items-center gap-1.5">
-        <button onClick={() => changeDir(0, -1)} className="h-11 w-14 rounded-xl bg-slate-200 dark:bg-slate-800 font-bold">▲</button>
-        <div className="flex gap-1.5">
-          <button onClick={() => changeDir(-1, 0)} className="h-11 w-14 rounded-xl bg-slate-200 dark:bg-slate-800 font-bold">◀</button>
-          <button onClick={() => changeDir(0, 1)} className="h-11 w-14 rounded-xl bg-slate-200 dark:bg-slate-800 font-bold">▼</button>
-          <button onClick={() => changeDir(1, 0)} className="h-11 w-14 rounded-xl bg-slate-200 dark:bg-slate-800 font-bold">▶</button>
+      <div className="flex flex-col items-center gap-1.5 w-full max-w-[260px]">
+        <button onClick={() => changeDir(0, -1)} className="h-12 w-20 rounded-xl bg-slate-200 dark:bg-slate-800 text-lg font-bold active:scale-95">▲</button>
+        <div className="flex gap-2 w-full justify-center">
+          <button onClick={() => changeDir(-1, 0)} className="h-12 flex-1 rounded-xl bg-slate-200 dark:bg-slate-800 text-lg font-bold active:scale-95">◀</button>
+          <button onClick={() => changeDir(0, 1)} className="h-12 flex-1 rounded-xl bg-slate-200 dark:bg-slate-800 text-lg font-bold active:scale-95">▼</button>
+          <button onClick={() => changeDir(1, 0)} className="h-12 flex-1 rounded-xl bg-slate-200 dark:bg-slate-800 text-lg font-bold active:scale-95">▶</button>
         </div>
       </div>
 
-      <button onClick={restart} className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-500">
+      <button onClick={restart} className="w-full max-w-[260px] rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-500">
         {running ? 'Restart' : gameOver ? 'Play Again' : 'Start Game'}
       </button>
     </div>

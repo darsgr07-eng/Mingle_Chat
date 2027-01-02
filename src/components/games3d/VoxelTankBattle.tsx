@@ -2,8 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
   ArrowLeft,
+  Coins,
   Crosshair,
   Heart,
+  Play,
   RotateCcw,
   Trophy,
   Volume2,
@@ -11,11 +13,19 @@ import {
 } from 'lucide-react';
 import {
   arcadeSfx,
+  completeGameLevel,
   isArcadeMuted,
   loadArcadeProfile,
   recordGameResult,
   setArcadeMuted,
+  TANK_BATTLE_LEVELS,
+  type GameLevelDef,
 } from '../../game/arcadeStore';
+import {
+  LevelCompleteModal,
+  LevelObjectiveBar,
+  LevelSelectModal,
+} from './LevelOverlay';
 import {
   cancelNextTick,
   createVoxelPixelTexture,
@@ -68,11 +78,44 @@ export const VoxelTankBattle: React.FC<VoxelTankBattleProps> = ({ onExit, onScor
   const [bestScore, setBestScore] = useState(() => loadArcadeProfile().highScores.tank_battle ?? 0);
   const [muted, setMuted] = useState(isArcadeMuted());
   const [restartToken, setRestartToken] = useState(0);
+  const [showLobby, setShowLobby] = useState(true);
+  const [completedLevels, setCompletedLevels] = useState<number[]>(
+    () => loadArcadeProfile().completedLevels.tank_battle ?? [],
+  );
+  const [activeLevelNum, setActiveLevelNum] = useState<number>(() => {
+    const done = loadArcadeProfile().completedLevels.tank_battle ?? [];
+    const next = TANK_BATTLE_LEVELS.find((l) => !done.includes(l.level));
+    return next ? next.level : 1;
+  });
+  const [levelProgress, setLevelProgress] = useState(0);
+  const [showLevels, setShowLevels] = useState(false);
+  const [levelCompleteData, setLevelCompleteData] = useState<{
+    level: GameLevelDef;
+    reward: number;
+  } | null>(null);
+
+  const activeLevelDef: GameLevelDef =
+    TANK_BATTLE_LEVELS.find((l) => l.level === activeLevelNum) ?? TANK_BATTLE_LEVELS[0];
 
   const onScoreSavedRef = useRef(onScoreSaved);
   useEffect(() => {
     onScoreSavedRef.current = onScoreSaved;
   }, [onScoreSaved]);
+
+  const activeLevelRef = useRef<GameLevelDef>(activeLevelDef);
+  const levelKillsRef = useRef(0);
+  const levelClearedRef = useRef(false);
+  useEffect(() => {
+    activeLevelRef.current = activeLevelDef;
+  }, [activeLevelDef]);
+
+  const selectLevel = (lvlNum: number) => {
+    setActiveLevelNum(lvlNum);
+    levelKillsRef.current = 0;
+    levelClearedRef.current = false;
+    setLevelProgress(0);
+    setLevelCompleteData(null);
+  };
 
   const keysRef = useRef({
     forward: false,
@@ -83,6 +126,7 @@ export const VoxelTankBattle: React.FC<VoxelTankBattleProps> = ({ onExit, onScor
   });
 
   useEffect(() => {
+    if (showLobby) return;
     const container = mountRef.current;
     if (!container) return;
 
@@ -398,12 +442,23 @@ export const VoxelTankBattle: React.FC<VoxelTankBattleProps> = ({ onExit, onScor
                 scene.remove(en.group);
                 enemies.splice(j, 1);
                 curScore += 100;
+                levelKillsRef.current += 1;
                 setScore(curScore);
                 const res = recordGameResult('tank_battle', curScore, {
                   xpBonus: 24,
                   coinBonus: 12,
                 });
                 setBestScore(res.profile.highScores.tank_battle ?? curScore);
+                const lvl = activeLevelRef.current;
+                setLevelProgress(Math.min(levelKillsRef.current, lvl.target));
+                if (!levelClearedRef.current && levelKillsRef.current >= lvl.target) {
+                  levelClearedRef.current = true;
+                  const cRes = completeGameLevel('tank_battle', lvl.level, lvl.rewardCoins);
+                  const reward = cRes.firstClear ? lvl.rewardCoins : Math.round(lvl.rewardCoins * 0.25);
+                  setCompletedLevels(cRes.profile.completedLevels.tank_battle ?? []);
+                  arcadeSfx.win();
+                  setLevelCompleteData({ level: lvl, reward });
+                }
                 onScoreSavedRef.current?.();
               }
               break;
@@ -477,6 +532,10 @@ export const VoxelTankBattle: React.FC<VoxelTankBattleProps> = ({ onExit, onScor
     setScore(0);
     setWave(1);
     setGameOver(false);
+    levelKillsRef.current = 0;
+    levelClearedRef.current = false;
+    setLevelProgress(0);
+    setLevelCompleteData(null);
     setRestartToken((t) => t + 1);
   };
 
@@ -484,15 +543,76 @@ export const VoxelTankBattle: React.FC<VoxelTankBattleProps> = ({ onExit, onScor
     <div className="relative h-full w-full overflow-hidden bg-slate-900 select-none">
       <div ref={mountRef} className="h-full w-full" />
 
+      {showLobby && (
+        <div className="fixed inset-0 z-40 flex flex-col bg-[#0E1621] text-white overflow-y-auto">
+          <div className="flex items-center justify-between border-b border-white/10 bg-[#17212B] px-4 py-3">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={onExit}
+                className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-800 hover:bg-slate-700"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </button>
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700">
+                <Crosshair className="h-5 w-5" />
+              </div>
+              <div>
+                <h1 className="text-base sm:text-lg font-black">Voxel Tank Battle 3D</h1>
+                <p className="text-[11px] text-slate-400">12 Escalating Arena Levels · Auto-Aim Turret</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 rounded-xl bg-[#0E1621] px-3 py-1.5 text-xs font-bold border border-white/10">
+              <Coins className="h-4 w-4 text-amber-400" />
+              {loadArcadeProfile().coins}
+              <span className="text-slate-600">|</span>
+              <Trophy className="h-3.5 w-3.5 text-sky-300" />
+              Best {bestScore}
+            </div>
+          </div>
+
+          <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-5 p-6">
+            <div className="rounded-3xl border border-white/10 bg-[#17212B] p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-xl font-black">Active Mission: Level {activeLevelDef.level}</h2>
+                  <p className="text-xs text-slate-300 mt-0.5">{activeLevelDef.description} · {activeLevelDef.difficulty}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowLevels(true)}
+                  className="rounded-xl bg-amber-500/20 px-3 py-2 text-xs font-bold text-amber-300 hover:bg-amber-500/30"
+                >
+                  Levels {completedLevels.length}/{TANK_BATTLE_LEVELS.length}
+                </button>
+              </div>
+              <div className="rounded-2xl bg-[#0E1621] p-3.5 text-xs text-slate-300 space-y-1">
+                <div className="font-bold text-white">Controls</div>
+                <p>• PC: WASD / Arrows to drive · Space to Fire</p>
+                <p>• Phone / Tablet: Big touch arrows & Fire trigger</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => { arcadeSfx.click(); setShowLobby(false); }}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 py-4 text-base font-black text-white shadow-xl hover:brightness-110"
+              >
+                <Play className="h-5 w-5 fill-current" />
+                START BATTLE
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Top HUD */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-center justify-between gap-2 p-3">
         <div className="pointer-events-auto flex items-center gap-2">
           <button
-            onClick={onExit}
+            onClick={() => setShowLobby(true)}
             className="flex items-center gap-1.5 rounded-xl bg-slate-900/85 px-3 py-2 text-sm font-semibold text-white shadow"
           >
             <ArrowLeft className="h-4 w-4" />
-            Games
+            Lobby
           </button>
           <div className="flex items-center gap-3 rounded-xl bg-slate-900/85 px-3.5 py-2 text-sm font-bold text-white shadow">
             <span className="flex items-center gap-1 text-rose-400">
@@ -505,6 +625,12 @@ export const VoxelTankBattle: React.FC<VoxelTankBattleProps> = ({ onExit, onScor
             </span>
             <span className="text-xs text-sky-300">Wave {wave}</span>
           </div>
+          <LevelObjectiveBar
+            level={activeLevelDef}
+            progress={levelProgress}
+            completed={completedLevels.includes(activeLevelDef.level)}
+            onOpenLevels={() => setShowLevels(true)}
+          />
         </div>
 
         <div className="pointer-events-auto flex items-center gap-1.5">
@@ -607,6 +733,27 @@ export const VoxelTankBattle: React.FC<VoxelTankBattleProps> = ({ onExit, onScor
       >
         <Crosshair className="h-8 w-8" />
       </button>
+
+      {showLevels && (
+        <LevelSelectModal
+          title="Voxel Tank Battle"
+          levels={TANK_BATTLE_LEVELS}
+          activeLevel={activeLevelNum}
+          completedLevels={completedLevels}
+          onSelect={selectLevel}
+          onClose={() => setShowLevels(false)}
+        />
+      )}
+
+      {levelCompleteData && (
+        <LevelCompleteModal
+          level={levelCompleteData.level}
+          rewardCoins={levelCompleteData.reward}
+          hasNext={levelCompleteData.level.level < TANK_BATTLE_LEVELS.length}
+          onNext={() => selectLevel(levelCompleteData.level.level + 1)}
+          onStay={() => setLevelCompleteData(null)}
+        />
+      )}
     </div>
   );
 };

@@ -91,10 +91,46 @@ h1, h2, h3, .font-display {
   letter-spacing: -0.015em;
 }
 
+/* Prevent cursive/script/display fonts (e.g. Caveat) from clipping overhanging right letters like 'd', 'f', 'l' */
+.truncate {
+  padding-inline-end: 0.12em;
+}
+
+html[data-mw-font="caveat"] .truncate,
+html[data-mw-font="playfair"] .truncate,
+html[data-mw-font="lora"] .truncate,
+html[data-mw-font="serif"] .truncate {
+  padding-inline-end: 0.34em;
+  padding-block: 0.06em;
+  line-height: 1.32;
+}
+
+html[data-mw-font="caveat"] {
+  letter-spacing: 0.01em;
+}
+
+html[data-mw-font="caveat"] h1,
+html[data-mw-font="caveat"] h2,
+html[data-mw-font="caveat"] h3,
+html[data-mw-font="caveat"] .font-display {
+  letter-spacing: 0.015em;
+  padding-inline-end: 0.18em;
+}
+
+/* Landscape helper for mobile MingleCraft */
+.mw-force-landscape {
+  position: fixed !important;
+  top: 50% !important;
+  left: 50% !important;
+  width: 100dvh !important;
+  height: 100dvw !important;
+  transform: translate(-50%, -50%) rotate(90deg) !important;
+  transform-origin: center center !important;
+  z-index: 60 !important;
+}
+
 button, a, input, textarea, select {
   transition-property: color, background-color, border-color, box-shadow, transform, opacity;
   transition-duration: 150ms;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
-
-

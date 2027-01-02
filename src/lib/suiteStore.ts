@@ -612,6 +612,7 @@ export function applyAppearanceToDocument(
     rounded: "'Outfit', 'Nunito', system-ui, sans-serif",
   };
   root.style.setProperty('--mw-font', fontMap[appearance.fontFamily] || fontMap.default);
+  root.dataset.mwFont = appearance.fontFamily || 'default';
   root.style.setProperty('--mw-scale', String(advanced.fontScale || 1));
   root.dataset.mwDensity = appearance.layoutDensity;
   root.dataset.mwAmoled = appearance.themeMode === 'amoled' ? 'true' : 'false';

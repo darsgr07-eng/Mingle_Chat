@@ -4,9 +4,9 @@ import { getTileUvBounds } from './textures';
 
 export type DimensionId = 'overworld' | 'nether' | 'end';
 
-export const WORLD_X = 256;
+export const WORLD_X = 384;
 export const WORLD_Y = 72;
-export const WORLD_Z = 256;
+export const WORLD_Z = 384;
 export const CHUNK_SIZE = 16;
 export const CHUNKS_X = WORLD_X / CHUNK_SIZE;
 export const CHUNKS_Z = WORLD_Z / CHUNK_SIZE;
@@ -177,13 +177,13 @@ export class VoxelWorld {
     this.localQueue = new Int32Array(32768);
 
     if (dimension === 'nether') {
-      this.shaderUniforms.uMinAmbient.value = 0.24;
+      this.shaderUniforms.uMinAmbient.value = 0.28;
       this.shaderUniforms.uDimTint.value.setRGB(1.0, 0.78, 0.68);
     } else if (dimension === 'end') {
-      this.shaderUniforms.uMinAmbient.value = 0.32;
+      this.shaderUniforms.uMinAmbient.value = 0.36;
       this.shaderUniforms.uDimTint.value.setRGB(0.95, 0.88, 1.05);
     } else {
-      this.shaderUniforms.uMinAmbient.value = 0.04;
+      this.shaderUniforms.uMinAmbient.value = 0.14;
       this.shaderUniforms.uDimTint.value.setRGB(1.0, 1.0, 1.0);
     }
 
@@ -219,11 +219,12 @@ export class VoxelWorld {
           .replace(
             '#include <color_fragment>',
             `#include <color_fragment>
-            float skyL = clamp(vBlockLight.x * (1.0 - uNightMix * 0.94), 0.0, 1.0);
-            float blkL = clamp(vBlockLight.y * 1.08, 0.0, 1.0);
+            float skyL = clamp(vBlockLight.x * (1.0 - uNightMix * 0.76), 0.0, 1.0);
+            float blkL = clamp(vBlockLight.y * 1.12, 0.0, 1.0);
             float lum = max(uMinAmbient, max(skyL, blkL));
-            float warmMix = clamp((blkL - skyL) * 1.35, 0.0, 1.0);
-            vec3 dimColored = mix(uDimTint, vec3(1.16, 0.94, 0.68), warmMix);
+            float warmMix = clamp((blkL - skyL) * 1.4, 0.0, 1.0);
+            vec3 nightTint = mix(uDimTint, vec3(0.72, 0.82, 1.08), uNightMix * 0.65);
+            vec3 dimColored = mix(nightTint, vec3(1.18, 0.94, 0.66), warmMix);
             diffuseColor.rgb *= dimColored * lum;`
           );
       };
@@ -278,14 +279,16 @@ export class VoxelWorld {
   }
 
   getSpawnPosition(): [number, number, number] {
+    const cx = WORLD_X / 2;
+    const cz = WORLD_Z / 2;
     if (this.dimension === 'nether') {
-      return [128.5, 25.5, 131.5];
+      return [cx + 0.5, 25.5, cz + 3.5];
     }
     if (this.dimension === 'end') {
-      return [88.5, 26.5, 88.5];
+      return [152.5, 26.5, 152.5];
     }
-    const sy = this.getSolidSurfaceY(128, 121);
-    return [128.5, sy + 1.2, 121.5];
+    const sy = this.getSolidSurfaceY(cx, cz - 7);
+    return [cx + 0.5, sy + 1.2, cz - 6.5];
   }
 
   private index(x: number, y: number, z: number): number {
@@ -637,43 +640,53 @@ export class VoxelWorld {
     return sy;
   }
 
-  // ==================== OVERWORLD (256 x 72 x 256) ====================
+  // ==================== OVERWORLD (384 x 72 x 384) ====================
   private generateOverworld() {
-    const center = 128;
-    const desertCenterX = 48;
-    const desertCenterZ = 204;
-    const snowCenterX = 208;
-    const snowCenterZ = 48;
-    const birchOutpostX = 52;
-    const birchOutpostZ = 52;
-    const southVillageX = 204;
-    const southVillageZ = 204;
+    const center = WORLD_X / 2; // 192
+    const villages: Array<{ x: number; z: number; type: 'plains' | 'desert' | 'snow' | 'outpost'; r: number }> = [
+      { x: center, z: center, type: 'plains', r: 28 },
+      { x: 192, z: 310, type: 'plains', r: 20 },
+      { x: 90, z: 160, type: 'plains', r: 20 },
+      { x: 305, z: 215, type: 'plains', r: 20 },
+      { x: 68, z: 300, type: 'desert', r: 26 },
+      { x: 306, z: 304, type: 'desert', r: 26 },
+      { x: 304, z: 72, type: 'snow', r: 26 },
+      { x: 112, z: 74, type: 'snow', r: 26 },
+      { x: 76, z: 86, type: 'outpost', r: 18 },
+      { x: 318, z: 152, type: 'outpost', r: 18 },
+    ];
 
     for (let z = 0; z < WORLD_Z; z++) {
       for (let x = 0; x < WORLD_X; x++) {
-        const temp = smoothNoise2D(x * 0.015 + 100, z * 0.015 + 50, this.seed + 19);
-        const moist = smoothNoise2D(x * 0.018 + 20, z * 0.018 + 90, this.seed + 53);
+        const temp = smoothNoise2D(x * 0.012 + 100, z * 0.012 + 50, this.seed + 19);
+        const moist = smoothNoise2D(x * 0.015 + 20, z * 0.015 + 90, this.seed + 53);
         const dMain = Math.hypot(x - center, z - center);
-        const dDesert = Math.hypot(x - desertCenterX, z - desertCenterZ);
-        const dSnow = Math.hypot(x - snowCenterX, z - snowCenterZ);
-        const dOutpost = Math.hypot(x - birchOutpostX, z - birchOutpostZ);
-        const dSouth = Math.hypot(x - southVillageX, z - southVillageZ);
+
+        let nearVillage = false;
+        let nearDesert = false;
+        let nearSnow = false;
+        for (const v of villages) {
+          const dv = Math.hypot(x - v.x, z - v.z);
+          if (dv < v.r) nearVillage = true;
+          if (v.type === 'desert' && dv < 36) nearDesert = true;
+          if (v.type === 'snow' && dv < 36) nearSnow = true;
+        }
 
         const isDesert =
-          dDesert < 28 ||
-          (dMain > 32 && dSnow > 26 && dOutpost > 24 && temp > 0.61 && moist < 0.54);
+          nearDesert ||
+          (dMain > 42 && !nearSnow && temp > 0.6 && moist < 0.56);
         const isSnow =
-          dSnow < 28 ||
-          (dMain > 32 && !isDesert && dOutpost > 24 && temp < 0.36);
+          nearSnow ||
+          (dMain > 42 && !isDesert && temp < 0.36);
 
         const baseN = fbm2D(x, z, this.seed);
-        let height = Math.round(17 + baseN * 20);
-        if (dMain < 26) {
+        let height = Math.round(17 + baseN * 21);
+        if (dMain < 30) {
           height = Math.round(21 + (baseN - 0.5) * 2);
-        } else if (dDesert < 18 || dSnow < 18 || dOutpost < 16 || dSouth < 18) {
+        } else if (nearVillage) {
           height = Math.round(20 + (baseN - 0.5) * 2);
         } else if (isSnow) {
-          height = Math.round(18 + baseN * 26);
+          height = Math.round(18 + baseN * 27);
         } else if (isDesert) {
           height = Math.round(17 + baseN * 9);
         }
@@ -686,35 +699,17 @@ export class VoxelWorld {
           }
 
           if (y > 1 && y < height - 2) {
-            const caveA = smoothNoise2D(x * 0.1 + y * 0.08, z * 0.1 - y * 0.06, this.seed + 501);
-            const caveB = smoothNoise2D(x * 0.13 - y * 0.05, z * 0.13 + y * 0.07, this.seed + 773);
-            if (dMain > 20 && caveA > 0.66 && caveB > 0.62) {
+            const caveA = smoothNoise2D(x * 0.088 + y * 0.075, z * 0.088 - y * 0.055, this.seed + 501);
+            const caveB = smoothNoise2D(x * 0.118 - y * 0.05, z * 0.118 + y * 0.068, this.seed + 773);
+            if (dMain > 22 && caveA > 0.64 && caveB > 0.61) {
               this.placeRaw(x, y, z, y <= 3 ? BLOCK.LAVA : BLOCK.AIR);
               continue;
             }
           }
 
-          if (y < height - 3) {
-            const oreH = hash2D(x * 13 + y, z * 17 + y * 3, this.seed + y * 29);
-            if (y <= 9 && oreH > 0.968) {
-              this.placeRaw(x, y, z, BLOCK.DIAMOND_ORE);
-            } else if (y <= 12 && oreH > 0.958) {
-              this.placeRaw(x, y, z, BLOCK.REDSTONE_ORE);
-            } else if (y <= 16 && oreH > 0.949) {
-              this.placeRaw(x, y, z, BLOCK.EMERALD_ORE);
-            } else if (y <= 18 && oreH > 0.938) {
-              this.placeRaw(x, y, z, BLOCK.GOLD_ORE);
-            } else if (y <= 21 && oreH > 0.928) {
-              this.placeRaw(x, y, z, BLOCK.LAPIS_ORE);
-            } else if (y <= 29 && oreH > 0.905) {
-              this.placeRaw(x, y, z, BLOCK.IRON_ORE);
-            } else if (oreH > 0.878) {
-              this.placeRaw(x, y, z, BLOCK.COAL_ORE);
-            } else if (y <= 15 && oreH < 0.025) {
-              this.placeRaw(x, y, z, BLOCK.GRAVEL);
-            } else {
-              this.placeRaw(x, y, z, BLOCK.STONE);
-            }
+          if (y < height - 2) {
+            const isDeep = y <= 10;
+            this.placeRaw(x, y, z, isDeep ? BLOCK.DEEPSLATE : BLOCK.STONE);
           } else if (y < height) {
             this.placeRaw(
               x,
@@ -740,14 +735,7 @@ export class VoxelWorld {
           }
         }
 
-        if (
-          height >= SEA_LEVEL + 1 &&
-          dMain > 27 &&
-          dDesert > 19 &&
-          dSnow > 19 &&
-          dOutpost > 17 &&
-          dSouth > 19
-        ) {
+        if (height >= SEA_LEVEL + 1 && !nearVillage) {
           const r = hash2D(x, z, this.seed + 999);
           if (isDesert) {
             if (r > 0.985 && x > 4 && x < WORLD_X - 5 && z > 4 && z < WORLD_Z - 5) {
@@ -757,50 +745,148 @@ export class VoxelWorld {
               }
             }
           } else if (
-            r > 0.976 &&
-            x > 5 &&
-            x < WORLD_X - 6 &&
-            z > 5 &&
-            z < WORLD_Z - 6 &&
+            r > 0.977 &&
+            x > 6 &&
+            x < WORLD_X - 7 &&
+            z > 6 &&
+            z < WORLD_Z - 7 &&
             height < WORLD_Y - 12
           ) {
             if (isSnow) this.plantSpruceTree(x, height + 1, z);
-            else if (r > 0.989) this.plantBirchTree(x, height + 1, z);
+            else if (r > 0.99) this.plantBirchTree(x, height + 1, z);
             else this.plantOakTree(x, height + 1, z);
-          } else if (!isSnow && r > 0.972 && r <= 0.975) {
-            this.placeRaw(x, height + 1, z, r > 0.9735 ? BLOCK.PUMPKIN : BLOCK.MELON_BLOCK);
+          } else if (!isSnow && r > 0.973 && r <= 0.976) {
+            this.placeRaw(x, height + 1, z, r > 0.9745 ? BLOCK.PUMPKIN : BLOCK.MELON_BLOCK);
           } else if (!isSnow && r > 0.875 && r <= 0.955) {
             this.placeRaw(x, height + 1, z, BLOCK.TALL_GRASS);
-          } else if (!isSnow && r > 0.955 && r <= 0.97) {
+          } else if (!isSnow && r > 0.955 && r <= 0.971) {
             this.placeRaw(
               x,
               height + 1,
               z,
-              r > 0.962 ? BLOCK.FLOWER_RED : BLOCK.FLOWER_YELLOW
+              r > 0.963 ? BLOCK.FLOWER_RED : BLOCK.FLOWER_YELLOW
             );
           }
         }
       }
     }
 
-    // 1. Main Capital Village (128, 128)
-    this.buildMainPlainsVillage(center, center);
-    // 2. Working Active Nether Portal Shrine (West Plaza of Main Village: 108, 128)
-    this.buildNetherPortalRuin(108, 128);
-    // 3. Working Active End Portal Stronghold Shrine (East Plaza of Main Village: 148, 128)
-    this.buildEndPortalShrine(148, 128);
+    // Natural multi-block ore veins & amethyst geodes across the entire 384x384 underground
+    this.scatterOverworldOres();
+    this.scatterAmethystGeodes(20);
 
-    // 4. Four Regional Biome Villages across the giant 256x256 map
-    this.buildDesertVillage(desertCenterX, desertCenterZ);
-    this.buildSnowVillage(snowCenterX, snowCenterZ);
-    this.buildOutpostFort(birchOutpostX, birchOutpostZ);
-    this.buildMainPlainsVillage(southVillageX, southVillageZ);
+    // 1. Main Capital Plains Village (192, 192)
+    this.buildMainPlainsVillage(center, center);
+    // 2. Working Active Nether Portal Shrine (West Plaza: 172, 192)
+    this.buildNetherPortalRuin(center - 20, center);
+    // 3. Working Active End Portal Stronghold Shrine (East Plaza: 212, 192)
+    this.buildEndPortalShrine(center + 20, center);
+
+    // 4. Regional Villages across the huge 384x384 Overworld (NO cheating stairs!)
+    this.buildMainPlainsVillage(192, 310);
+    this.buildMainPlainsVillage(90, 160);
+    this.buildMainPlainsVillage(305, 215);
+    this.buildDesertVillage(68, 300);
+    this.buildDesertVillage(306, 304);
+    this.buildSnowVillage(304, 72);
+    this.buildSnowVillage(112, 74);
+    this.buildOutpostFort(76, 86);
+    this.buildOutpostFort(318, 152);
+
+    // 5. Extra Minecraft-Style Landmarks & Structures
+    this.buildDesertPyramid(118, 326);
+    this.buildDesertPyramid(268, 328);
+    this.buildIgloo(260, 56);
+    this.buildIgloo(146, 62);
+    this.buildWitchHut(148, 286);
+    this.buildWitchHut(248, 112);
+    this.buildWindmillFarm(242, 240);
+    this.buildCastleRuins(136, 134);
+    this.buildNetherPortalRuin(96, 260);
+    this.buildNetherPortalRuin(290, 118);
+    this.buildLakesideDock(236, 148);
   }
 
-  // ==================== THE NETHER (256 x 72 x 256) ====================
+  private placeOreVein(cx: number, cy: number, cz: number, blockId: number, deepBlockId: number, size: number, seedOffset: number) {
+    let x = cx;
+    let y = cy;
+    let z = cz;
+    for (let i = 0; i < size; i++) {
+      if (x > 2 && x < WORLD_X - 3 && z > 2 && z < WORLD_Z - 3 && y >= 2 && y < WORLD_Y - 12) {
+        const existing = this.getBlock(x, y, z);
+        if (existing === BLOCK.STONE) {
+          this.placeRaw(x, y, z, blockId);
+        } else if (existing === BLOCK.DEEPSLATE) {
+          this.placeRaw(x, y, z, deepBlockId);
+        }
+      }
+      const dir = Math.floor(hash2D(x + i * 17, z + y * 13, this.seed + seedOffset + i) * 6);
+      if (dir === 0) x++;
+      else if (dir === 1) x--;
+      else if (dir === 2) z++;
+      else if (dir === 3) z--;
+      else if (dir === 4) y++;
+      else y--;
+    }
+  }
+
+  private scatterOverworldOres() {
+    // Rich realistic Minecraft-style clustered ore veins
+    const configs: Array<{ block: number; deep: number; count: number; minY: number; maxY: number; size: number; seed: number }> = [
+      { block: BLOCK.COAL_ORE, deep: BLOCK.COAL_ORE, count: 620, minY: 6, maxY: 36, size: 7, seed: 1101 },
+      { block: BLOCK.COPPER_ORE, deep: BLOCK.DEEPSLATE_COPPER_ORE, count: 720, minY: 6, maxY: 40, size: 7, seed: 1201 },
+      { block: BLOCK.IRON_ORE, deep: BLOCK.DEEPSLATE_IRON_ORE, count: 580, minY: 4, maxY: 32, size: 6, seed: 1301 },
+      { block: BLOCK.GOLD_ORE, deep: BLOCK.DEEPSLATE_GOLD_ORE, count: 300, minY: 3, maxY: 24, size: 5, seed: 1401 },
+      { block: BLOCK.REDSTONE_ORE, deep: BLOCK.REDSTONE_ORE, count: 290, minY: 2, maxY: 18, size: 5, seed: 1501 },
+      { block: BLOCK.LAPIS_ORE, deep: BLOCK.LAPIS_ORE, count: 240, minY: 5, maxY: 24, size: 5, seed: 1601 },
+      { block: BLOCK.EMERALD_ORE, deep: BLOCK.EMERALD_ORE, count: 220, minY: 4, maxY: 28, size: 3, seed: 1701 },
+      { block: BLOCK.DIAMOND_ORE, deep: BLOCK.DEEPSLATE_DIAMOND_ORE, count: 340, minY: 2, maxY: 17, size: 5, seed: 1801 },
+    ];
+    for (const cfg of configs) {
+      for (let i = 0; i < cfg.count; i++) {
+        const vx = 4 + Math.floor(hash2D(i * 3, cfg.seed, this.seed + 21) * (WORLD_X - 8));
+        const vz = 4 + Math.floor(hash2D(cfg.seed, i * 5, this.seed + 37) * (WORLD_Z - 8));
+        const vy =
+          cfg.minY +
+          Math.floor(hash2D(i * 7 + vx, i * 11 + vz, this.seed + cfg.seed) * (cfg.maxY - cfg.minY + 1));
+        this.placeOreVein(vx, vy, vz, cfg.block, cfg.deep, cfg.size, cfg.seed + i);
+      }
+    }
+  }
+
+  private scatterAmethystGeodes(count: number) {
+    for (let i = 0; i < count; i++) {
+      const gx = 24 + Math.floor(hash2D(i, 91, this.seed + 412) * (WORLD_X - 48));
+      const gz = 24 + Math.floor(hash2D(91, i, this.seed + 512) * (WORLD_Z - 48));
+      const gy = 8 + Math.floor(hash2D(gx, gz, this.seed + 612) * 10);
+      const rad = 4;
+      for (let dx = -rad; dx <= rad; dx++) {
+        for (let dy = -rad; dy <= rad; dy++) {
+          for (let dz = -rad; dz <= rad; dz++) {
+            const d = Math.hypot(dx, dy, dz);
+            const wx = gx + dx;
+            const wy = gy + dy;
+            const wz = gz + dz;
+            if (!this.inBounds(wx, wy, wz) || wy <= 1) continue;
+            if (d <= rad - 1.6) {
+              this.placeRaw(wx, wy, wz, BLOCK.AIR);
+            } else if (d <= rad - 0.5) {
+              const h = hash2D(wx * 5 + wy, wz * 7, this.seed + 715);
+              this.placeRaw(wx, wy, wz, h > 0.65 ? BLOCK.AMETHYST_ORE : BLOCK.AMETHYST_BLOCK);
+            } else if (d <= rad + 0.35) {
+              this.placeRaw(wx, wy, wz, BLOCK.DEEPSLATE);
+            }
+          }
+        }
+      }
+      this.placeRaw(gx, gy - 2, gz, BLOCK.SEA_LANTERN);
+    }
+  }
+
+  // ==================== THE NETHER (384 x 72 x 384) ====================
   private generateNether() {
-    const cx = 128;
-    const cz = 128;
+    const cx = WORLD_X / 2; // 192
+    const cz = WORLD_Z / 2; // 192
     for (let z = 0; z < WORLD_Z; z++) {
       for (let x = 0; x < WORLD_X; x++) {
         const floorN = fbm2D(x * 0.9, z * 0.9, this.seed + 301);
@@ -821,19 +907,36 @@ export class VoxelWorld {
               x,
               y,
               z,
-              y === floorY ? top : h > 0.96 ? BLOCK.QUARTZ_BLOCK : h > 0.93 ? BLOCK.GOLD_ORE : BLOCK.NETHERRACK
+              y === floorY
+                ? top
+                : y <= 19 && h > 0.985
+                ? BLOCK.ANCIENT_DEBRIS
+                : h > 0.96
+                ? BLOCK.QUARTZ_BLOCK
+                : h > 0.93
+                ? BLOCK.GOLD_ORE
+                : BLOCK.NETHERRACK
             );
           } else if (y <= 15 && floorY < 15) {
             this.placeRaw(x, y, z, BLOCK.LAVA);
           } else if (y >= ceilY) {
             const gh = hash2D(x * 13 + y, z * 19, this.seed + 712);
-            this.placeRaw(x, y, z, y <= ceilY + 2 && gh > 0.91 ? BLOCK.GLOWSTONE : BLOCK.NETHERRACK);
+            this.placeRaw(
+              x,
+              y,
+              z,
+              y <= ceilY + 2 && gh > 0.91
+                ? gh > 0.96
+                  ? BLOCK.SHROOMLIGHT
+                  : BLOCK.GLOWSTONE
+                : BLOCK.NETHERRACK
+            );
           }
         }
       }
     }
 
-    // Spawn Platform + Return Nether Portal (128, 24, 128)
+    // Spawn Platform + Return Nether Portal (cx, 24, cz)
     for (let dx = -6; dx <= 6; dx++) {
       for (let dz = -6; dz <= 6; dz++) {
         this.placeRaw(cx + dx, 23, cz + dz, BLOCK.NETHER_BRICKS);
@@ -849,21 +952,23 @@ export class VoxelWorld {
     this.placeRaw(cx - 2, 24, cz + 2, BLOCK.CHEST);
     this.placeRaw(cx + 3, 24, cz + 2, BLOCK.LANTERN);
 
-    // Grand Nether Brick Fortress connected East (140..170, 120..136)
-    for (let px = 134; px <= 168; px++) {
-      for (let pz = 126; pz <= 130; pz++) {
+    // Grand Nether Brick Fortress connected East
+    for (let px = cx + 6; px <= cx + 40; px++) {
+      for (let pz = cz - 2; pz <= cz + 2; pz++) {
         this.placeRaw(px, 23, pz, BLOCK.NETHER_BRICKS);
         for (let cy = 24; cy <= 30; cy++) this.placeRaw(px, cy, pz, BLOCK.AIR);
-        if (pz === 126 || pz === 130) this.placeRaw(px, 24, pz, BLOCK.NETHER_BRICKS);
+        if (pz === cz - 2 || pz === cz + 2) this.placeRaw(px, 24, pz, BLOCK.NETHER_BRICKS);
       }
     }
-    // Fortress Keep Tower (150..164, 120..136)
-    for (let fx = 150; fx <= 164; fx++) {
-      for (let fz = 120; fz <= 136; fz++) {
+    // Fortress Keep Tower
+    for (let fx = cx + 22; fx <= cx + 36; fx++) {
+      for (let fz = cz - 8; fz <= cz + 8; fz++) {
         this.placeRaw(fx, 23, fz, BLOCK.NETHER_BRICKS);
         for (let fy = 24; fy <= 36; fy++) {
-          const wall = fx === 150 || fx === 164 || fz === 120 || fz === 136;
-          const arch = (fx >= 156 && fx <= 160 && fz === 120 && fy <= 27) || (fz >= 126 && fz <= 130 && fx === 150 && fy <= 27);
+          const wall = fx === cx + 22 || fx === cx + 36 || fz === cz - 8 || fz === cz + 8;
+          const arch =
+            (fx >= cx + 28 && fx <= cx + 32 && fz === cz - 8 && fy <= 27) ||
+            (fz >= cz - 2 && fz <= cz + 2 && fx === cx + 22 && fy <= 27);
           if (fy === 35 || (wall && !arch && !(fy % 4 === 2 && (fx + fz) % 3 === 0))) {
             this.placeRaw(fx, fy, fz, fy % 5 === 0 ? BLOCK.QUARTZ_BLOCK : BLOCK.NETHER_BRICKS);
           } else {
@@ -872,30 +977,30 @@ export class VoxelWorld {
         }
       }
     }
-    this.placeRaw(157, 24, 128, BLOCK.GLOWSTONE);
-    this.placeRaw(154, 24, 128, BLOCK.CHEST);
-    this.placeRaw(160, 24, 128, BLOCK.CHEST);
-    this.placeRaw(157, 36, 128, BLOCK.CAMPFIRE);
+    this.placeRaw(cx + 29, 24, cz, BLOCK.GLOWSTONE);
+    this.placeRaw(cx + 26, 24, cz, BLOCK.CHEST);
+    this.placeRaw(cx + 32, 24, cz, BLOCK.CHEST);
+    this.placeRaw(cx + 29, 36, cz, BLOCK.CAMPFIRE);
   }
 
-  // ==================== THE END & END CITY (256 x 72 x 256) ====================
+  // ==================== THE END & END CITY (384 x 72 x 384) ====================
   private generateEndAndEndCity() {
-    // 1. Main Obsidian Arrival Pad (88, 24, 88)
+    // 1. Main Obsidian Arrival Pad (152, 24, 152)
     for (let dx = -3; dx <= 3; dx++) {
       for (let dz = -3; dz <= 3; dz++) {
-        this.placeRaw(88 + dx, 23, 88 + dz, BLOCK.OBSIDIAN);
+        this.placeRaw(152 + dx, 23, 152 + dz, BLOCK.OBSIDIAN);
       }
     }
-    // Bridge onto Main End Island (88..102)
-    for (let bx = 91; bx <= 104; bx++) {
-      for (let bz = 87; bz <= 91; bz++) {
+    // Bridge onto Main End Island
+    for (let bx = 155; bx <= 168; bx++) {
+      for (let bz = 151; bz <= 155; bz++) {
         this.placeRaw(bx, 23, bz, BLOCK.END_STONE_BRICKS);
       }
     }
 
-    // 2. Main End Island centered at (114, 114), radius 28
-    const mainX = 114;
-    const mainZ = 114;
+    // 2. Main End Island centered at (178, 178), radius 28
+    const mainX = 178;
+    const mainZ = 178;
     for (let x = mainX - 29; x <= mainX + 29; x++) {
       for (let z = mainZ - 29; z <= mainZ + 29; z++) {
         const d = Math.hypot(x - mainX, z - mainZ);
@@ -908,7 +1013,7 @@ export class VoxelWorld {
       }
     }
 
-    // 3. Exit End Return Fountain Portal at Main Island center (114, 25, 114)
+    // 3. Exit End Return Fountain Portal
     for (let dx = -2; dx <= 2; dx++) {
       for (let dz = -2; dz <= 2; dz++) {
         const d = Math.hypot(dx, dz);
@@ -923,7 +1028,7 @@ export class VoxelWorld {
     }
     this.placeRaw(mainX, 30, mainZ, BLOCK.END_ROD);
 
-    // 4. Six Obsidian Pillars with Glowing End Crystals around Main Island
+    // 4. Six Obsidian Pillars with Glowing End Crystals
     for (let i = 0; i < 6; i++) {
       const ang = (i / 6) * Math.PI * 2;
       const px = Math.round(mainX + Math.cos(ang) * 19);
@@ -940,11 +1045,11 @@ export class VoxelWorld {
       this.placeRaw(px, topY + 2, pz, BLOCK.END_CRYSTAL);
     }
 
-    // 5. Outer End Causeway Bridge from Main Island (138, 122) to End City Island (168, 134)
+    // 5. Outer End Causeway Bridge to End City Island (236, 200)
     for (let step = 0; step <= 32; step++) {
       const t = step / 32;
-      const bx = Math.round(136 + t * 28);
-      const bz = Math.round(120 + t * 14);
+      const bx = Math.round(200 + t * 28);
+      const bz = Math.round(184 + t * 14);
       const by = Math.round(24 + t * 2);
       for (let w = -1; w <= 1; w++) {
         this.placeRaw(bx, by, bz + w, BLOCK.END_STONE_BRICKS);
@@ -954,9 +1059,9 @@ export class VoxelWorld {
       }
     }
 
-    // 6. END CITY ISLAND (center 172, 136, radius 20)
-    const cityX = 172;
-    const cityZ = 136;
+    // 6. END CITY ISLAND (center 236, 200, radius 20)
+    const cityX = 236;
+    const cityZ = 200;
     for (let x = cityX - 20; x <= cityX + 20; x++) {
       for (let z = cityZ - 20; z <= cityZ + 20; z++) {
         const d = Math.hypot(x - cityX, z - cityZ);
@@ -1410,6 +1515,190 @@ export class VoxelWorld {
     this.placeRaw(cx - 2, sy + 1, cz + 1, BLOCK.LANTERN);
   }
 
+  private buildDesertPyramid(cx: number, cz: number) {
+    const sy = this.flattenPad(cx, cz, 12, 12, BLOCK.SAND);
+    for (let layer = 0; layer <= 8; layer++) {
+      const rad = 9 - layer;
+      for (let dx = -rad; dx <= rad; dx++) {
+        for (let dz = -rad; dz <= rad; dz++) {
+          const edge = Math.abs(dx) === rad || Math.abs(dz) === rad;
+          if (layer === 0 && Math.abs(dx) <= 1 && dz === rad) continue;
+          if (layer === 1 && dx === 0 && dz === rad) continue;
+          if (edge || layer === 8) {
+            const deco = (Math.abs(dx) === rad && Math.abs(dz) === rad) || layer === 3;
+            this.placeRaw(
+              cx + dx,
+              sy + 1 + layer,
+              cz + dz,
+              deco ? BLOCK.TERRACOTTA_GOLD : BLOCK.SANDSTONE
+            );
+          } else {
+            this.placeRaw(cx + dx, sy + 1 + layer, cz + dz, BLOCK.AIR);
+          }
+        }
+      }
+    }
+    // Twin towers on front
+    for (const side of [-8, 8]) {
+      for (let dy = 1; dy <= 7; dy++) {
+        for (let tx = -1; tx <= 1; tx++) {
+          for (let tz = -1; tz <= 1; tz++) {
+            this.placeRaw(cx + side + tx, sy + dy, cz + 7 + tz, dy === 4 ? BLOCK.TERRACOTTA_BLUE : BLOCK.SANDSTONE);
+          }
+        }
+      }
+    }
+    // Treasure chamber underneath (natural temple loot, no exposed diamond stairs)
+    for (let dx = -3; dx <= 3; dx++) {
+      for (let dz = -3; dz <= 3; dz++) {
+        for (let dy = 1; dy <= 3; dy++) {
+          this.placeRaw(cx + dx, sy - 6 + dy, cz + dz, BLOCK.AIR);
+        }
+        this.placeRaw(cx + dx, sy - 6, cz + dz, BLOCK.SANDSTONE);
+      }
+    }
+    this.placeRaw(cx, sy + 1, cz, BLOCK.TERRACOTTA_BLUE);
+    this.placeRaw(cx - 2, sy - 5, cz, BLOCK.CHEST);
+    this.placeRaw(cx + 2, sy - 5, cz, BLOCK.CHEST);
+    this.placeRaw(cx, sy - 5, cz - 2, BLOCK.CHEST);
+    this.placeRaw(cx, sy - 5, cz + 2, BLOCK.BARREL);
+    this.placeRaw(cx, sy + 3, cz, BLOCK.LANTERN);
+  }
+
+  private buildIgloo(cx: number, cz: number) {
+    const sy = this.flattenPad(cx, cz, 7, 7, BLOCK.SNOW_GRASS);
+    for (let dx = -3; dx <= 3; dx++) {
+      for (let dz = -3; dz <= 3; dz++) {
+        for (let dy = 1; dy <= 4; dy++) {
+          const d = Math.hypot(dx, dy - 1, dz);
+          if (d >= 2.2 && d <= 3.35) {
+            this.placeRaw(cx + dx, sy + dy, cz + dz, BLOCK.SNOW_GRASS);
+          } else if (d < 2.2) {
+            this.placeRaw(cx + dx, sy + dy, cz + dz, BLOCK.AIR);
+          }
+        }
+      }
+    }
+    this.placeRaw(cx, sy + 1, cz + 3, BLOCK.AIR);
+    this.placeRaw(cx, sy + 2, cz + 3, BLOCK.AIR);
+    this.placeRaw(cx, sy + 1, cz + 4, BLOCK.ICE);
+    this.placeRaw(cx - 1, sy + 1, cz - 1, BLOCK.BED);
+    this.placeRaw(cx - 1, sy + 1, cz, BLOCK.BED_HEAD);
+    this.placeRaw(cx + 1, sy + 1, cz - 1, BLOCK.CRAFTING_TABLE);
+    this.placeRaw(cx + 1, sy + 1, cz, BLOCK.FURNACE);
+    this.placeRaw(cx, sy + 2, cz - 2, BLOCK.LANTERN);
+    this.placeRaw(cx, sy + 1, cz - 2, BLOCK.CHEST);
+  }
+
+  private buildWitchHut(cx: number, cz: number) {
+    const sy = this.flattenPad(cx, cz, 6, 6, BLOCK.MOSS_BLOCK);
+    const deckY = sy + 3;
+    for (const [sx, sz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) {
+      for (let y = 1; y <= 2; y++) this.placeRaw(cx + sx, sy + y, cz + sz, BLOCK.OAK_LOG);
+    }
+    for (let dx = -3; dx <= 3; dx++) {
+      for (let dz = -3; dz <= 3; dz++) {
+        this.placeRaw(cx + dx, deckY, cz + dz, BLOCK.SPRUCE_PLANKS);
+        for (let dy = 1; dy <= 3; dy++) {
+          const wall = Math.abs(dx) === 3 || Math.abs(dz) === 3;
+          if (dz === 3 && dx === 0 && dy <= 2) {
+            this.placeRaw(cx + dx, deckY + dy, cz + dz, dy === 1 ? BLOCK.DOOR_CLOSED : BLOCK.DOOR_TOP_CLOSED);
+          } else if (wall && dy === 2 && (dx === 0 || dz === 0)) {
+            this.placeRaw(cx + dx, deckY + dy, cz + dz, BLOCK.GLASS);
+          } else if (wall) {
+            this.placeRaw(cx + dx, deckY + dy, cz + dz, BLOCK.SPRUCE_PLANKS);
+          } else {
+            this.placeRaw(cx + dx, deckY + dy, cz + dz, BLOCK.AIR);
+          }
+        }
+        this.placeRaw(cx + dx, deckY + 4, cz + dz, BLOCK.SPRUCE_LOG);
+      }
+    }
+    this.placeRaw(cx, deckY + 1, cz - 2, BLOCK.CHEST);
+    this.placeRaw(cx + 1, deckY + 1, cz - 2, BLOCK.ENCHANTING_TABLE);
+    this.placeRaw(cx - 1, deckY + 1, cz, BLOCK.LANTERN);
+    this.placeRaw(cx, sy + 1, cz, BLOCK.CAMPFIRE);
+  }
+
+  private buildWindmillFarm(cx: number, cz: number) {
+    const sy = this.flattenPad(cx, cz, 12, 12, BLOCK.GRASS);
+    this.buildVillageFarm(cx - 10, sy + 1, cz - 4);
+    this.buildVillageFarm(cx + 4, sy + 1, cz - 4);
+    for (let dy = 1; dy <= 12; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        for (let dz = -2; dz <= 2; dz++) {
+          const wall = Math.abs(dx) === 2 || Math.abs(dz) === 2;
+          if (dy === 1 && dz === 2 && dx === 0) {
+            this.placeRaw(cx + dx, sy + dy, cz + dz, BLOCK.DOOR_CLOSED);
+          } else if (dy === 2 && dz === 2 && dx === 0) {
+            this.placeRaw(cx + dx, sy + dy, cz + dz, BLOCK.DOOR_TOP_CLOSED);
+          } else if (wall) {
+            this.placeRaw(cx + dx, sy + dy, cz + dz, dy <= 4 ? BLOCK.COBBLESTONE : BLOCK.BIRCH_PLANKS);
+          } else {
+            this.placeRaw(cx + dx, sy + dy, cz + dz, dx === 0 && dz === -1 ? BLOCK.LADDER : BLOCK.AIR);
+          }
+        }
+      }
+    }
+    // Windmill sails
+    for (let i = -5; i <= 5; i++) {
+      if (i !== 0) {
+        this.placeRaw(cx + i, sy + 10, cz + 3, BLOCK.WOOL_WHITE);
+        this.placeRaw(cx, sy + 10 + i, cz + 3, BLOCK.WOOL_WHITE);
+      }
+    }
+    this.placeRaw(cx, sy + 10, cz + 3, BLOCK.OAK_LOG);
+    this.placeRaw(cx, sy + 13, cz, BLOCK.CUT_COPPER);
+    this.placeRaw(cx, sy + 1, cz, BLOCK.CHEST);
+    this.placeRaw(cx + 1, sy + 1, cz, BLOCK.BARREL);
+    this.placeRaw(cx, sy + 14, cz, BLOCK.LANTERN);
+  }
+
+  private buildCastleRuins(cx: number, cz: number) {
+    const sy = this.flattenPad(cx, cz, 12, 12, BLOCK.STONE_BRICKS);
+    for (let dx = -9; dx <= 9; dx++) {
+      for (let dz = -9; dz <= 9; dz++) {
+        const outer = Math.abs(dx) === 9 || Math.abs(dz) === 9;
+        const tower = Math.abs(dx) >= 7 && Math.abs(dz) >= 7;
+        const gate = dz === 9 && Math.abs(dx) <= 2;
+        if (tower) {
+          for (let dy = 1; dy <= 9; dy++) {
+            const tw = Math.abs(dx) === 9 || Math.abs(dx) === 7 || Math.abs(dz) === 9 || Math.abs(dz) === 7;
+            if (tw) this.placeRaw(cx + dx, sy + dy, cz + dz, dy % 3 === 0 ? BLOCK.MOSSY_COBBLE : BLOCK.STONE_BRICKS);
+          }
+          this.placeRaw(cx + Math.sign(dx) * 8, sy + 10, cz + Math.sign(dz) * 8, BLOCK.LANTERN);
+        } else if (outer && !gate) {
+          const wh = 4 + ((dx + dz) % 2 === 0 ? 1 : 0);
+          for (let dy = 1; dy <= wh; dy++) {
+            this.placeRaw(cx + dx, sy + dy, cz + dz, dy === 1 ? BLOCK.MOSSY_COBBLE : BLOCK.STONE_BRICKS);
+          }
+        }
+      }
+    }
+    this.placeRaw(cx, sy + 1, cz, BLOCK.ENCHANTING_TABLE);
+    this.placeRaw(cx - 2, sy + 1, cz - 2, BLOCK.BOOKSHELF);
+    this.placeRaw(cx + 2, sy + 1, cz - 2, BLOCK.BOOKSHELF);
+    this.placeRaw(cx, sy + 1, cz - 3, BLOCK.CHEST);
+    this.placeRaw(cx + 3, sy + 1, cz, BLOCK.ANVIL);
+    this.placeRaw(cx - 3, sy + 1, cz, BLOCK.BARREL);
+    this.placeRaw(cx, sy + 2, cz, BLOCK.SEA_LANTERN);
+  }
+
+  private buildLakesideDock(cx: number, cz: number) {
+    const sy = Math.max(SEA_LEVEL, this.getSolidSurfaceY(cx, cz));
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dz = 0; dz <= 10; dz++) {
+        this.placeRaw(cx + dx, sy, cz + dz, BLOCK.OAK_PLANKS);
+        if ((dx === -2 || dx === 2) && dz % 5 === 0) {
+          this.placeRaw(cx + dx, sy + 1, cz + dz, BLOCK.FENCE_OAK);
+          this.placeRaw(cx + dx, sy + 2, cz + dz, BLOCK.LANTERN);
+        }
+      }
+    }
+    this.placeRaw(cx, sy + 1, cz + 1, BLOCK.BARREL);
+    this.placeRaw(cx + 1, sy + 1, cz + 1, BLOCK.CHEST);
+  }
+
   private plantOakTree(x: number, y: number, z: number) {
     const trunkH = 6 + (Math.abs(x * 7 + z * 13 + this.seed) % 2);
     for (let dy = 0; dy < trunkH; dy++) {
@@ -1541,15 +1830,33 @@ export class VoxelWorld {
     dir: [number, number, number],
     corner: [number, number, number]
   ): number {
-    let occ = 0;
+    // Authentic 3-neighbor Minecraft corner Ambient Occlusion
     const ox = dir[0] === 0 ? (corner[0] === 1 ? 1 : -1) : 0;
     const oy = dir[1] === 0 ? (corner[1] === 1 ? 1 : -1) : 0;
     const oz = dir[2] === 0 ? (corner[2] === 1 ? 1 : -1) : 0;
+    const isOcc = (bx: number, by: number, bz: number) => {
+      const sp = getBlockSpec(this.getBlock(bx, by, bz));
+      return sp.solid && !sp.transparent;
+    };
 
-    if (ox !== 0 && getBlockSpec(this.getBlock(nx + ox, ny, nz)).solid) occ++;
-    if (oy !== 0 && getBlockSpec(this.getBlock(nx, ny + oy, nz)).solid) occ++;
-    if (oz !== 0 && getBlockSpec(this.getBlock(nx, ny, nz + oz)).solid) occ++;
-    return 1.0 - occ * 0.11;
+    let s1 = false;
+    let s2 = false;
+    let c = false;
+    if (dir[0] !== 0) {
+      s1 = isOcc(nx, ny + oy, nz);
+      s2 = isOcc(nx, ny, nz + oz);
+      c = isOcc(nx, ny + oy, nz + oz);
+    } else if (dir[1] !== 0) {
+      s1 = isOcc(nx + ox, ny, nz);
+      s2 = isOcc(nx, ny, nz + oz);
+      c = isOcc(nx + ox, ny, nz + oz);
+    } else {
+      s1 = isOcc(nx + ox, ny, nz);
+      s2 = isOcc(nx, ny + oy, nz);
+      c = isOcc(nx + ox, ny + oy, nz);
+    }
+    const level = s1 && s2 ? 3 : (s1 ? 1 : 0) + (s2 ? 1 : 0) + (c ? 1 : 0);
+    return level === 0 ? 1.0 : level === 1 ? 0.84 : level === 2 ? 0.69 : 0.56;
   }
 
   private buildChunkMesh(cx: number, cz: number) {

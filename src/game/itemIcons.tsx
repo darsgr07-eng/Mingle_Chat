@@ -364,6 +364,88 @@ export const MinecraftItemIcon: React.FC<ItemIconProps> = ({ itemId, size = 28 }
       </svg>
     );
   }
+  if (itemId === 'copper_ingot' || itemId === 'netherite_ingot') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges">
+        <polygon points="3,6 11,4 13,9 5,11" fill={spec.color} />
+        <polygon points="4,6 10,5 11,7 5,8" fill={spec.accent || '#FFFFFF'} opacity="0.6" />
+      </svg>
+    );
+  }
+  if (itemId === 'raw_copper' || itemId === 'raw_iron' || itemId === 'raw_gold' || itemId === 'netherite_scrap') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges">
+        <polygon points="4,5 10,3 13,7 11,12 5,13 3,9" fill={spec.color} />
+        <rect x="6" y="5" width="3" height="2" fill={spec.accent || '#FFF'} />
+        <rect x="9" y="8" width="2" height="2" fill={spec.accent || '#FFF'} opacity="0.7" />
+      </svg>
+    );
+  }
+  if (itemId === 'amethyst_shard') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges">
+        <polygon points="9,2 12,6 10,13 4,14 5,7" fill="#A855F7" />
+        <polygon points="9,3 11,6 9,11 6,8" fill="#E9D5FF" />
+      </svg>
+    );
+  }
+  if (itemId === 'redstone' || itemId === 'lapis_lazuli') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges">
+        <circle cx="8" cy="8" r="4.5" fill={spec.color} />
+        <rect x="6" y="5" width="2" height="2" fill={spec.accent || '#FFF'} />
+        <rect x="9" y="9" width="2" height="2" fill={spec.accent || '#FFF'} opacity="0.75" />
+      </svg>
+    );
+  }
+  if (itemId === 'shield') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges">
+        <rect x="3" y="2" width="10" height="12" fill="#9C7141" stroke="#475569" strokeWidth="1.2" />
+        <rect x="6" y="6" width="4" height="3" fill="#CBD5E1" />
+      </svg>
+    );
+  }
+  if (itemId === 'spyglass') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges">
+        <rect x="10" y="2" width="4" height="4" fill="#C084FC" />
+        <rect x="7" y="5" width="4" height="4" fill="#D97742" />
+        <rect x="3" y="9" width="4" height="4" fill="#B45309" />
+      </svg>
+    );
+  }
+  if (itemId === 'trident') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges">
+        <rect x="11" y="2" width="1.8" height="4" fill="#6EE7B7" />
+        <rect x="8.5" y="1.5" width="1.8" height="4" fill="#6EE7B7" />
+        <rect x="12.5" y="3.5" width="1.8" height="4" fill="#6EE7B7" />
+        <rect x="7" y="6" width="2" height="2" fill="#38BDF8" />
+        <rect x="5" y="8" width="2" height="2" fill="#0EA5E9" />
+        <rect x="3" y="10" width="2" height="4" fill="#0284C7" />
+      </svg>
+    );
+  }
+  if (itemId === 'carrot' || itemId === 'golden_carrot') {
+    const col = itemId === 'golden_carrot' ? '#FACC15' : '#F97316';
+    return (
+      <svg width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges">
+        <rect x="10" y="2" width="4" height="3" fill="#22C55E" />
+        <polygon points="11,5 12,8 5,14 3,12 8,5" fill={col} />
+      </svg>
+    );
+  }
+  if (itemId === 'cookie') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges">
+        <circle cx="8" cy="8" r="5" fill="#C68642" />
+        <rect x="6" y="6" width="1.8" height="1.8" fill="#4A2C12" />
+        <rect x="9" y="8" width="1.8" height="1.8" fill="#4A2C12" />
+        <rect x="7" y="10" width="1.5" height="1.5" fill="#4A2C12" />
+      </svg>
+    );
+  }
 
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges">
